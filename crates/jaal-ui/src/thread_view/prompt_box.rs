@@ -50,6 +50,9 @@ pub(crate) struct PromptContext {
     /// The AI process has reported its accounts. Until then a prompt goes
     /// to the default model, as an Ask from the command bar does.
     pub accounts_known: bool,
+    pub checking_accounts: bool,
+    /// What a new thread runs on with these accounts.
+    pub new_pick: Option<ModelPick>,
     pub tabs: Vec<mention::MentionTab>,
     /// Settings › AI lets agents browse, and this thread hasn't turned it
     /// off: the picker's "Can browse the web".
@@ -90,7 +93,10 @@ impl ThreadView {
 
     pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.instances.is_empty() {
-            return self.connect_account(cx);
+            if !self.context.checking_accounts {
+                self.connect_account(cx);
+            }
+            return;
         }
         if matches!(self.menu, Some(Menu::Picker(_))) {
             return self.close_menu(window, cx);
@@ -565,7 +571,11 @@ impl ThreadView {
                 }
             }));
         if self.instances.is_empty() {
-            return chip.child("Connect ChatGPT or Claude");
+            return chip.child(if self.context.checking_accounts {
+                "Finding your models…"
+            } else {
+                "Connect ChatGPT or Claude"
+            });
         }
         let (name, _) = self.pick.label(&self.instances);
         // How hard it thinks, as the picker draws it: lit up to the level.

@@ -248,6 +248,14 @@ impl ThreadView {
         self.favicons = favicons;
         self.queued = queued;
         self.sync_instances();
+        // A page opened before the accounts were known may have picked one
+        // that isn't signed in.
+        if !self.started
+            && self.pick.model(&self.instances).is_none()
+            && let Some(pick) = self.context.new_pick.clone()
+        {
+            self.pick = pick;
+        }
         let running = self.running();
         if !running && self.queued.is_some() {
             self.settle_queue(cx);

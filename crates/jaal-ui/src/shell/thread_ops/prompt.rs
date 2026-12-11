@@ -73,7 +73,7 @@ impl Shell {
         };
         let offered = self.active.filter(|tab| !tabs.contains(tab)).and_then(page);
         let pages = tabs.into_iter().filter_map(page).collect();
-        log("ui: new thread page opened");
+        log("ui: new thread page, not started");
         self.show_thread(
             thread,
             Some(Prefill {
@@ -185,6 +185,8 @@ impl Shell {
         PromptContext {
             instances,
             accounts_known: self.providers.is_some(),
+            checking_accounts: self.provider_checking,
+            new_pick: Some(self.new_thread_pick()),
             tabs,
             browser_use: self.settings.ai.browser_use,
             browses: self.settings.ai.browser_use
@@ -249,6 +251,7 @@ impl Shell {
             selected.provider.clone_from(&choice.provider);
             selected.model.clone_from(&choice.model);
             if first {
+                log("ui: new thread started");
                 selected.title = placeholder_title(&prompt);
             }
         }

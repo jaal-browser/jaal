@@ -181,6 +181,41 @@ fn a_new_thread_sends_the_model_and_reasoning_picked_with_the_keyboard(cx: &mut 
         .unwrap();
 }
 
+#[gpui::test]
+fn accounts_found_after_a_new_thread_opens_set_its_model(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.providers = None;
+            shell.open_new_thread("Plan a trip to Lisbon".into(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, cx| {
+            assert_eq!(shell.settings.ai.provider, "codex");
+            shell.providers = crate::ai::providers::ProviderList::parse(
+                br#"{"version":1,"checkedAt":1,"instances":[
+                  {"id":"codex","name":"ChatGPT","status":"signedOut","models":[]},
+                  {"id":"claude","name":"Claude","status":"signedIn","models":[
+                    {"id":"opus","name":"Opus 5.5","default":true}]}]}"#,
+            );
+            shell.update_thread(cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    let requests = ai_requests(window, cx);
+    let ask = requests
+        .iter()
+        .find(|request| request["method"] == "ask")
+        .expect("an ask");
+    assert_eq!(ask["provider"], "claude");
+    assert_eq!(ask["model"], "opus");
+}
+
 fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {

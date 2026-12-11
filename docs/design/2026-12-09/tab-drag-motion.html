@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tab drag motion</title>
+<!--
+  The sidebar's drag motion, frame by frame. Each panel is the sidebar at a
+  moment of one drag, simulated with the build's numbers: rows on the spring
+  in drag.rs (response 170 ms, damping 0.86), the card's lift (110 ms,
+  scale 1.02, 6 right and 2 up), the 250 ms hold that arms a folder and the
+  OPEN preset (250 ms spring) that plays the armed look.
+
+  Scenes: ?scene=reorder | fold | pinned, &theme=dark.
+-->
+<style>
+:root {
+  --h: 75; --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h)); --ink-2: oklch(0.47 0.018 var(--h)); --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / .085);
+  --line: oklch(0.35 0.04 var(--h) / .14);
+  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill-rgb: oklch(0.58 0.15 var(--ha));
+  --raised: #fff;
+  --raised-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / .16);
+  --lift-under: oklch(0.2 0.03 var(--h) / .25);
+  --folder-blue: oklch(0.64 0.14 250); --folder-green: oklch(0.68 0.13 155);
+  --page-bg: #fff;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme="dark"] {
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075);
+  --line: oklch(1 0 0 / .085);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha));
+  --accent-fill-rgb: oklch(0.74 0.13 var(--ha));
+  --raised: oklch(0.32 0.012 var(--h));
+  --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 1.5px oklch(0 0 0 / .3);
+  --lift-under: oklch(0 0 0 / .45);
+  --folder-blue: oklch(0.72 0.12 245); --folder-green: oklch(0.76 0.12 160);
+  --page-bg: oklch(0.17 0.006 var(--h));
+  --grain: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; overflow: hidden; }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased;
+  background: var(--grain), linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+h1 { margin: 0; padding: 20px 24px 4px; font-size: 13px; font-weight: 600; }
+h1 + p { margin: 0; padding: 0 24px 14px; font-size: 12px; color: var(--ink-2); max-width: 900px; }
+.strip { display: grid; grid-template-columns: repeat(5, 236px); gap: 22px 30px; padding: 0 24px 24px; }
+.cap { height: 20px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.cap b { color: var(--ink); font-weight: 600; }
+.side { position: relative; width: 236px; height: 330px; overflow: hidden visible; clip-path: inset(0 -40px 0 0 round 10px); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.row { position: absolute; left: 8px; width: 220px; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border-radius: 10px; color: var(--ink); }
+.row.folder { font-weight: 500; }
+.row .n { font-size: 11.5px; color: var(--ink-3); }
+.label { position: absolute; left: 17px; height: 24px; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.today { position: absolute; left: 17px; width: 202px; height: 28px; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ink-3); }
+.today hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.newtab { color: var(--ink-2); }
+.gap { position: absolute; left: 8px; width: 220px; height: 34px; border-radius: 10px; }
+.ring { position: absolute; inset: 0; border-radius: 10px; border: 1.5px solid var(--accent); pointer-events: none; }
+.fv { width: 16px; height: 16px; flex: none; border-radius: 4px; display: grid; place-items: center; font: 700 9.5px/1 var(--sys); color: #fff; }
+.icon { position: relative; width: 16px; height: 16px; flex: none; }
+.icon > * { position: absolute; inset: 0; }
+.rename { flex: 1; height: 24px; margin: 0 -4px; padding: 0 4px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--page-bg); display: flex; align-items: center; }
+.rename span { background: oklch(0.58 0.15 var(--ha) / .28); }
+.pointer { position: absolute; width: 12px; height: 18px; pointer-events: none; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1><p id="what"></p>
+<div class="strip" id="strip"></div>
+<script>
+const q = new URLSearchParams(location.search);
+document.body.dataset.theme = q.get('theme') === 'dark' ? 'dark' : 'light';
+const sceneName = q.get('scene') || 'reorder';
+
+// The build's numbers ------------------------------------------------------
+const RESPONSE = 0.17, DAMPING = 0.86;       // drag.rs Spring
+const LIFT_SECS = 0.11, LIFT_SCALE = 1.02, LIFT_SHIFT = [6, -2];
+const SETTLE_SECS = 0.22;                    // the landed row's lifted look
+const HOLD = 0.25, OPEN = 0.25, CLOSE = 0.15;
+const GAP_JUMP = 120, GAP_FADE = 0.15;
+const ROW = 34, PITCH = 36, INDENT = 16;
+
+const bez = (x1, y1, x2, y2) => (t) => {
+  // cubic-bezier for x in [0,1], by bisection.
+  if (t <= 0) return 0; if (t >= 1) return 1;
+  let lo = 0, hi = 1, s = t;
+  for (let i = 0; i < 40; i++) {
+    s = (lo + hi) / 2;
+    const x = 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+    if (x < t) lo = s; else hi = s;
+  }
+  return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+};
+const easeOut = bez(0.2, 0, 0, 1), spring = bez(0.34, 1.36, 0.5, 1), leave = bez(0.5, 0, 0.75, 0);
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+// Pages ------------------------------------------------------------------------
+const fv = (bg, ch) => `<span class="fv" style="background:${bg}">${ch}</span>`;
+const pages = {
+  gh: [fv('#24292f', 'G'), 'jaal-browser/jaal · Pull requests'],
+  mdn: [fv('#1b1b1b', 'M'), 'Array.prototype.sort() · MDN'],
+  yt: [fv('#e62117', '▶'), 'Lo-fi beats to study to'],
+  hn: [fv('#ff6600', 'Y'), 'Hacker News'],
+  wiki: [fv('#636466', 'W'), 'Spring (device) · Wikipedia'],
+};
+const folderSvg = (color, open) => open
+  ? `<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="${color}" fill-opacity=".75"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="${color}"/></svg>`
+  : `<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="${color}"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26"/></svg>`;
+
+// Layout -----------------------------------------------------------------------
+// A list is drawn top to bottom from y = 8: entries are rows ({id}), the
+// gap ('gap'), folders ({id, folder}), and headers.
+function layout(state) {
+  const out = []; let y = 8;
+  out.push({ id: 'label', kind: 'label', y: y + 2 }); y += 30;
+  for (const e of state.pinned) {
+    if (e === 'gap') { out.push({ id: 'gap', kind: 'gap', y, depth: 0 }); y += PITCH; continue; }
+    out.push({ ...e, kind: e.folder ? 'folder' : 'row', y, depth: e.depth || 0 }); y += PITCH;
+  }
+  y += 4;
+  out.push({ id: 'today', kind: 'today', y }); y += 32;
+  out.push({ id: 'newtab', kind: 'newtab', y }); y += PITCH;
+  for (const e of state.today) {
+    if (e === 'gap') { out.push({ id: 'gap', kind: 'gap', y, depth: 0 }); y += PITCH; continue; }
+    out.push({ ...e, kind: 'row', y, depth: 0 }); y += PITCH;
+  }
+  return out;
+}
+
+// Springs, stepped like drag.rs: 1/240 s steps.
+function stepSpring(s, target, dt) {
+  const omega = 2 * Math.PI / RESPONSE, k = omega * omega, c = 2 * DAMPING * omega;
+  let left = dt;
+  while (left > 1e-9) {
+    const h = Math.min(left, 1 / 240);
+    const f = -k * (s.p - target) - c * s.v;
+    s.v += f * h; s.p += s.v * h; left -= h;
+  }
+}
+
+// Scenes -------------------------------------------------------------------------
+// pointer(t): the pointer in panel DIPs; state(t): the lists; armedAt; dropAt.
+const reading = { id: 'reading', folder: true, color: 'var(--folder-blue)', open: false, title: 'Reading', n: 12 };
+const wiki = { id: 'wiki', page: 'wiki' };
+const r = (id) => ({ id, page: id });
+const lerp = (a, b, k) => a + (b - a) * k;
+const path = (keys) => (t) => {
+  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 1; i < keys.length; i++) {
+    if (t <= keys[i][0]) {
+      const k = easeOut((t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
+      return [lerp(keys[i - 1][1], keys[i][1], k), lerp(keys[i - 1][2], keys[i][2], k)];
+    }
+  }
+  const last = keys[keys.length - 1]; return [last[1], last[2]];
+};
+// Today's rows start at y = 8 + 30 + 2*36 + 4 + 32 + 36 = 182.
+const T0 = 182;
+const mid = (i) => T0 + i * PITCH + ROW / 2;
+
+const scenes = {
+  reorder: {
+    title: 'Reorder',
+    what: 'Lo-fi is carried up past MDN. MDN slides into the gap on the row spring as the card’s middle crosses its middle; on release the row itself springs from the card into its slot and puts its lift down.',
+    carried: 'yt', from: 'today', grab: [80, 17],
+    pointer: path([[0, 90, mid(2)], [0.04, 92, mid(2) - 4], [0.26, 96, mid(1) - 4]]),
+    state: (t, cardMid) => ({
+      pinned: [reading, wiki],
+      today: t < 0.04 ? [r('gh'), r('mdn'), r('yt'), r('hn')] : cardMid < mid(1) ? [r('gh'), 'gap', r('mdn'), r('hn')] : [r('gh'), r('mdn'), 'gap', r('hn')],
+    }),
+    landed: { id: 'yt', list: 'today' },
+    drop: 0.34,
+    after: () => ({ pinned: [reading, wiki], today: [r('gh'), r('yt'), r('mdn'), r('hn')] }),
+    frames: [0, 0.06, 0.12, 0.16, 0.2, 0.26, 0.34, 0.38, 0.42, 0.62],
+  },
+  fold: {
+    title: 'Hold to make a folder',
+    what: 'Lo-fi rests on MDN’s middle. After 250 ms MDN arms: a crisp accent ring and fill, its icon turns into the new folder’s, and the card glides into the place under it, one indent in, where it will land. MDN’s title stays in sight. On release the folder springs up to the pinned list holding both.',
+    carried: 'yt', from: 'today', grab: [80, 17],
+    pointer: path([[0, 90, mid(2)], [0.04, 92, mid(2) - 4], [0.2, 96, mid(1) + 2]]),
+    armAt: 0.45,
+    state: () => ({ pinned: [reading, wiki], today: [r('gh'), r('mdn'), 'gap', r('hn')] }),
+    armed: 'mdn',
+    drop: 0.9,
+    landedFold: true,
+    after: () => ({
+      pinned: [reading, wiki, { id: 'new', folder: true, color: 'var(--folder-green)', open: true, title: 'New folder', rename: true }, { id: 'mdn', page: 'mdn', depth: 1 }, { id: 'yt', page: 'yt', depth: 1 }],
+      today: [r('gh'), r('hn')],
+    }),
+    frames: [0.12, 0.3, 0.45, 0.5, 0.56, 0.7, 0.9, 0.95, 1.0, 1.3],
+  },
+  pinned: {
+    title: 'Today to pinned',
+    what: 'Hacker News is carried from Today into the pinned list. The gap leaves Today and fades in between Reading and Wikipedia while every row between the two places slides down one row; on release the row springs into it.',
+    carried: 'hn', from: 'today', grab: [80, 17],
+    pointer: path([[0, 90, mid(3)], [0.04, 92, mid(3) - 4], [0.36, 96, 8 + 30 + PITCH + 4]]),
+    state: (t, cardMid) => ({
+      pinned: cardMid < 8 + 30 + PITCH + 20 ? [reading, 'gap', wiki] : [reading, wiki],
+      today: cardMid < 8 + 30 + PITCH + 20 ? [r('gh'), r('mdn'), r('yt')] : [r('gh'), r('mdn'), r('yt'), 'gap'],
+    }),
+    landed: { id: 'hn', list: 'pinned' },
+    drop: 0.46,
+    after: () => ({ pinned: [reading, { id: 'hn', page: 'hn' }, wiki], today: [r('gh'), r('mdn'), r('yt')] }),
+    frames: [0, 0.12, 0.24, 0.3, 0.34, 0.4, 0.46, 0.5, 0.56, 0.76],
+  },
+};
+const scene = scenes[sceneName];
+
+// Simulation -------------------------------------------------------------------------
+function simulate(at) {
+  const springs = {}; let gapShown = -1, gapLast = null;
+  const dt = 1 / 240;
+  let card = null, seeds = {}, prev = null;
+  const lifted = 0.04;
+  let restSince = null;
+  for (let t = 0; t <= at + 1e-9; t += dt) {
+    const [px, py] = scene.pointer(Math.min(t, scene.drop));
+    const liftT = t < lifted ? 0 : clamp01((t - lifted) / LIFT_SECS);
+    const lift = easeOut(liftT);
+    const scale = 1 + (LIFT_SCALE - 1) * lift;
+    const held = [px - scene.grab[0] * scale + LIFT_SHIFT[0] * lift, py - scene.grab[1] * scale + LIFT_SHIFT[1] * lift];
+    const dropped = t >= scene.drop;
+    let state;
+    if (dropped) state = scene.after();
+    else {
+      state = scene.state(t, py);
+      if (t < lifted) state = { ...state };
+    }
+    const items = layout(state);
+    // The card's armed step: into the slot under the armed row.
+    let step = 0, armedRow = null;
+    if (scene.armAt && !dropped && t >= scene.armAt) step = spring(clamp01((t - scene.armAt) / OPEN));
+    if (scene.armed) armedRow = items.find((e) => e.id === scene.armed);
+    let cardAt = held;
+    if (armedRow && step > 0) {
+      const sp = springs[scene.armed];
+      const rowY = sp ? sp.p : armedRow.y;
+      const preview = [8 + INDENT, rowY + PITCH];
+      cardAt = [lerp(held[0], preview[0], step), lerp(held[1], preview[1], step)];
+    }
+    if (!dropped && t >= lifted) card = { x: cardAt[0], y: cardAt[1], scale, lift };
+    if (dropped && card && !card.done) {
+      // The landed rows start where the card is.
+      if (scene.landedFold) {
+        const m = springs.mdn;
+        seeds.new = { x: 8, y: m ? m.p : 0 };
+        seeds.mdn = { x: 8 + INDENT, y: m ? m.p : 0 };
+        seeds.yt = { x: card.x, y: card.y };
+      } else {
+        seeds[scene.landed.id] = { x: card.x, y: card.y };
+      }
+      card.done = t;
+    }
+    for (const e of items) {
+      const x = 8 + e.depth * INDENT;
+      if (e.kind === 'gap' && t >= lifted) {
+        if (!springs.gap || Math.abs(springs.gap.p - e.y) > GAP_JUMP) { springs.gap = { p: e.y, v: 0, x: { p: x, v: 0 } }; gapShown = t; }
+      }
+      if (e.id === scene.carried && !dropped && t >= lifted) continue;
+      let s = springs[e.id];
+      const seen = s && s.seen >= t - dt * 1.5;
+      if (!seen) {
+        const seed = seeds[e.id];
+        s = springs[e.id] = seed ? { p: seed.y, v: 0, x: { p: seed.x, v: 0 } } : { p: e.y, v: 0, x: { p: x, v: 0 } };
+        delete seeds[e.id];
+      }
+      if (t >= lifted) { stepSpring(s, e.y, dt); stepSpring(s.x, x, dt); } else { s.p = e.y; s.x.p = x; }
+      s.seen = t;
+    }
+    prev = { items, t, px, py, dropped, step };
+  }
+  return { springs, card, prev, gapShown, at };
+}
+
+// Drawing --------------------------------------------------------------------------
+function drawFrame(at) {
+  const sim = simulate(at);
+  const { items, dropped } = sim.prev;
+  let html = '';
+  const armedT = scene.armAt && !dropped && at >= scene.armAt ? clamp01((at - scene.armAt) / OPEN) : (scene.armAt && dropped ? 0 : 0);
+  const shown = scene.armAt && !dropped && at >= scene.armAt ? spring(armedT) : 0;
+  for (const e of items) {
+    const s = sim.springs[e.id];
+    const y = s ? s.p : e.y, x = s ? s.x.p : 8 + e.depth * INDENT;
+    if (e.kind === 'label') { html += `<div class="label" style="top:${e.y}px">Personal</div>`; continue; }
+    if (e.kind === 'today') { html += `<div class="today" style="top:${y}px"><span>Today</span><hr></div>`; continue; }
+    if (e.kind === 'newtab') { html += `<div class="row newtab" style="top:${y}px;left:${x}px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="t">New tab</span></div>`; continue; }
+    if (e.kind === 'gap') {
+      if (dropped) continue;
+      const g = sim.springs.gap;
+      let a = clamp01((at - sim.gapShown) / GAP_FADE);
+      a = easeOut(a) * (1 - clamp01(shown));
+      html += `<div class="gap" style="top:${g ? g.p : e.y}px;left:${8 + e.depth * INDENT}px;background:color-mix(in oklch, var(--accent-fill-rgb) ${(document.body.dataset.theme === 'dark' ? 20 : 14) * a}%, transparent)"></div>`;
+      continue;
+    }
+    if (e.id === scene.carried && !dropped && at >= 0.04) continue;
+    const width = 220 - (x - 8);
+    let style = `top:${y}px;left:${x}px;width:${width}px;`;
+    let inner = '', ring = '';
+    const landed = dropped && e.id === scene.carried;
+    const settle = landed ? 1 - easeOut(clamp01((at - scene.drop) / SETTLE_SECS)) : 0;
+    if (e.id === 'gh') style += 'background:var(--raised);box-shadow:var(--raised-shadow);';
+    if (settle > 0) style += `background:color-mix(in oklch, var(--raised) ${settle * 100}%, transparent);box-shadow:0 ${8 * settle}px 10px color-mix(in oklch, var(--lift-under) ${settle * 100}%, transparent), var(--raised-shadow);`;
+    if (e.kind === 'folder') {
+      const title = e.rename && at >= scene.drop ? `<span class="rename"><span>New folder</span></span>` : `<span class="t">${e.title}</span>`;
+      inner = `${folderSvg(e.color, e.open)}${title}${e.n ? `<span class="n">${e.n}</span>` : ''}`;
+      html += `<div class="row folder" style="${style}">${inner}</div>`;
+      continue;
+    }
+    const [icon, title] = pages[e.page];
+    let ink = '';
+    if (e.id === scene.armed && shown > 0) {
+      style += `background:color-mix(in oklch, var(--accent-fill-rgb) ${(document.body.dataset.theme === 'dark' ? 20 : 14) * clamp01(shown)}%, transparent);`;
+      ring = `<div class="ring" style="opacity:${clamp01(shown)}"></div>`;
+      if (shown >= 0.5) ink = 'color:var(--accent-ink);';
+      inner = `<span class="icon"><span style="opacity:${1 - clamp01(shown)}">${icon}</span><span style="opacity:${clamp01(shown)}">${folderSvg('var(--folder-green)', true)}</span></span>`;
+    } else inner = icon;
+    html += `<div class="row" style="${style}${ink}">${inner}<span class="t">${title}</span>${ring}</div>`;
+  }
+  if (!dropped && sim.card && at >= 0.04) {
+    const c = sim.card;
+    const [icon, title] = pages[scene.carried];
+    html += `<div class="row" style="top:${c.y}px;left:${c.x}px;width:${220 * c.scale}px;height:${34 * c.scale}px;background:var(--raised);box-shadow:0 ${8 * c.lift}px 10px color-mix(in oklch, var(--lift-under) ${c.lift * 100}%, transparent), var(--raised-shadow);z-index:3">${icon}<span class="t">${title}</span></div>`;
+  }
+  const [px, py] = scene.pointer(Math.min(at, scene.drop));
+  html += `<svg class="pointer" style="left:${px}px;top:${py}px;z-index:4" viewBox="0 0 12 18"><path d="M1 1v14l3.5-3.5 2.4 5.3 2-.9-2.3-5.1H11z" fill="#fff" stroke="#000" stroke-width="1"/></svg>`;
+  return html;
+}
+
+document.getElementById('title').textContent = scene.title;
+document.getElementById('what').textContent = scene.what;
+document.getElementById('strip').innerHTML = scene.frames.map((f) => {
+  const label = f >= scene.drop ? `released +${Math.round((f - scene.drop) * 1000)} ms` : scene.armAt && f >= scene.armAt ? `armed +${Math.round((f - scene.armAt) * 1000)} ms` : `${Math.round(f * 1000)} ms`;
+  return `<section><div class="cap"><b>${label}</b></div><div class="side">${drawFrame(f)}</div></section>`;
+}).join('');
+</script>
+</body>
+</html>

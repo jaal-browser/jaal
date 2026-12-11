@@ -60,6 +60,8 @@ impl Shell {
         // tile mid-drag would change the columns and resize every tile
         // under the pointer. The gap wraps onto a new row instead.
         let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20., ids.len());
+        let mut gap = self.theme.accent_fill;
+        gap.a *= self.gap_shown();
         let mut cells = tiles.into_iter().map(|tile| match tile {
             Some(id) => self.render_favorite(id, cx),
             None => self.slide(
@@ -68,7 +70,7 @@ impl Shell {
                     .w_full()
                     .h(px(size::FAVORITE))
                     .rounded(px(radius::LARGE))
-                    .bg(self.theme.accent_fill)
+                    .bg(gap)
                     .into_any_element(),
             ),
         });
@@ -143,14 +145,25 @@ impl Shell {
                 }
             }))
             .child(self.page_favicon("favorite", &saved.url, live, size::FAVORITE_ICON));
+        let (landing, in_card) = {
+            let motion = self.drag.motion.borrow();
+            let mark = Mark::Row(row);
+            (motion.landing(mark), motion.in_card(mark))
+        };
         let tile = self
             .interactive(tile, row, self.favorite_menu(saved), cx)
-            .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
-                let t = motion::pop(t);
-                tile.opacity(t.clamp(0., 1.))
-                    .relative()
-                    .top(px(motion::mix(4., 0., t)))
-            });
+            .with_animation(
+                ("favorite-in", id as usize),
+                motion::pop_in(),
+                move |tile, t| {
+                    let t = if landing { 1. } else { motion::pop(t) };
+                    // While the card flies it into place, the card is the tile.
+                    let shown = if in_card { 0. } else { t.clamp(0., 1.) };
+                    tile.opacity(shown)
+                        .relative()
+                        .top(px(motion::mix(4., 0., t)))
+                },
+            );
         self.slide(Mark::Row(row), tile.into_any_element())
     }
 

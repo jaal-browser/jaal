@@ -1,3 +1,4 @@
+mod drag;
 mod list_row;
 mod rewind;
 

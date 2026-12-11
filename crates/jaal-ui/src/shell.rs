@@ -4,7 +4,6 @@ mod bars;
 mod cleanup;
 mod cleanup_digest;
 mod cleanup_rules;
-mod downloads_view;
 mod drag_view;
 mod engine_events;
 use engine_events::tab_element_id;
@@ -19,6 +18,7 @@ mod openers;
 mod outside_agents;
 #[cfg(windows)]
 mod page_input;
+mod peek_ops;
 mod rewind_recorder;
 mod settings_ops;
 mod setup;
@@ -429,8 +429,7 @@ pub struct Shell {
     sidebar_out: bool,
     sidebar_hovered: bool,
     downloads: Vec<jaal_engine::Download>,
-    downloads_open: bool,
-    downloads_focus: FocusHandle,
+    peek: peek_ops::PeekHost,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
     slide: Option<window_layout::SidebarSlide>,
@@ -678,8 +677,7 @@ impl Shell {
             sidebar_out: false,
             sidebar_hovered: false,
             downloads: Vec::new(),
-            downloads_open: false,
-            downloads_focus: cx.focus_handle(),
+            peek: peek_ops::PeekHost::default(),
             hide_task: None,
             slide: None,
             space_shift: 1.,
@@ -1040,6 +1038,7 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
+            Shortcut::ToggleLibraryPeek => self.toggle_peek(window, cx),
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 let order = self.tab_order();

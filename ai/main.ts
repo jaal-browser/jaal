@@ -6,7 +6,9 @@ import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
 import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
+import { SETTINGS_COMMANDS, settingsCommand } from "./settings-commands";
 import { Store } from "./store";
+import { hostsOf, type ThreadTools, threadTools } from "./thread-tools";
 
 type Page = { url: string; title: string; text: string };
 
@@ -44,6 +46,11 @@ if (command === "sign-in" || command === "sign-out") {
   process.exit(0);
 }
 
+if (command && SETTINGS_COMMANDS.includes(command)) {
+  console.log(await settingsCommand(command, profile, rest));
+  process.exit(0);
+}
+
 const pipe = command;
 const mode = rest[0] ?? "";
 if (!pipe?.startsWith("\\\\.\\pipe\\jaal-ai-v1-")) {
@@ -62,6 +69,7 @@ type Run = {
   runId: string;
   turn?: ProviderTurn;
   browser?: ReturnType<typeof serveBrowserTools>;
+  tools?: ThreadTools;
   browserCalls: Map<string, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>;
 };
 const active = new Map<string, Run>();
@@ -70,6 +78,7 @@ const closeRun = (run: Run) => {
   for (const call of run.browserCalls.values()) call.reject(new Error("Browser run ended"));
   run.browserCalls.clear();
   void run.browser?.close();
+  run.tools?.close();
   run.turn?.close();
 };
 const scheduleIdle = () => {
@@ -184,8 +193,12 @@ const ingest = jsonLines((request) => {
             rewind: request.rewindTools === true ? text => store.rewindSent(runId, text) : undefined,
           });
         }
+        const tools = await threadTools(profile, space, hostsOf(pages.map((page) => page.url)));
+        if (active.get(threadId) !== run) return tools.close();
+        run.tools = tools;
         run.turn = driver.run.start({
-          cwd, prompt, nativeId: thread.native_id, model, browserMcpUrl: run.browser?.url, emit,
+          cwd, prompt, nativeId: thread.native_id, model, browserMcpUrl: run.browser?.url,
+          mcpServers: run.tools.servers, instructions: run.tools.instructions, emit,
         });
         if (active.get(threadId) !== run) run.turn.close();
       } catch (error) {

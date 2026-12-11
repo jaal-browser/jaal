@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Frame, jsonLines, line } from "./jsonl";
+import { type McpServerConfig, toCodex } from "./mcp";
 import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
 
 export function codexExecutable(): string {
@@ -213,6 +214,24 @@ export async function codexSignOut() {
 
 type Protocol = ReturnType<typeof codexProtocol>;
 
+type Extra = { servers?: [string, McpServerConfig][]; instructions?: string };
+type ThreadOptions = { developerInstructions: string; config: { mcp_servers: Record<string, unknown> } };
+
+/** A thread's options with the user's MCP servers and its skills listing added. */
+export function withExtra<T extends ThreadOptions>(defaults: T, { servers = [], instructions }: Extra): T {
+  if (!servers.length && !instructions) return defaults;
+  const base = defaults.developerInstructions === threadOptions.developerInstructions
+    ? "You are Ask, a browser assistant. Answer in Markdown. Use the tools you have when they help with the user's task."
+    : defaults.developerInstructions;
+  return {
+    ...defaults,
+    developerInstructions: instructions ? `${base}
+
+${instructions}` : base,
+    config: { ...defaults.config, mcp_servers: { ...defaults.config.mcp_servers, ...toCodex(servers) } },
+  };
+}
+
 const threadOptions = {
   sandbox: "read-only",
   approvalPolicy: "never",
@@ -347,9 +366,11 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmMod
       });
       return { threadId: thread.id, effort };
     },
-    async thread(protocol: Protocol, nativeId: string | null, model?: string) {
+    async thread(protocol: Protocol, nativeId: string | null, model?: string, extra: Extra = {}) {
       const defaults = await ready;
-      if (!nativeId && model === warmModel) {
+      const custom = Boolean(extra.servers?.length || extra.instructions);
+      // The warm thread started without the user's servers and skills.
+      if (!nativeId && model === warmModel && !custom) {
         await warm.catch(() => {});
         if (firstThread) {
           const id = firstThread;
@@ -358,7 +379,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmMod
         }
       }
       if (nativeId && loaded.has(nativeId)) return nativeId;
-      const options = { ...defaults, ...(model ? { model } : {}) };
+      const options = { ...withExtra(defaults, extra), ...(model ? { model } : {}) };
       const { thread } = nativeId
         ? await protocol.request("thread/resume", { ...options, threadId: nativeId })
         : await protocol.request("thread/start", options);
@@ -375,7 +396,7 @@ export function createCodex(spawn = spawnCodex) {
     return client;
   };
   const driver: ProviderDriver = {
-    start({ cwd, prompt, nativeId, model, smallJob, browserMcpUrl, emit }) {
+    start({ cwd, prompt, nativeId, model, smallJob, browserMcpUrl, mcpServers, instructions, emit }) {
       const server = smallJob || browserMcpUrl ? launch(cwd, spawn, smallJob, model, smallJob ? undefined : browserMcpUrl) : get(cwd, model);
       const protocol = server.channel(emit);
       const fail = (error: unknown) => protocol.finish({
@@ -386,7 +407,7 @@ export function createCodex(spawn = spawnCodex) {
       const start = async () => {
         const { threadId, effort } = smallJob
           ? await server.cleanupThread(protocol, model)
-          : { threadId: await server.thread(protocol, nativeId, model), effort: "low" };
+          : { threadId: await server.thread(protocol, nativeId, model, { servers: mcpServers, instructions }), effort: "low" };
         if (cancelled) return;
         protocol.session(threadId);
         startingTurn = true;

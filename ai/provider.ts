@@ -1,4 +1,6 @@
 // Drivers and instances follow T3 Code's provider model. See third_party/t3code.
+import type { McpServerConfig } from "./mcp";
+
 export type Terminal = "completed" | "interrupted" | "cancelled" | "failed";
 /** Why a turn failed, so the thread can say what to do: wait for the reset, or sign in. */
 export type ErrorKind = "usage_limit" | "auth" | "provider";
@@ -25,6 +27,10 @@ export interface ProviderDriver {
     nativeId: string | null;
     model?: string;
     browserMcpUrl?: string;
+    /** The user's servers for this thread, values filled in, plus jaal-skills. */
+    mcpServers?: [string, McpServerConfig][];
+    /** Lines added to the thread's instructions: the skills it can load. */
+    instructions?: string;
     smallJob?: boolean;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;

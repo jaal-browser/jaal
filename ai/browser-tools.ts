@@ -384,7 +384,9 @@ export function browserToolHandler(
         : `stopped: ${stop}`);
       if (approved) outcomes.push("approval: approved");
       if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
-        outcomes.push(`navigation blocked: ${result.navigation_blocked.slice(0, 20)}: URLs`);
+        const blocked = result.navigation_blocked;
+        outcomes.push(blocked === "form" ? "form not sent: jaal can't show the user what it sends"
+          : `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
       }
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.

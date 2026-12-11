@@ -3,8 +3,8 @@
 // after a slow fetch, a confirm() dialog, a form inside a frame, an ARIA
 // combobox, a hover menu, a link that opens a new tab, a long list, a
 // shadow-DOM control, a third-party frame added after load, a link that
-// goes through another site's redirect, a form with filled secrets and a
-// focus check. Port numbers differ, so the two sites are different
+// goes through another site's redirect, a form with filled secrets, a focus
+// check, an autocomplete with a number field and a mailto: link. Port numbers differ, so the two sites are different
 // origins.
 
 const page = (title: string, body: string) => new Response(`<!doctype html>
@@ -89,6 +89,23 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
         box.textContent = event.target.textContent; list.hidden = true;
         box.setAttribute("aria-expanded", "false");
         document.querySelector("#picked").textContent = "Shipping to " + event.target.textContent;
+      });
+    </script>`),
+  "/trip": () => page("Trip", `<main><h1>Trip</h1>
+    <label>Destination <input role="combobox" aria-expanded="false" autocomplete="off"></label>
+    <label>Guests <input type="number" value="1"></label>
+    <button>Plan trip</button><p id="out"></p></main>
+    <script>
+      const [place, guests] = document.querySelectorAll("input");
+      document.querySelector("button").addEventListener("click", () => {
+        document.querySelector("#out").textContent = place.value + " for " + guests.value;
+      });
+    </script>`),
+  "/contact": () => page("Contact", `<main><h1>Contact</h1><a href="mailto:hi@example.com">Email us</a>
+    <button>Request a call</button><p id="out"></p></main>
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        document.querySelector("#out").textContent = "We'll call you";
       });
     </script>`),
   "/hover": () => page("Account", `<main><h1>Account</h1>

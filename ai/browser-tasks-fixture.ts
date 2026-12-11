@@ -64,6 +64,25 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
     const picked = await call("act", { tab, actions: [{ type: "click", ref: refOf(open, "Canada", "option") }] });
     expectText(picked, "Shipping to Canada", "after picking");
   },
+  // Google's search box is an input with role=combobox; a quantity is a
+  // spinbutton.
+  async "typed-choices"(call, { a }) {
+    const opened = await call("open", { url: a + "/trip" });
+    const result = await call("act", { tab: tabOf(opened), actions: [
+      { type: "fill", ref: refOf(opened, "Destination", "combobox"), text: "Lisbon" },
+      { type: "fill", ref: refOf(opened, "Guests", "spinbutton"), text: "3" },
+      { type: "click", ref: refOf(opened, "Plan trip", "button") },
+    ] });
+    expectText(result, "Lisbon for 3", "the act's reply");
+  },
+  // jaal blocks mailto: in a thread's tab; the page must outlive the click.
+  async "mail-link"(call, { a }) {
+    const opened = await call("open", { url: a + "/contact" });
+    const tab = tabOf(opened);
+    await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Email us", "link") }] });
+    const called = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Request a call", "button") }] });
+    expectText(called, "We'll call you", "after the blocked link");
+  },
   // No read shows a filled code, card number or CVC. The tools never print
   // a text field's value, so this guards the engine's masking of the
   // fields' text children too.

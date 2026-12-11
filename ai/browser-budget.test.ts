@@ -334,3 +334,12 @@ test("a click whose lease followed it to another site shows the new page", async
   expect(text).toContain("navigation blocked: file: URLs");
   expect(text).toContain('page "Docs" "https://docs.example.org/"');
 });
+
+test("a form jaal can't read says it wasn't sent", async () => {
+  const call = browserToolHandler(async request => request.method === "act"
+    ? { diffs: [], settle: "dom", navigation_blocked: "form" }
+    : { nodes: [{ ref: "e1", role: "button", name: "Upload" }] });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
+  expect(text).toContain("form not sent: jaal can't show the user what it sends");
+});

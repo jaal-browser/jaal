@@ -295,3 +295,21 @@ test("an act's reply shows text the action changed, like a status message", asyn
   const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e2" }] })).content[0]?.text ?? "";
   expect(text).toContain('paragraph "Settings saved"');
 });
+
+test("an engine that settles on DOM quiet needs no sampling after an act", async () => {
+  const methods: string[] = [];
+  const call = browserToolHandler(async request => {
+    methods.push(request.method);
+    if (request.method === "act") {
+      return { settle: "dom", diffs: [{ upsert: [{ ref: "e3", role: "paragraph", name: "Settings saved" }], removed: [] }] };
+    }
+    return { nodes: [
+      { ref: "e1", role: "main", name: "", children: ["e2"] },
+      { ref: "e2", role: "button", name: "Save settings" },
+    ] };
+  });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e2" }] })).content[0]?.text ?? "";
+  expect(methods).toEqual(["snapshot", "act"]);
+  expect(text).toContain("settled: true");
+});

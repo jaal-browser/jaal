@@ -381,9 +381,15 @@ export function browserToolHandler(
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.
       const previous = !stop && after ? applyEngineDiffs(after, result.diffs) : undefined;
+      // An engine that settles on DOM quiet read each diff once the page
+      // stopped changing, so its diffs are the page. Older engines don't, so
+      // the page is sampled until it holds still.
+      if (!stop && previous && "settle" in result && result.settle === "dom") {
+        after = previous;
+        settled = true;
       // left_site: the click led to another site and the browser leases the
       // tab again there, so the reply shows the new page.
-      if (!stop || stop === "stale_ref" || stop === "left_site" || approved) {
+      } else if (!stop || stop === "stale_ref" || stop === "left_site" || approved) {
         ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
       } else {
         after = undefined;

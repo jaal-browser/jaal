@@ -118,7 +118,7 @@ fn a_handle_seals_the_tab_and_its_value_goes_no_further(cx: &mut TestAppContext)
     let window = browser.window;
     let tab = window
         .update(cx, |shell, _, cx| {
-            drop(send(shell, "first", set("KEY", None), cx));
+            drop(send(shell, "first", set("KEY", Some("example.com")), cx));
             let tab = act(shell, "https://example.com/", fill("KEY"), cx);
             assert!(shell.thread_browser.vault.seals.refuses(tab, "read"));
             tab
@@ -185,26 +185,19 @@ fn run_of(shell: &Shell, tab: Tab) -> String {
 #[gpui::test]
 fn a_handle_is_refused_where_it_could_leak(cx: &mut TestAppContext) {
     for (page, name, locked, error) in [
-        ("http://example.com/", "KEY", false, "only on an https page"),
-        ("https://example.com/", "KEY", true, "The vault is locked"),
-        (
-            "https://example.com/",
-            "OTHER",
-            false,
-            "No secret has this name",
-        ),
-        (
-            "https://example.com/",
-            "API",
-            false,
-            "API requests to its host",
-        ),
+        ("http://example.com/", "SITE", false, "only on an https page"),
+        ("https://example.com:8443/", "SITE", false, "only on an https page"),
+        ("https://example.com/", "SITE", true, "The vault is locked"),
+        ("https://example.com/", "OTHER", false, "No secret has this name"),
+        ("https://example.com/", "API", false, "bound to another host"),
+        ("https://example.com/", "KEY", false, "--host SITE"),
     ] {
         let browser = paired(cx);
         let window = browser.window;
         window
             .update(cx, |shell, _, cx| {
                 drop(send(shell, "first", set("KEY", None), cx));
+                drop(send(shell, "first", set("SITE", Some("example.com")), cx));
                 let bound = set("API", Some("api.example.com"));
                 drop(send(shell, "first", bound, cx));
                 shell.thread_browser.vault.locked = locked;
@@ -224,12 +217,13 @@ fn revoking_a_pairing_forgets_its_secrets(cx: &mut TestAppContext) {
     let window = browser.window;
     window
         .update(cx, |shell, _, cx| {
-            drop(send(shell, "first", set("KEY", None), cx));
+            drop(send(shell, "first", set("KEY", Some("example.com")), cx));
             // Secrets are kept by the pairing's key, and revoked by its id.
             let key = token_hash(TOKEN);
-            assert!(shell.outside_secret(&key, "KEY").is_ok());
+            let take = |shell: &Shell| shell.outside_secret(&key, "KEY", "example.com");
+            assert!(take(shell).is_ok());
             shell.revoke_outside_agent("fixture", cx);
-            assert!(shell.outside_secret(&key, "KEY").is_err());
+            assert!(take(shell).is_err());
         })
         .unwrap();
 }

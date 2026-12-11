@@ -134,12 +134,15 @@ impl Secrets {
         })
     }
 
-    /// The value behind a handle, for a page field. From here on the value
-    /// is taken out of replies even after it lapses.
+    /// The value behind a handle, for a field on a page at `host`. A page
+    /// that reads the field could send the value back in a form replies
+    /// can't be cleaned of, so it fills only on the host it is bound to.
+    /// From here on the value is taken out of replies even after it lapses.
     pub fn take_for_fill(
         &self,
         pairing: &str,
         name: &str,
+        host: &str,
         now: Instant,
     ) -> Result<SecretText, &'static str> {
         let mut all = self.lock();
@@ -149,8 +152,10 @@ impl Secrets {
             .flatten()
             .find(|secret| secret.name == name && !secret.gone && now < secret.expires)
             .ok_or(UNKNOWN)?;
-        if secret.host.is_some() {
-            return Err("This secret is for API requests to its host only");
+        match secret.host.as_deref() {
+            Some(bound) if bound == host => {}
+            Some(_) => return Err(OTHER_HOST),
+            None => return Err(NO_FILL_HOST),
         }
         secret.used = true;
         Ok(secret.value.clone())
@@ -186,6 +191,9 @@ impl Secrets {
         scrub::scrub(&needles, value);
     }
 }
+
+const OTHER_HOST: &str = "This secret is bound to another host";
+const NO_FILL_HOST: &str = "This secret has no host. Ask the user to set it again      with jaal secret set NAME --host SITE, where SITE is the page's host";
 
 /// What an unknown, lapsed or cleared name gets.
 pub const UNKNOWN: &str = "No secret has this name. Ask the user to run jaal secret set";
@@ -296,9 +304,11 @@ mod tests {
         SecretText::new(value.into())
     }
 
+    const SITE: &str = "example.com";
+
     fn store(now: Instant) -> Secrets {
         let secrets = Secrets::default();
-        secrets.set("pair", "KEY", None, text(VALUE), now).unwrap();
+        secrets.set("pair", "KEY", Some(SITE), text(VALUE), now).unwrap();
         secrets
     }
 
@@ -340,7 +350,7 @@ mod tests {
         assert_eq!(
             secrets.list("pair", later),
             json!([
-                {"name":"KEY", "host":null, "expires_in_secs":1740},
+                {"name":"KEY", "host":"example.com", "expires_in_secs":1740},
                 {"name":"API", "host":"api.example.com", "expires_in_secs":1740},
             ])
         );
@@ -354,8 +364,8 @@ mod tests {
     fn a_secret_lapses_and_stays_hidden_once_used() {
         let now = Instant::now();
         let secrets = store(now);
-        let fill = |secrets: &Secrets, now| secrets.take_for_fill("pair", "KEY", now);
-        assert!(secrets.take_for_fill("another", "KEY", now).is_err());
+        let fill = |secrets: &Secrets, now| secrets.take_for_fill("pair", "KEY", SITE, now);
+        assert!(secrets.take_for_fill("another", "KEY", SITE, now).is_err());
         assert_eq!(fill(&secrets, now).unwrap().reveal(), VALUE);
         let late = now + LIFETIME;
         assert!(fill(&secrets, late).is_err());
@@ -408,14 +418,20 @@ mod tests {
     }
 
     #[test]
-    fn an_api_key_never_fills_a_page() {
+    fn a_secret_fills_only_on_its_own_host() {
         let now = Instant::now();
         let secrets = Secrets::default();
-        secrets
-            .set("pair", "KEY", Some("api.example.com"), text(VALUE), now)
-            .unwrap();
-        let refused = secrets.take_for_fill("pair", "KEY", now).unwrap_err();
+        secrets.set("pair", "FREE", None, text(VALUE), now).unwrap();
+        let fill = |name, host| secrets.take_for_fill("pair", name, host, now);
+        let refused = fill("FREE", SITE).unwrap_err();
+        assert!(refused.contains("--host"), "{refused}");
         assert!(!refused.contains(VALUE));
+
+        secrets.set("pair", "KEY", Some(SITE), text(VALUE), now).unwrap();
+        for host in ["evil.example", "www.example.com", "example.com.evil.example"] {
+            assert_eq!(fill("KEY", host).unwrap_err(), OTHER_HOST, "{host}");
+        }
+        assert_eq!(fill("KEY", SITE).unwrap().reveal(), VALUE);
     }
 
     #[test]

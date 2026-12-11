@@ -55,13 +55,14 @@ impl Shell {
         self.outside_agents.secrets.scrub(pairing, value);
     }
 
-    /// The value behind a handle, for one page field.
+    /// The value behind a handle, for one field on a page at `host`.
     pub(in crate::shell) fn outside_secret(
         &self,
         pairing: &str,
         name: &str,
+        host: &str,
     ) -> Result<jaal_cli::secrets::SecretText, &'static str> {
         let secrets = &self.outside_agents.secrets;
-        secrets.take_for_fill(pairing, name, Instant::now())
+        secrets.take_for_fill(pairing, name, host, Instant::now())
     }
 }

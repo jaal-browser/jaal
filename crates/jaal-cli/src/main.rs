@@ -26,6 +26,7 @@ Usage:
   jaal sign_in TAB
   jaal request_takeover TAB
   jaal exec TASK [--json] [--timeout SECONDS] [--session ID] [--title TITLE]
+  jaal repl [CODE | -] [--session ID] [--title TITLE] [--secret NAME=-]
   jaal session resume ID TEXT [--json] [--timeout SECONDS] [--title TITLE]
   jaal session list | inspect ID | stop ID | archive ID
   jaal session steer ID TEXT | queue ID TEXT
@@ -52,6 +53,14 @@ enum Command {
         title: Option<String>,
         json: bool,
     },
+    Repl {
+        /// None reads it from standard input.
+        code: Option<String>,
+        session: Option<String>,
+        title: Option<String>,
+        /// A secret to read from standard input and keep first.
+        secret: Option<String>,
+    },
     SetSecret {
         name: String,
         host: Option<String>,
@@ -69,6 +78,7 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         ["session", "resume", session, rest @ ..] => return parse_exec(rest, Some(session)),
         ["skills", "install", "--target", "claude-code"] => return Ok(Command::Install(".claude")),
         ["skills", "install", "--target", "codex"] => return Ok(Command::Install(".codex")),
+        ["repl", rest @ ..] => return parse_repl(rest),
         ["secret", rest @ ..] => return parse_secret(rest),
         ["status"] => Request::Status {},
         ["session", "list"] => Request::SessionList {},
@@ -135,6 +145,47 @@ fn parse_secret(args: &[&str]) -> Result<Command, String> {
         _ => Err("Invalid secret command. Run jaal --help"),
     }
     .map_err(str::to_owned)
+}
+
+fn parse_repl(args: &[&str]) -> Result<Command, String> {
+    let (mut code, mut session, mut title, mut secret) = (None, None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = |message: &str| {
+            args.next()
+                .map(|value| (*value).to_owned())
+                .ok_or(message.to_owned())
+        };
+        match *arg {
+            "--session" if session.is_none() => {
+                session = Some(value("--session needs a session ID")?);
+            }
+            "--title" if title.is_none() => title = Some(value("--title needs a title")?),
+            "--secret" if secret.is_none() => {
+                // Never echo it: a value given here would be the secret.
+                let given = value("--secret needs NAME=-")?;
+                let name = given.strip_suffix("=-");
+                let name = name.filter(|name| secrets::valid_name(name).is_ok());
+                secret = Some(
+                    name.ok_or("Give --secret as NAME=- and its value on standard input")?
+                        .to_owned(),
+                );
+            }
+            "--" if code.is_none() => code = Some(value("Give repl its code after --")?),
+            text if code.is_none() && !text.starts_with("--") => code = Some(text.to_owned()),
+            _ => return Err("Invalid repl arguments. Quote the code, and run jaal --help".into()),
+        }
+    }
+    let code = code.filter(|code| code != "-");
+    if secret.is_some() && code.is_none() {
+        return Err("Give the code as an argument when --secret reads standard input".into());
+    }
+    Ok(Command::Repl {
+        code,
+        session,
+        title,
+        secret,
+    })
 }
 
 /// `exec`'s arguments, or `session resume`'s after its session ID.
@@ -299,8 +350,46 @@ fn call_within(
     })
 }
 
+fn run_repl(
+    code: Option<String>,
+    session: Option<String>,
+    title: Option<String>,
+    secret: Option<String>,
+) -> Result<(), String> {
+    let mut origin = origin();
+    origin.session_title = title.or(origin.session_title);
+    let call = |request, id| call(request, id, &origin).map_err(|error| error.to_string());
+    if let Some(name) = secret {
+        let value = console::read_secret(&name)?;
+        let host = None;
+        call(Request::SecretSet { name, host, value }, None)?;
+    }
+    let code = match code {
+        Some(code) => code,
+        None => io::read_to_string(io::stdin().lock()).map_err(|error| error.to_string())?,
+    };
+    let request = Request::Repl {
+        code,
+        title: None,
+        session,
+    };
+    let reply = call(request, request_id()?)?;
+    let text = reply.as_str().map(str::to_owned);
+    let text = text.unwrap_or_else(|| reply.to_string());
+    if !text.is_empty() {
+        println!("{text}");
+    }
+    Ok(())
+}
+
 fn run(command: Command) -> Result<u8, String> {
     match command {
+        Command::Repl {
+            code,
+            session,
+            title,
+            secret,
+        } => run_repl(code, session, title, secret)?,
         Command::Guide => print!("{}", include_str!("guide.md")),
         Command::Exec {
             task,
@@ -458,6 +547,37 @@ mod tests {
             &["secret", "set", "KEY", "--host", "a.example", "hunter-22"],
             &["secret", "clear", "hunter-22"],
             &["secret", "hunter-22"],
+        ] {
+            let error = parse(args).unwrap_err();
+            assert!(!error.contains("hunter"), "{args:?} {error}");
+        }
+    }
+
+    #[test]
+    fn repl_takes_code_from_an_argument_or_standard_input() {
+        let repl = |code: Option<&str>, secret: Option<&str>| {
+            Ok(Command::Repl {
+                code: code.map(str::to_owned),
+                session: None,
+                title: None,
+                secret: secret.map(str::to_owned),
+            })
+        };
+        assert_eq!(parse(&["repl"]), repl(None, None));
+        assert_eq!(parse(&["repl", "-"]), repl(None, None));
+        assert_eq!(parse(&["repl", "--", "--x"]), repl(Some("--x"), None));
+        assert_eq!(
+            parse(&["repl", "--secret", "KEY=-", "fill()"]),
+            repl(Some("fill()"), Some("KEY"))
+        );
+        for args in [
+            &["repl", "--secret", "KEY=-"][..],
+            &["repl", "--secret", "KEY=-", "-"],
+            &["repl", "--secret", "KEY=hunter-22", "1"],
+            &["repl", "--secret", "hunter-22", "1"],
+            &["repl", "1", "hunter-22"],
+            &["repl", "--session"],
+            &["repl", "--profile", "hunter-22", "1"],
         ] {
             let error = parse(args).unwrap_err();
             assert!(!error.contains("hunter"), "{args:?} {error}");

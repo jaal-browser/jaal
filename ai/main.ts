@@ -3,7 +3,8 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
-import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
+import { type BrowserRequest, normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
+import { parse as parseRepl, replSession } from "./repl";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
@@ -59,6 +60,7 @@ const socket = createConnection(pipe);
 let idle: ReturnType<typeof setTimeout> | undefined;
 type Run = {
   outside?: boolean;
+  repl?: ReturnType<typeof replSession>;
   runId: string;
   turn?: ProviderTurn;
   browser?: ReturnType<typeof serveBrowserTools>;
@@ -69,6 +71,7 @@ const scriptMemory = new Map<string, ScriptMemory>();
 const closeRun = (run: Run) => {
   for (const call of run.browserCalls.values()) call.reject(new Error("Browser run ended"));
   run.browserCalls.clear();
+  run.repl?.close();
   void run.browser?.close();
   run.turn?.close();
 };
@@ -200,17 +203,31 @@ const ingest = jsonLines((request) => {
       active.set(threadId, { runId, outside: true, browserCalls: new Map() });
       scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
-      const call = parseBrowserTool(request.name, request.arguments, true);
-      if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {
         throw new Error("Invalid browser call ID");
       }
-      store.browserReceipt(threadId, runId, call.title, `outside-call-${callId}`);
-      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
-      current.browserCalls.set(callId, { resolve, reject });
-      send({ kind: "browser-request", id: callId, threadId, runId, call });
-      void promise.then((value) => normalizeBrowserToolResult(call, value)).then(
+      const ask = (call: BrowserRequest, id: string = crypto.randomUUID()) => {
+        if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
+        const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+        current.browserCalls.set(id, { resolve, reject });
+        send({ kind: "browser-request", id, threadId, runId, call });
+        return promise;
+      };
+      let answer: Promise<unknown>;
+      let title: string;
+      if (request.name === "repl") {
+        if (!sandbox) throw new Error("This build has no script sandbox");
+        ({ title } = parseRepl(request.arguments));
+        current.repl ??= replSession(async (call) => ask(call), sandbox);
+        answer = current.repl.run(request.arguments);
+      } else {
+        const call = parseBrowserTool(request.name, request.arguments, true);
+        title = call.title;
+        answer = ask(call, callId).then((value) => normalizeBrowserToolResult(call, value));
+      }
+      store.browserReceipt(threadId, runId, title, `outside-call-${callId}`);
+      void answer.then(
         (value) => send({ kind: "outside-result", id: callId, threadId, runId, value }),
         (error) => send({ kind: "outside-result", id: callId, threadId, runId, error: String(error.message) }),
       );

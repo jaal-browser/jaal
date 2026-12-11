@@ -7,6 +7,7 @@ fn operation(request: &Request) -> String {
     match request {
         Request::Exec { task, .. } => short(task),
         Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
+        Request::Repl { code, .. } => short(code),
         Request::SessionSteer { .. } => "Steer the outside session".into(),
         Request::SessionQueue { text, .. } => short(text),
         Request::SecretSet { name, .. } => short(&format!("Keep a secret named {name}")),

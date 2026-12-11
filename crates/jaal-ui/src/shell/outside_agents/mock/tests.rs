@@ -157,6 +157,42 @@ fn two_conversations_on_one_pairing_see_only_their_own_sessions(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn a_script_runs_on_the_callers_own_session(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    browser
+        .window
+        .update(cx, |shell, _, cx| {
+            let repl = |session: Option<String>| Request::Repl {
+                code: "listBrowserTabs()".into(),
+                title: Some("Look at the tabs \u{202e}".into()),
+                session,
+            };
+            drop(send(shell, "first", repl(None), cx));
+            let groups = shell.outside_groups();
+            let thread = groups[0].running.clone().unwrap();
+            let call = |shell: &Shell| {
+                let requests = shell.ai.requests.as_ref().unwrap().borrow();
+                let calls = requests.iter().filter(|call| call["name"] == "repl");
+                calls.cloned().collect::<Vec<_>>()
+            };
+            let calls = call(shell);
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0]["threadId"], thread.as_str());
+            assert_eq!(
+                calls[0]["arguments"],
+                json!({"title":"Look at the tabs", "code":"listBrowserTabs()"})
+            );
+
+            drop(send(shell, "first", repl(Some(thread.clone())), cx));
+            assert_eq!(call(shell).len(), 2, "the running session takes it");
+            let refused = value(send(shell, "second", repl(Some(thread)), cx));
+            assert!(refused.as_str().unwrap().contains("isn't running"));
+            assert_eq!(call(shell).len(), 2);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn each_conversation_is_one_group_with_its_title_and_tabs(cx: &mut TestAppContext) {
     let browser = paired(cx);
     browser

@@ -19,6 +19,9 @@ pub(super) fn hide_in_request(secrets: &Secrets, pairing: &str, request: &mut Re
         Request::Exec { task: text, .. }
         | Request::SessionSteer { text, .. }
         | Request::SessionQueue { text, .. } => hide(text),
+        Request::Repl {
+            title: Some(title), ..
+        } => hide(title),
         Request::Tool { arguments, .. } => {
             if let Some(title) = arguments.get_mut("title") {
                 secrets.scrub(pairing, title);

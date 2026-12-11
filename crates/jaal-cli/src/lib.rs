@@ -62,6 +62,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_secs: Option<u64>,
     },
+    /// Runs JavaScript against the session's tabs. Top-level bindings stay
+    /// for the session's next script.
+    Repl {
+        code: String,
+        /// What the script does, as the step the user sees.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The running session to use. Without it, the caller's own or a new
+        /// one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
     /// Keeps a value the caller may fill without seeing.
     SecretSet {
         name: String,

@@ -201,6 +201,11 @@ async function secrets() {
   await say(1, "screenshot", opened.tab);
   const password = await say(1, "act", opened.tab, fill("Password"));
   if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  const scripted = await say(1, "repl", `tab("${opened.tab}").fill({ ${ref("Password")}: secret("FIXTURE_KEY") })`);
+  if (!scripted.stderr.includes("Use sign_in")) throw new Error(`A password field in repl said ${scripted.stderr}`);
+  const echoed = await say(0, "repl", `tab("${opened.tab}").snapshot()`);
+  if (!echoed.stdout.includes("[secret FIXTURE_KEY]")) throw new Error(`repl hid nothing: ${echoed.stdout.slice(0, 400)}`);
+  await say(1, "repl", 'String(secret("FIXTURE_KEY"))');
   await say(0, "secret", "clear", "FIXTURE_KEY");
   const gone = await say(1, "act", opened.tab, fill("Key"));
   if (!gone.stderr.includes("No secret has this name")) throw new Error(`A cleared secret said ${gone.stderr}`);
@@ -219,6 +224,27 @@ async function secrets() {
   });
   if (leaks.length) throw new Error(`The secret's value is in ${leaks.join(", ")}`);
   record("jaal secret", true, `fills a field; out of ${replies.length / 2} replies, the log and ${written.length} jaal files`);
+}
+
+/** Bindings stay from one `jaal repl` to the next and end with the session. */
+async function repl() {
+  // Engines before ABI 1.31 lease one tab per site, and the secrets check still
+  // holds 127.0.0.1.
+  await expect(0, "repl", `const page = openTab("http://localhost:${fixture.port}/"); let calls = 1;`);
+  const listed = await json("repl", "calls += 1; JSON.stringify({ calls, open: listBrowserTabs().map(({ id, title }) => [id === page.id, title]) })");
+  if (listed.calls !== 2 || !listed.open.some(([mine, title]: [boolean, string]) => mine && title === "Secret fixture")) {
+    throw new Error(`repl kept ${JSON.stringify(listed)}`);
+  }
+  const [{ id }] = await json("session", "list");
+  if ((await expect(0, "repl", "--session", id, "calls")).stdout.trim() !== "2") throw new Error("--session lost the bindings");
+  const stuck = await expect(1, "repl", "while (true) {}");
+  if (!stuck.stderr.includes("250 ms")) throw new Error(`A stuck script said ${stuck.stderr}`);
+  if ((await expect(0, "repl", "calls")).stdout.trim() !== "2") throw new Error("A stuck script took the bindings");
+  await expect(0, "session", "stop", id);
+  await expect(1, "repl", "--session", id, "calls");
+  const fresh = await expect(1, "repl", "calls");
+  if (!fresh.stderr.includes("calls")) throw new Error(`A new session said ${fresh.stderr}`);
+  record("jaal repl", true, "bindings last until the session stops");
 }
 
 /** One delegated task, from a timeout through queue, resume and archive. */
@@ -315,6 +341,7 @@ async function main() {
     await mcp();
     await separate();
     await secrets();
+    await repl();
     await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

@@ -14,12 +14,15 @@ type Layout = { tabs: Place[]; spaces: { id: number; pinned: Node[] }[]; favorit
 
 const root = profileDir("engine-tab-cleanup", "check");
 const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(root, "jaal-ai.exe");
+// /t/<title> serves a page with that title; other paths are "Fixture <n>".
+const pageTitle = (path: string) =>
+  path.startsWith("/t/") ? decodeURIComponent(path.slice(3)) : `Fixture ${Number(path.slice(1))}`;
 const fixture = Bun.serve({
   hostname: "127.0.0.1", port: 0,
   fetch: (request) => new Response(
-    `<!doctype html><title>Fixture ${Number(new URL(request.url).pathname.slice(1))}</title>
+    `<!doctype html><title>${pageTitle(new URL(request.url).pathname)}</title>
     <main><p>Project notes for the fixture tab.</p><form><textarea>Private fixture value</textarea></form></main>`,
-    { headers: { "Content-Type": "text/html" } },
+    { headers: { "Content-Type": "text/html; charset=utf-8" } },
   ),
 });
 
@@ -33,12 +36,75 @@ function tallHeight(): number {
   return Math.min(900, work);
 }
 
-async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many"): Promise<number | undefined> {
+// One space and no matching rules: only the default cleanup can act. Two
+// sites, both mapped to the fixture by --host-resolver-rules, and one copy.
+const DEFAULT_PAGES = [
+  ["notes.test", "Plan · Notes"], ["notes.test", "Ideas · Notes"],
+  ["docs.test", "Guide · Docs"], ["docs.test", "Setup · Docs"], ["notes.test", "Plan · Notes"],
+] as const;
+const defaultUrl = ([host, title]: readonly [string, string]) =>
+  `http://${host}:${fixture.port}/t/${encodeURIComponent(title)}`;
+
+type DefaultRun = {
+  log: string;
+  layout: () => Layout | undefined;
+  before: Layout;
+  click: (label: string) => Promise<void>;
+  image: (name: string) => Promise<void>;
+};
+
+/** A click on Clean up with nothing for rules or the model to move: the
+ * sites' tabs go into two folders, the copy into the Library, and Undo puts
+ * every tab back in Today. Then the options, rules and editor, for their
+ * screenshots. */
+async function defaultCleanup({ log, layout, before, click, image }: DefaultRun) {
+  const folder = (saved: Layout | undefined, title: string) =>
+    saved?.spaces[0]?.pinned.find((node) => node.title === title);
+  await click("Clean up");
+  await waitFor("the broom at work", 5_000, () => readLog(log).includes("ui: cleanup started"));
+  await image("working");
+  await waitFor("default cleanup planned", 20_000, () => readLog(log).includes("ui: cleanup default 5 moves"));
+  await waitFor("default cleanup applied", 5_000, () => readLog(log).includes("ui: cleanup applied 5 moves, archived 1"));
+  const tidied = await waitFor("two folders and no Today tabs", 10_000, () => {
+    const saved = layout();
+    const notes = folder(saved, "Notes");
+    const docs = folder(saved, "Docs");
+    return saved && notes?.children?.length === 2 && docs?.children?.length === 2
+      && saved.tabs.length === 4 && saved.tabs.every((tab) => tab.kind === "pinned") ? saved : undefined;
+  });
+  if (tidied.spaces[0]?.pinned[0]?.id !== 4) throw new Error("Clean up moved the protected pin");
+  await image("result");
+  await click("See what moved");
+  await waitFor("details open", 5_000, () => readLog(log).includes("ui: cleanup details 5 moves with reasons"));
+  await image("details");
+  await click("Undo");
+  await waitFor("undo puts all five tabs back in Today", 10_000, () => {
+    const saved = layout();
+    return saved && !folder(saved, "Notes") && !folder(saved, "Docs")
+      && saved.tabs.length === before.tabs.length && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1);
+  });
+  await click("Clean up options");
+  await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
+  await image("options");
+  await click("Rules");
+  await image("rules");
+  await click("Keep GitHub in Personal");
+  await image("rule-review");
+  await click("Close");
+  await click("Clean up options");
+  await click("Add a rule");
+  await click("Personal");
+  await image("rule-new");
+  await click("Close");
+}
+
+async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many" | "default"): Promise<number | undefined> {
   const narrow = size === "narrow";
   const short = size === "short";
-  const tabCount = size === "many" ? 40 : 20;
+  const tidy = size === "default";
+  const tabCount = size === "many" ? 40 : tidy ? DEFAULT_PAGES.length : 20;
   const windowHeight = short ? 532 : size === "many" ? tallHeight() : undefined;
-  const variant = size ?? theme;
+  const variant = tidy ? `default-${theme}` : size ?? theme;
   const profile = join(root, variant);
   const log = join(root, `${variant}.log`);
   const file = join(profile, "Default", "jaal-sidebar.json");
@@ -51,9 +117,15 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       { id: 1, name: "Personal", icon: "user", pinned: [
         { kind: "item", id: 4, title: "Protected pin", url: new URL("91", fixture.url).href },
       ] },
-      { id: 2, name: "Dev", icon: "code", pinned: [] },
+      ...tidy ? [] : [{ id: 2, name: "Dev", icon: "code", pinned: [] }],
     ],
   }));
+  if (tidy) {
+    writeFileSync(join(profile, "Default", "tab-cleanup.json"), JSON.stringify({
+      rules: [{ words: "Keep GitHub in Personal", space: 1, folder: null, ask_first: false, instruction: false, domain: "github.com", keyword: null }],
+      schedule: "Off", explained: true, show_first: false, instructions: { 1: "Tabs about Personal." }, last_evening: null,
+    }));
+  }
   const layout = (): Layout | undefined => {
     try { return JSON.parse(readFileSync(file, "utf8")); }
     catch { return undefined; }
@@ -73,10 +145,12 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
     // Chrome reads the last --window-size, so this one wins over inBackground()'s.
     ...inBackground(), ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []),
+    ...tidy ? ["--host-resolver-rules=MAP notes.test 127.0.0.1, MAP docs.test 127.0.0.1", "--no-proxy-server"] : [],
   ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-      JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
+      JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }),
+      ...(tidy && { JAAL_AI_FAKE_CLEANUP_DELAY_MS: "1500" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -90,13 +164,13 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     cdp = await DevTools.connect(ws);
     const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
     if (!blank) throw new Error("Missing launch tab");
-    for (let index = 1; index <= tabCount; index++) {
-      await cdp.send("Target.createTarget", { url: new URL(String(index), fixture.url).href, background: true });
-    }
+    const urls = tidy ? DEFAULT_PAGES.map(defaultUrl)
+      : Array.from({ length: tabCount }, (_, index) => new URL(String(index + 1), fixture.url).href);
+    for (const url of urls) await cdp.send("Target.createTarget", { url, background: true });
     await cdp.send("Target.closeTarget", { targetId: blank.targetId });
     await waitFor("all fixture titles", 25_000, () => {
       const content = readLog(log);
-      return Array.from({ length: tabCount }, (_, index) => content.includes(`title: "Fixture ${index + 1}"`)).every(Boolean);
+      return urls.every((url) => content.includes(`title: "${pageTitle(new URL(url).pathname)}"`));
     });
     const before = await waitFor(`${tabCount} tabs in Today`, 10_000, () => {
       const saved = layout();
@@ -137,10 +211,18 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       ps("print", main.hwnd, path);
       console.log(path);
     }
-    await click("Clean up");
+    if (tidy) {
+      await defaultCleanup({ log, layout, before, click, image });
+      await closeDevToolsBrowser(profile);
+      const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
+      if (!exited) throw new Error("Browser did not shut down");
+      return undefined;
+    }
+    await click("Clean up options");
     await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
     await image("menu");
-    await click("Clean up now");
+    await click("Clean up options");
+    await click("Clean up");
     await waitFor(`${tabCount} moves applied by default`, 20_000, () => readLog(log).includes(`ui: cleanup applied ${tabCount} moves`));
     await waitFor("tabs moved to Dev", 5_000, moved);
     const originalOrder = order("before");
@@ -159,9 +241,8 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     if (variant === "light" && process.env.JAAL_CLEANUP_BENCH === "1") {
       const timings: number[] = [];
       for (let run = 0; run < 5; run++) {
-        await click("Clean up");
         const start = performance.now();
-        await click("Clean up now");
+        await click("Clean up");
         await waitFor("benchmark run moved all tabs", 20_000, moved);
         timings.push(performance.now() - start);
         await click("Undo");
@@ -173,11 +254,10 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
         medianMs: ordered[2], rangeMs: [ordered[0], ordered[4]], failedRuns: 0 }));
     }
 
-    await click("Clean up");
+    await click("Clean up options");
     await click("Show me first");
     await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
     await click("Clean up");
-    await click("Clean up now");
     await waitFor(`preview has ${tabCount} proposed moves`, 20_000, () => readLog(log).includes(`ui: cleanup preview ${tabCount} moves with reasons`));
     if (JSON.stringify(layout()) !== JSON.stringify(before)) throw new Error("Preview changed the sidebar");
     await image("preview");
@@ -208,6 +288,11 @@ try {
   for (const theme of ["light", "dark"] as const) {
     await exercise(theme);
     record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
+  }
+  for (const theme of ["light", "dark"] as const) {
+    await exercise(theme, "default");
+    record(`tab cleanup default (${theme})`, true,
+      "one space, no matching rule: Clean up made 2 folders, archived the copy, and Undo put all 5 back");
   }
   await exercise("dark", "narrow");
   record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");

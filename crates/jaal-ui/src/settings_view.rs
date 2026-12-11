@@ -220,7 +220,7 @@ impl SettingsView {
             input.set_text(value.to_owned(), cx);
             input.select_all_text(cx);
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         let subscription =
             cx.subscribe_in(
                 &input,
@@ -612,7 +612,7 @@ impl Render for SettingsView {
                                 .then(|| self.connected_agents(cx))
                                 .flatten(),
                         )
-                        .when(section != Section::Ai, |section_body| {
+                        .when(section.chrome_advanced(), |section_body| {
                             section_body.child(
                                 div()
                                     .id(SharedString::from(format!("advanced-{section:?}")))

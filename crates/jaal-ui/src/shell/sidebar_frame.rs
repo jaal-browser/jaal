@@ -153,6 +153,11 @@ impl Shell {
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
                 this.run_shortcut(Shortcut::ShowHistory, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::library_view::ShowRewind, window, cx| {
+                    this.run_shortcut(Shortcut::ShowRewind, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 this.run_shortcut(Shortcut::Find, window, cx)
             }))
@@ -207,6 +212,11 @@ impl Shell {
             .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
                 this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::library_peek::TogglePeek, window, cx| {
+                    this.toggle_peek(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &OpenAsk, window, cx| {
                 this.run_shortcut(Shortcut::OpenAsk, window, cx)
             }))
@@ -559,6 +569,11 @@ impl Render for Shell {
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(3)
             });
+        let peek = self.inline_peek(cx).map(|(peek, height)| {
+            let placement =
+                crate::library_peek::view_options(self.layout.sidebar_right, height).placement;
+            gpui::deferred(overlay::place(window, placement).child(peek)).with_priority(3)
+        });
         let vault_picker = self
             .thread_browser
             .picker
@@ -617,7 +632,7 @@ impl Render for Shell {
         let dismiss = command_bar.is_some()
             || self.site_panel_open
             || self.menu.is_some()
-            || self.downloads_open
+            || self.peek_open()
             || self.space_editor.is_some();
         let outside = dismiss.then(|| {
             let dismiss = cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -625,7 +640,7 @@ impl Render for Shell {
                 this.close_command_bar(true, cx);
                 this.close_menu(cx);
                 this.close_site_panel(cx);
-                this.close_downloads(cx);
+                this.close_peek(false, cx);
                 this.close_space_editor(cx);
             });
             overlay::place(window, self.page_placement)
@@ -647,6 +662,7 @@ impl Render for Shell {
             .children(outside)
             .children(sidebar)
             .children(find_bar)
+            .children(peek)
             .children(vault_picker)
             .children(command_bar)
             .children(prompt_scrim)

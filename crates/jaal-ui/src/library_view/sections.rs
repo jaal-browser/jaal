@@ -1,6 +1,6 @@
 //! The Library's row of sections. It stays one line at every width: below
-//! COMPACT_BELOW its items tighten and Rewind's "Soon" chip goes, and the
-//! sections that still don't fit move into a More menu.
+//! COMPACT_BELOW its items tighten, and the sections that still don't fit
+//! move into a More menu.
 
 use gpui::{
     AnyElement, Context, Corner, MouseButton, ParentElement, SharedString, Styled, TextRun, Window,
@@ -14,14 +14,15 @@ use crate::icons;
 use crate::theme::{FONT, size, space, text};
 use crate::ui::{self, MenuItem, NavItem};
 
-/// Below this Library width the section items tighten and drop the chip.
+/// Below this Library width the section items tighten.
 const COMPACT_BELOW: f32 = 700.;
 
 /// More's mark while a section in it is working.
 const DOT: f32 = 6.;
 
-/// The order sections leave the row for More. Rewind goes first, as it
-/// holds nothing yet; then the rest from the end of the row.
+/// The order sections leave the row for More. Rewind goes first, as
+/// Ctrl+Shift+H opens it from anywhere; then the rest from the end of the
+/// row.
 const LEAVE_FIRST: [Section; 4] = [
     Section::Rewind,
     Section::Downloads,
@@ -69,7 +70,7 @@ fn fit(
     )
 }
 
-fn text_width(window: &Window, label: &str, font_size: f32) -> f32 {
+pub(super) fn text_width(window: &Window, label: &str, font_size: f32) -> f32 {
     let run = TextRun {
         len: label.len(),
         font: gpui::font(FONT),
@@ -88,9 +89,10 @@ fn text_width(window: &Window, label: &str, font_size: f32) -> f32 {
     f32::from(line.width)
 }
 
-/// With JAAL_UI_LOG set, logs where a section's item is, in window pixels,
-/// so screens.ts and the checks find it wherever the row put it.
-fn trace(name: &'static str) -> Option<impl IntoElement> {
+/// With JAAL_UI_LOG set, logs where a section's item or the search is, in
+/// window pixels, so screens.ts and the checks find it wherever the row put
+/// it.
+pub(super) fn trace(name: &'static str) -> Option<impl IntoElement> {
     std::env::var_os("JAAL_UI_LOG")?;
     Some(
         canvas(
@@ -122,7 +124,6 @@ impl LibraryView {
     ) -> AnyElement {
         let compact = width < COMPACT_BELOW;
         let pad = if compact { space::S2 } else { space::S3 };
-        let soon = |section: Section| !compact && section == Section::Rewind;
         let badge = |n: usize| space::S2 + text_width(window, &n.to_string(), text::CAPTION);
         let items: Vec<(Section, f32)> = Section::ALL
             .into_iter()
@@ -131,9 +132,6 @@ impl LibraryView {
                 let mut item = 2. * pad + text_width(window, section.label(), text::BODY);
                 if n > 0 {
                     item += badge(n);
-                }
-                if soon(section) {
-                    item += space::S2 * 3. + text_width(window, "Soon", text::CAPTION);
                 }
                 (section, item)
             })
@@ -180,7 +178,6 @@ impl LibraryView {
                             .compact(compact)
                             .selected(self.section == section && !searching)
                             .when(n > 0, |item| item.badge(ui::count(n, theme)))
-                            .when(soon(section), |item| item.badge(ui::chip("Soon", theme)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.pick_section(section, window, cx);
                             })),
@@ -208,7 +205,12 @@ impl LibraryView {
         }
     }
 
-    fn pick_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_section(
+        &mut self,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.query
             .update(cx, |input, cx| input.set_text(String::new(), cx));
         self.query_text.clear();
@@ -241,7 +243,6 @@ impl LibraryView {
                             theme,
                         )
                         .when(n > 0, |item| item.hint(n.to_string()))
-                        .when(section == Section::Rewind, |item| item.hint("Soon"))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.pick_section(section, window, cx);

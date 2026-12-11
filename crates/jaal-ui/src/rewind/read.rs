@@ -61,6 +61,21 @@ fn excerpt(row: &Row<'_>) -> rusqlite::Result<Excerpt> {
     })
 }
 
+fn day_visit(row: &Row<'_>) -> rusqlite::Result<DayVisit> {
+    Ok(DayVisit {
+        id: row.get(0)?,
+        tab: row.get(1)?,
+        space: space(row, 2)?,
+        url: row.get(3)?,
+        title: row.get(4)?,
+        start: row.get(5)?,
+        end: row.get(6)?,
+        active_ms: row.get(7)?,
+        x: row.get(8)?,
+        y: row.get(9)?,
+    })
+}
+
 fn keywords(query: &str) -> String {
     const COMMON: &[&str] = &[
         "about", "been", "could", "find", "from", "have", "reading", "show", "that", "the", "this",
@@ -160,20 +175,7 @@ impl Store {
                 "SELECT id,tab,space,url,title,started_at,ended_at,active_ms,scroll_x,scroll_y
              FROM visits WHERE started_at >= ?1 AND started_at < ?2 ORDER BY started_at,id",
             )?
-            .query_map(params![start, end], |row| {
-                Ok(DayVisit {
-                    id: row.get(0)?,
-                    tab: row.get(1)?,
-                    space: space(row, 2)?,
-                    url: row.get(3)?,
-                    title: row.get(4)?,
-                    start: row.get(5)?,
-                    end: row.get(6)?,
-                    active_ms: row.get(7)?,
-                    x: row.get(8)?,
-                    y: row.get(9)?,
-                })
-            })?
+            .query_map(params![start, end], day_visit)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut entries = self
             .0
@@ -206,6 +208,29 @@ impl Store {
             checkpoints,
             pauses,
         })
+    }
+
+    /// When the earliest visit kept started, which ends the days to go
+    /// back through.
+    pub fn first_visit(&self) -> rusqlite::Result<Option<i64>> {
+        self.0
+            .query_row("SELECT min(started_at) FROM visits", [], |row| row.get(0))
+    }
+
+    /// Visits by ID, such as the ones a day's first checkpoint lists from
+    /// the day before.
+    pub fn visits(&self, ids: &[i64]) -> rusqlite::Result<Vec<DayVisit>> {
+        let mut statement = self.0.prepare(
+            "SELECT id,tab,space,url,title,started_at,ended_at,active_ms,scroll_x,scroll_y
+             FROM visits WHERE id=?",
+        )?;
+        let mut visits = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(visit) = statement.query_row([id], day_visit).optional()? {
+                visits.push(visit);
+            }
+        }
+        Ok(visits)
     }
 
     pub fn capture(&self, visit: i64) -> rusqlite::Result<Option<Vec<u8>>> {

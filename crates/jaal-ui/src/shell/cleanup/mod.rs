@@ -5,6 +5,8 @@ mod digest;
 mod preview;
 mod rule_ui;
 mod rules;
+mod tidy;
+mod working;
 
 #[cfg(test)]
 mod tests;
@@ -50,6 +52,8 @@ struct Move {
     reason: String,
     ask_first: bool,
     folder: Option<Folder>,
+    /// Closes the tab into the Library instead of moving it.
+    archive: bool,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -74,15 +78,47 @@ struct Suggestions {
     related: Vec<(usize, usize)>,
 }
 
+#[derive(Clone, Copy)]
+enum Working {
+    /// Sorting this many of Today's tabs.
+    Tabs(usize),
+    /// The model reading a rule's words.
+    Rule,
+}
+
 enum Panel {
     Menu,
     Schedule,
     Rules,
-    Edit(Entity<TextInput>, Option<(Id, Option<Id>)>),
-    Confirm(Rule),
-    Loading,
+    /// The rule's words, what it is for (a space or folder's "What goes
+    /// here") and the space picked for it.
+    Edit(Entity<TextInput>, Option<(Id, Option<Id>)>, Option<Id>),
+    /// A rule to save, and the index of the rule it replaces.
+    Confirm(Rule, Option<usize>),
+    Loading(Working),
     Details,
-    Preview { source: Id, moves: Vec<Move> },
+    Preview {
+        source: Id,
+        moves: Vec<Move>,
+    },
+}
+
+/// The card's line: what Clean up did or why it couldn't.
+#[derive(Clone)]
+struct Status {
+    title: String,
+    detail: Option<String>,
+    done: bool,
+}
+
+impl Status {
+    fn info(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            detail: None,
+            done: false,
+        }
+    }
 }
 
 pub(super) struct Cleanup {
@@ -97,7 +133,10 @@ pub(super) struct Cleanup {
     digest_lease: Option<BrowserLease>,
     internal_leases: std::collections::VecDeque<BrowserLease>,
     related: std::collections::HashMap<String, Vec<Candidate>>,
-    status: Option<String>,
+    status: Option<Status>,
+    /// The model didn't answer this run, so the moves came from rules and
+    /// the default cleanup.
+    ai_failed: bool,
     above_threshold: std::collections::HashSet<Id>,
     clock: bool,
     menu_focus: FocusHandle,
@@ -120,6 +159,7 @@ impl Cleanup {
             internal_leases: std::collections::VecDeque::new(),
             related: std::collections::HashMap::new(),
             status: None,
+            ai_failed: false,
             above_threshold: std::collections::HashSet::new(),
             clock: false,
             menu_focus: cx.focus_handle().tab_stop(true),
@@ -151,6 +191,8 @@ struct Undo {
     applied: Vec<(Tab, Place)>,
     folders: Vec<Id>,
     next_id: std::ops::Range<Id>,
+    /// Archived pages to open again, with their Library entries.
+    archived: Vec<(String, Option<Id>)>,
 }
 
 fn cleanup_space(layout: &Layout, id: Id) -> bool {
@@ -167,6 +209,26 @@ fn domain_only(host: &str, private: bool, skip_sites: &[&str]) -> bool {
         })
 }
 
+/// A folder by name in `space`: the one there already, ignoring case, or a
+/// new one with the name tidied.
+fn folder_named(layout: &Layout, space: Id, name: &str) -> Folder {
+    let name: String = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(60)
+        .collect();
+    layout
+        .space(space)
+        .and_then(|space| {
+            crate::sidebar::folders(&space.pinned)
+                .into_iter()
+                .find(|(_, _, title)| title.eq_ignore_ascii_case(&name))
+        })
+        .map_or(Folder::New(name), |(_, id, _)| Folder::Existing(id))
+}
+
 // The Rewind recorder supplies this list when it lands.
 const REWIND_SKIP_SITES: &[&str] = &[];
 
@@ -179,7 +241,9 @@ enum CleanupButtonStyle {
 
 enum MenuAccessory {
     None,
-    Submenu,
+    /// Opens a submenu; the choice it holds now.
+    Submenu(Option<&'static str>),
+    Count(usize),
     Switch(bool),
 }
 
@@ -259,7 +323,7 @@ impl Shell {
                 self.cleanup.prefs.last_evening = evening_date();
                 self.cleanup.save();
             }
-            self.preview_cleanup(cx);
+            self.preview_cleanup(false, cx);
         }
         true
     }
@@ -331,19 +395,7 @@ impl Shell {
                         Some(Folder::Existing(id))
                     }
                     Some(Folder::New(name)) if !name.trim().is_empty() => {
-                        let name: String = name
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .chars()
-                            .take(60)
-                            .collect();
-                        let existing = self.layout.space(item.space).and_then(|space| {
-                            crate::sidebar::folders(&space.pinned)
-                                .into_iter()
-                                .find(|(_, _, title)| title.eq_ignore_ascii_case(&name))
-                        });
-                        Some(existing.map_or(Folder::New(name), |(_, id, _)| Folder::Existing(id)))
+                        Some(folder_named(&self.layout, item.space, &name))
                     }
                     Some(_) => continue,
                     None if item.space == source => continue,
@@ -355,6 +407,7 @@ impl Shell {
                     ask_first: false,
                     folder,
                     reason: reason.chars().take(160).collect(),
+                    archive: false,
                 });
             }
         }
@@ -414,29 +467,33 @@ impl Shell {
         (moves, unmatched)
     }
 
-    fn preview_cleanup(&mut self, cx: &mut Context<Self>) {
+    /// Runs a cleanup of the active space's Today. `manual` when the user
+    /// clicked: then it always changes a Today of two or more pages.
+    fn preview_cleanup(&mut self, manual: bool, cx: &mut Context<Self>) {
         let source = self.layout.active_space;
         if !cleanup_space(&self.layout, source) {
             self.cleanup.panel = None;
-            self.cleanup.status = Some("Clean up keeps Agents tabs in their space.".into());
+            self.cleanup.status = Some(Status::info("Clean up keeps Agents tabs in their space."));
             cx.notify();
             return;
         }
         let (mut moves, unmatched) = self.plan_rule_moves(source);
         self.cleanup.status = None;
+        self.cleanup.ai_failed = false;
         if unmatched.is_empty()
             || !self.settings.ai.cleanup_on()
             || !self.ai.available()
             || self.cleanup.path.is_none()
         {
-            self.show_cleanup_preview(source, moves, false, cx);
+            self.show_cleanup_preview(source, moves, false, manual, cx);
             return;
         }
+        let working = Working::Tabs(moves.len() + unmatched.len());
         let apply_as_available =
             !self.cleanup.prefs.show_first && !moves.iter().any(|item| item.ask_first);
         let staged_domain_moves = apply_as_available && !moves.is_empty();
         if staged_domain_moves {
-            self.apply_cleanup_moves(source, std::mem::take(&mut moves), false);
+            self.apply_cleanup_moves(source, std::mem::take(&mut moves), false, cx);
         }
         let threads: Vec<_> = self
             .ai
@@ -449,14 +506,14 @@ impl Shell {
             let text = self.row_for(candidate.tab).and_then(|row| self.cleanup.digests.get(&row.url));
             json!({"id": id, "title": candidate.title, "origin": candidate.origin, "url": candidate.url, "text": text})
         }).collect();
-        self.cleanup.panel = Some(Panel::Loading);
+        self.cleanup.panel = Some(Panel::Loading(working));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut staged = staged_domain_moves;
             let mut provider_failed = false;
             for batch in tabs.chunks(40) {
                 let reply = this.update(cx, |shell, _| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
                         return None;
                     }
                     let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
@@ -476,17 +533,17 @@ impl Shell {
                 };
                 let valid_id = |id| batch.iter().any(|tab| tab["id"].as_u64() == Some(id as u64));
                 let should_continue = this.update(cx, |shell, cx| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
                         return false;
                     }
                     moves.extend(shell.validate_cleanup_batch(source, &unmatched, &threads, result, valid_id));
                     if apply_as_available && !moves.is_empty() {
                         moves.retain(|item| shell.cleanup_move_is_current(source, item));
                         if !moves.is_empty() {
-                            shell.apply_cleanup_moves(source, std::mem::take(&mut moves), staged);
+                            shell.apply_cleanup_moves(source, std::mem::take(&mut moves), staged, cx);
                             staged = true;
                         }
-                        shell.cleanup.panel = Some(Panel::Loading);
+                        shell.cleanup.panel = Some(Panel::Loading(working));
                     }
                     cx.notify();
                     true
@@ -496,13 +553,11 @@ impl Shell {
                 }
             }
             let _ = this.update(cx, |shell, cx| {
-                if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
                     return;
                 }
-                if provider_failed && !staged && shell.settings.ai.cleanup_on() {
-                    shell.cleanup.status = Some("AI unavailable. Showing available matches.".into());
-                }
-                shell.show_cleanup_preview(source, moves, staged, cx);
+                shell.cleanup.ai_failed = provider_failed && shell.settings.ai.cleanup_on();
+                shell.show_cleanup_preview(source, moves, staged, manual, cx);
             });
         })
         .detach();

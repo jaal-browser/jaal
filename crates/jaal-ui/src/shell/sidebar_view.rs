@@ -803,7 +803,7 @@ impl Shell {
         self.request_tab_close(tab, TabClose::Close);
     }
 
-    fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
+    pub(super) fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
         let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
         if pinned
             && self.strip.len() == 1
@@ -1517,7 +1517,7 @@ impl Shell {
         if self.focus_rename
             && let Some((_, input, _)) = &self.renaming
         {
-            window.focus(&input.focus_handle(cx));
+            crate::focus_field(&input.focus_handle(cx), window);
             self.focus_rename = false;
         }
         let theme = self.theme.clone();
@@ -1969,9 +1969,6 @@ impl Shell {
     ) -> Option<AnyElement> {
         if let Some(menu) = &self.menu {
             return Some(self.render_menu(menu, window, cx));
-        }
-        if self.downloads_open {
-            return Some(self.render_downloads(window, cx));
         }
         let editor = self.space_editor.clone()?;
         // Over the page's edge, above the space switcher, as the design has

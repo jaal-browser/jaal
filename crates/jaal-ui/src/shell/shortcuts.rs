@@ -104,6 +104,7 @@ pub enum Shortcut {
     ToggleFullscreen,
     ReopenClosedTab,
     ShowHistory,
+    ShowRewind,
     Find,
     FindNext,
     FindPrevious,
@@ -114,6 +115,7 @@ pub enum Shortcut {
     GoForward,
     Command(TabCommand),
     ShowDownloads,
+    ToggleLibraryPeek,
     OpenAsk,
     ClearBrowsingData,
     NextTab,
@@ -122,6 +124,18 @@ pub enum Shortcut {
     /// [`Shortcut::LastTab`], as in Chrome.
     SelectTab(usize),
     LastTab,
+}
+
+impl Shortcut {
+    /// The Library section a Library shortcut opens.
+    pub fn library_section(self) -> crate::library_view::Section {
+        use crate::library_view::Section;
+        match self {
+            Self::ShowRewind => Section::Rewind,
+            Self::ShowDownloads => Section::Downloads,
+            _ => Section::History,
+        }
+    }
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
@@ -133,10 +147,14 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::ReopenClosedTab)
     } else if key == ctrl(VK_H) {
         Some(Shortcut::ShowHistory)
+    } else if key == ctrl_shift(VK_H) {
+        Some(Shortcut::ShowRewind)
     } else if key == ctrl(VK_W) {
         Some(Shortcut::CloseTab)
     } else if key == ctrl(VK_L) {
         Some(Shortcut::FocusAddress)
+    } else if key == ctrl_shift(VK_L) {
+        Some(Shortcut::ToggleLibraryPeek)
     } else if key == ctrl(VK_K) {
         Some(Shortcut::ToggleCommandBar)
     } else if key == plain(VK_F11) {
@@ -265,6 +283,7 @@ mod tests {
                 Shortcut::Command(TabCommand::TaskManager),
             ),
             (key(VK_J, true, false), Shortcut::OpenAsk),
+            (key(VK_L, true, true), Shortcut::ToggleLibraryPeek),
             (key(VK_DELETE, true, true), Shortcut::ClearBrowsingData),
             (key(VK_TAB, true, false), Shortcut::NextTab),
             (key(VK_NEXT, true, false), Shortcut::NextTab),

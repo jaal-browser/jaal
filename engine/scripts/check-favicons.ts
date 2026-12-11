@@ -4,8 +4,8 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import {
-  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish,
-  inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
+  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, escapeBar, finish,
+  inBackground, openLibraryFromPeek, profileDir, ps, readLog, record, sharedOverlayRequested,
   sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
   barWindowWidth,
 } from "./accept";
@@ -176,10 +176,11 @@ async function composerAndLibrary(run: Run, theme: string) {
   );
   await rendered(run, "composer-row", "image", today);
   await capture("composer");
-  ps("postkey", bar.hwnd, "esc");
+  await escapeBar(bar.hwnd, run.log);
   await waitFor("the composer to close", 10_000, () => readLog(run.log).includes("ui: command bar closed"));
 
   ps("postclick", side.hwnd, px(30), px(height - 21));
+  await openLibraryFromPeek(main.hwnd, run.log, scale, shared);
   const library = await waitFor("the Library", 10_000, () => shared
     ? sharedRegion(main.hwnd, run.log, "library")
     : views().find((view) => view.hwnd !== side.hwnd && view.rect.left >= side.rect.right - 2),

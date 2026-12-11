@@ -37,7 +37,6 @@ const DEBT: &[(&str, usize)] = &[
     // The address field, moved out of shell.rs with its 12.5 px and medium
     // host.
     ("shell/address_view.rs", 2),
-    ("shell/downloads_view.rs", 7),
     ("shell/drag_view.rs", 5),
     // The Library's address matches the address field's 12.5 px.
     ("shell/library_button.rs", 1),
@@ -45,12 +44,10 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/mock_view.rs", 1),
     ("shell/settings_ops.rs", 1),
     ("shell/sidebar_frame.rs", 2),
-    ("shell/sidebar_view.rs", 12),
+    ("shell/sidebar_view.rs", 11),
     ("shell/sidebar_view/favorites.rs", 1),
     ("shell/site_panel.rs", 14),
-    ("shell/thread_ops.rs", 1),
     ("space_editor.rs", 18),
-    ("thread_view.rs", 6),
 ];
 
 /// What counts as a raw value: a call that makes a color, or sets a size

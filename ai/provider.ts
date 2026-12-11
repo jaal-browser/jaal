@@ -8,7 +8,8 @@ export type ProviderEvent =
   | { kind: "delta"; text: string; itemId: string }
   | { kind: "approval"; requestId: string; title: string; detail: string }
   | { kind: "resolved"; requestId: string }
-  | { kind: "tool"; itemId: string; title: string; status: "running" | "completed" | "failed" }
+  /** One step of a turn: a search, a page read, a command. `url` gives the line its site's icon. */
+  | { kind: "tool"; itemId: string; title: string; url?: string; status: "running" | "completed" | "failed" }
   | { kind: "terminal"; status: Terminal; error?: string; errorKind?: ErrorKind; resetsAt?: number };
 
 export interface ProviderTurn {
@@ -24,8 +25,12 @@ export interface ProviderDriver {
     prompt: string;
     nativeId: string | null;
     model?: string;
+    /** The provider's own reasoning effort ID, such as "high". Unset keeps the driver's pick. */
+    effort?: string;
     browserMcpUrl?: string;
     smallJob?: boolean;
+    /** Replaces a small job's tab-sorting instructions, such as for thread titles. */
+    instructions?: string;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;
 }
@@ -40,6 +45,13 @@ export interface Model {
   default?: boolean;
   /** Fast and cheap enough for tab cleanup and titles. */
   small?: boolean;
+  /** The reasoning efforts this model accepts, lowest first, as the provider's own IDs. */
+  efforts?: string[];
+  /** One of `efforts`: what the provider uses when none is sent. */
+  defaultEffort?: string;
+  /** Listed under "Show older models". */
+  legacy?: boolean;
+  new?: boolean;
 }
 
 export interface ProbeResult {

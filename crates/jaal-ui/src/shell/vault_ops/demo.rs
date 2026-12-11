@@ -137,6 +137,8 @@ impl Shell {
             title: "Check my GitHub notifications".into(),
             provider: "codex".into(),
             closed: false,
+            model: String::new(),
+            activity: crate::ai::Activity::default(),
         });
         self.thread_browser.tabs.insert(
             tab,

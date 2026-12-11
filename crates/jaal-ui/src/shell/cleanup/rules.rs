@@ -1,5 +1,8 @@
 use super::*;
 
+/// What a rule looks like, when its words named no space jaal knows.
+pub(super) const RULE_HINT: &str = "Try 'Keep GitHub in Dev' with an existing space.";
+
 pub(super) fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
     layout.space(space).is_some_and(|space| {
         crate::sidebar::folders(&space.pinned)
@@ -34,6 +37,7 @@ pub(super) fn rule_move(candidate: &Candidate, source: Id, rule: &Rule) -> Optio
         reason: rule.words.clone(),
         ask_first: rule.ask_first,
         folder: rule.folder.map(Folder::Existing),
+        archive: false,
     })
 }
 
@@ -70,6 +74,7 @@ pub(super) fn space_name_move(
         folder: None,
         ask_first: false,
         reason: "Matches the space name".to_owned(),
+        archive: false,
     })
 }
 
@@ -206,8 +211,8 @@ impl Shell {
             input.set_text(existing, cx);
             input
         });
-        window.focus(&input.focus_handle(cx));
-        self.cleanup.panel = Some(Panel::Edit(input, target));
+        crate::focus_field(&input.focus_handle(cx), window);
+        self.cleanup.panel = Some(Panel::Edit(input, target, None));
         self.cleanup.status = None;
         cx.notify();
     }
@@ -280,10 +285,9 @@ impl Shell {
         });
         if !use_model || !needs_model {
             if let Some(rule) = parsed {
-                self.cleanup.panel = Some(Panel::Confirm(rule));
+                self.cleanup.panel = Some(Panel::Confirm(rule, None));
             } else {
-                self.cleanup.status =
-                    Some("Try 'Keep GitHub in Dev' with an existing space.".into());
+                self.cleanup.status = Some(Status::info(RULE_HINT));
             }
         } else {
             let words = words.to_owned();
@@ -291,22 +295,21 @@ impl Shell {
                 "rule",
                 json!({"words": words, "spaces": self.cleanup_spaces(), "target": target}),
             ));
-            self.cleanup.panel = Some(Panel::Loading);
+            self.cleanup.panel = Some(Panel::Loading(Working::Rule));
             cx.spawn(async move |this, cx| {
                 let response = reply.await.ok().and_then(Result::ok);
                 let _ = this.update(cx, |shell, cx| {
                     let interpreted = response
                         .filter(|_| shell.settings.ai.cleanup_on())
                         .and_then(|value| shell.interpret_cleanup_rule(value, words, target));
-                    if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
                         return;
                     }
                     if let Some(rule) = interpreted.or(parsed) {
-                        shell.cleanup.panel = Some(Panel::Confirm(rule));
+                        shell.cleanup.panel = Some(Panel::Confirm(rule, None));
                     } else {
                         shell.cleanup.panel = None;
-                        shell.cleanup.status =
-                            Some("Try 'Keep GitHub in Dev' with an existing space.".into());
+                        shell.cleanup.status = Some(Status::info(RULE_HINT));
                     }
                     cx.notify();
                 });

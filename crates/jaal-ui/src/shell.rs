@@ -4,7 +4,6 @@ mod bars;
 mod cleanup;
 mod cleanup_digest;
 mod cleanup_rules;
-mod downloads_view;
 mod drag_view;
 mod engine_events;
 use engine_events::tab_element_id;
@@ -14,8 +13,10 @@ mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+mod openers;
 #[cfg(windows)]
 mod outside_agents;
+mod peek_ops;
 mod rewind_recorder;
 mod settings_ops;
 mod setup;
@@ -296,18 +297,17 @@ pub struct Shell {
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
     last_logged_scroll: usize,
-    /// This sidebar's GPUI window, for what runs after the command bar
-    /// closes and needs it.
+    /// This sidebar's GPUI window, for work after the command bar closes.
     window_handle: gpui::AnyWindowHandle,
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
-    /// The catalog's history pages, for the Library's History.
     history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
+    composer_kept: Option<(BarMode, String, std::time::Instant)>,
     find_bar: Option<(Hosted<FindBar>, Tab)>,
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
@@ -337,6 +337,7 @@ pub struct Shell {
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
     new_today: Vec<Tab>,
+    openers: openers::Openers,
     tab_strip_sync_scheduled: bool,
     /// The list passed at launch already has an explicit order.
     launch_tabs: usize,
@@ -425,8 +426,7 @@ pub struct Shell {
     sidebar_out: bool,
     sidebar_hovered: bool,
     downloads: Vec<jaal_engine::Download>,
-    downloads_open: bool,
-    downloads_focus: FocusHandle,
+    peek: peek_ops::PeekHost,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
     slide: Option<window_layout::SidebarSlide>,
@@ -509,21 +509,8 @@ impl Shell {
         });
 
         let config_dark = config.dark;
-        let subscriptions = vec![
-            // A click on the page takes the keyboard from the sidebar: what
-            // floats over the sidebar closes, as a menu does on a click
-            // outside it.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.close_site_panel(cx);
-                    this.close_menu(cx);
-                    this.close_downloads(cx);
-                    // A drag can't outlive the window's focus, and Ctrl+W from
-                    // the page closes its own tab, not rows picked earlier.
-                    this.finish_drag(false, cx);
-                    this.selection.clear();
-                }
-            }),
+        let mut subscriptions = Vec::from(Self::keyboard_subscriptions(window, cx));
+        subscriptions.extend([
             cx.observe_window_appearance(window, move |this, window, cx| {
                 if config_dark.is_none() {
                     this.dark = matches!(
@@ -537,7 +524,7 @@ impl Shell {
                     cx.notify();
                 }
             }),
-        ];
+        ]);
 
         #[cfg(feature = "mock")]
         let subscriptions = if engine.is_mock() {
@@ -593,6 +580,7 @@ impl Shell {
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
+            composer_kept: None,
             find_bar: None,
             crash_view: None,
             close_prompt: None,
@@ -613,6 +601,7 @@ impl Shell {
             layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
+            openers: openers::Openers::default(),
             tab_strip_sync_scheduled: false,
             launch_tabs: config.urls.len(),
             startup_pages: config.startup_pages,
@@ -685,8 +674,7 @@ impl Shell {
             sidebar_out: false,
             sidebar_hovered: false,
             downloads: Vec::new(),
-            downloads_open: false,
-            downloads_focus: cx.focus_handle(),
+            peek: peek_ops::PeekHost::default(),
             hide_task: None,
             slide: None,
             space_shift: 1.,
@@ -899,17 +887,6 @@ impl Shell {
         }
     }
 
-    pub fn open_tab(&mut self, url: &str, cx: &mut Context<Self>) {
-        if crate::settings::is_settings_url(url) {
-            self.open_settings(crate::settings::Section::General, String::new(), cx);
-            return;
-        }
-        self.close_settings(false, cx);
-        if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
-            log(&format!("ui: could not open {url}: {error}"));
-        }
-    }
-
     fn render_extension_button(
         &self,
         row: &ExtensionRow,
@@ -1043,7 +1020,9 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
+            Shortcut::ShowHistory | Shortcut::ShowDownloads | Shortcut::ShowRewind => {
+                self.open_library(shortcut.library_section(), cx)
+            }
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {
@@ -1064,9 +1043,7 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
-            Shortcut::ShowDownloads => {
-                self.open_library(crate::library_view::Section::Downloads, cx)
-            }
+            Shortcut::ToggleLibraryPeek => self.toggle_peek(window, cx),
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 let order = self.tab_order();
@@ -1187,16 +1164,6 @@ impl Shell {
                 log(&format!("ui: could not build a search URL: {error}"));
                 None
             }
-        }
-    }
-
-    fn open_typed_url(&self, url: &str, foreground: bool) {
-        if matches!(
-            self.engine
-                .open_typed_tab(self.engine_window, url, foreground),
-            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
-        ) {
-            let _ = self.engine.open_tab(self.engine_window, url, foreground);
         }
     }
 

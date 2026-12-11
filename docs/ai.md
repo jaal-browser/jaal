@@ -34,6 +34,7 @@ The developer's decisions, with dates. Sections 1 to 11 fill in the rest.
 6. **Everything can be turned off**, and jaal still works and looks finished without AI (2026-12-07).
 7. **Tab cleanup just does it**, then shows a toast with Undo (2026-12-06).
 8. **Outside agents get one standing permission per agent**, set on a pairing card. A task card appears only for a request outside that permission. The AI lead decided this on 2026-12-07. It matches decision 7: routine work starts without a prompt and can be stopped.
+9. **A click on Clean up always cleans up** a Today of two or more pages (2026-12-09). Only an automatic run, or a Today of 0 or 1 pages, may say there was nothing to do.
 
 ## 1. Threads, spaces and profiles
 
@@ -159,12 +160,13 @@ A model's `id` is the provider's own ID. Claude's models are Claude Code's alias
 
 ### Settings › AI
 
-The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
+The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the default reasoning, whether a thread's pick becomes the default (`useLastPick`), the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
 
 ### Models
 
-- **Default model.** One `{instance, model}` for the install, set in Settings › AI or with "Make default" in the model chip's menu. A space can override it. Until the user picks, it is the first ready instance's default.
-- **Small-jobs model.** A separate setting for tab cleanup, titles, rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
+- **Default model.** One `{instance, model}` and a reasoning level for the install, set in Settings › AI with the thread page's picker. "Use the last model and reasoning I picked" is on by default: a pick in a thread's model chip becomes the default for the next thread. A space's own model overrides both and runs at the model's default reasoning. Until the user picks, it is the first ready instance's default.
+- **Reasoning.** Each model lists the levels its provider takes (`efforts`, `defaultEffort` in the provider list), as T3 Code's model manifest does. A level the model lacks falls back to its default.
+- **Small-jobs model.** A separate setting for tab cleanup, thread titles (2 to 5 words, under 28 characters; until it answers, the title is the prompt's first line), rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
 
 ### Tools, MCP and skills per thread
 
@@ -180,11 +182,12 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 1. Ctrl+T opens the composer over the current page. There is no new-tab page.
 2. The user types. Enter does the top hit, as today: open a site, search, run a command, or Ask when the text reads as a question.
-3. **Ctrl+Enter always starts a thread** with the typed text on the default model. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
+3. **Ctrl+Enter opens a new thread page** with the typed text in its box, on the default model, offering the current page as a "+ page title" chip. Ctrl+Enter or Enter there sends. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
 4. The thread row appears at the top of Today, selected. The page area shows the thread page. The first reply streams in.
 
-- **Model chip.** At the right of the input. A click or Ctrl+Shift+M lists the models by instance. A pick applies to this thread. The last row is "Make default".
-- **`@` adds tabs.** `@` opens a tab picker that stays open for several picks: "This tab", then Today by recency, then pinned tabs, then "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. On send, the tabs nest under the thread as section 1 describes.
+- **Model chip.** In the thread page's box: one chip, "Opus 5.5 · Max". A click or Ctrl+Shift+M opens one panel with the labs on a rail, the lab's models, and a Thinking column with rising bars. Left and Right move between the columns; typing searches every lab. A pick applies to this thread, and becomes the default while "Use the last model and reasoning I picked" is on. Once a thread has run, the panel lists only its provider.
+- **`@` adds pages.** In the thread page's box, `@` lists open tabs, then matching Library pages (Later and Archive), then "A file" and "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. A prompt carries 8 pages at most. On send, the tabs nest under the thread as section 1 describes.
+- **+ adds files.** Text files up to 256 KB go to the model whole; Ctrl+U opens the file picker. Images and screenshots wait until jaal-ai can send them.
 - **Ctrl+J** opens the composer with the current tab already attached. It uses the same send path.
 - **No account yet.** Ctrl+Enter keeps the prompt and shows one row, "Connect ChatGPT or Claude", which opens Settings › AI. The prompt sends after the account connects.
 - **Latency.** The sidecar and the provider session are warm after first use. Target: Ctrl+Enter to first visible token within 2 s warm and 5 s cold, median of five runs.
@@ -193,7 +196,7 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 - It is drawn by GPUI over the page area, like the Library (1A). The address field reads `jaal/thread/<title>`.
 - Messages render Markdown. Steps (`turn_item`) show as one quiet line each and open on click. Sources are cards with the real icon, the title and how far the agent read.
-- The box at the bottom sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude. Stop interrupts. `@` works here too.
+- A new thread shows "What should we work on?" over the box. Once sent, the box moves to the bottom and sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude, and the send button becomes Stop. `@` and + work here too.
 - A line under each of the agent's replies, "Sent to Sol: 2 pages, 1 selection", opens the exact text that left the device.
 
 ### The thread row
@@ -362,6 +365,7 @@ Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "te
 
 - **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell. Its tools are the eleven in section 4.
 - **`jaal skills install`** writes the skill and a turn-end hook that calls `jaal done`, as Codex's own browser plugin does.
+- **On the PATH.** The Windows release ships the command as `current\jaal-cli.exe`, because Velopack's launcher stub already owns `jaal.exe` in the install root. The launcher's install and update hooks copy it to `%LOCALAPPDATA%\jaal\bin\jaal.exe`, next to the profile and outside the Velopack root, and add that folder to the user's PATH; uninstall removes both. The copy keeps one path, so a running `jaal mcp` survives an update and keeps its pairing. When the old copy is running, the new one waits as `jaal.exe.new` until the next start. A new terminal then runs `jaal status`, Claude Code adds jaal with `claude mcp add --scope user jaal -- jaal mcp`, and Codex with `codex mcp add jaal -- jaal mcp`. `check-agent-cli` covers it on an installed release. The ZIP install leaves PATH alone, and `engine-windows.yml` packs the command only once the next engine batch adds `--cli` there.
 
 ### Transport and pairing
 
@@ -414,8 +418,9 @@ jaal never stores the 1Password account password, never automates the extension'
 
 ## 7. Tab cleanup and grouping
 
-- A **Clean up** button sits next to Clear in Today. Its menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
-- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive. A toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders, threads and order. "Show me first" is a setting, and any rule can be set to Ask first.
+- A **Clean up** button with a broom sits next to Clear in Today. A click cleans up. The chevron beside it opens Add a rule, Rules, Auto clean (off, when Today passes 15 tabs, or every evening) and Show me first.
+- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive, while a broom sweeps in the card. The card then says "Moved 12 tabs to Dev · Undo · See what moved". One Undo restores spaces, folders, threads and order, and reopens archived tabs. "Show me first" is a setting, and any rule can be set to Ask first.
+- **The default cleanup.** When a click's rules and model move nothing, Clean up still acts on Today's pages, in this order: a copy of another open page and a page not opened within the user's auto-archive delay go to the Library's Archive (none when auto-archive is Never) (never the tab in front or one playing sound); two or more pages from one site go into a folder named for the site, reusing a folder of that name; if none of that applies, the pages go into one folder named for the day ("Dec 9"). The model is asked to group related tabs into a new folder in their own space when no other space fits, so with AI on the default runs only when the model finds nothing.
 
 ### Page context for every tab
 
@@ -456,6 +461,8 @@ Rewind is the Library's second section. It is opt-in, recorded per profile, and 
 
 Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps one stretch. `/` focuses the box. Enter opens the page. Esc returns to now.
 
+Restore can't put back scroll positions yet: that needs the engine's one-shot scroll after load (A7b spec, "Store and engine additions"). The tab in front opens and the rest wait unloaded in the folder.
+
 ### What is recorded
 
 | Layer | What | Default when Rewind is on |
@@ -491,7 +498,7 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 
 ## 9. With AI off
 
-AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, Rewind's ask, and other apps. Rewind's recording has its own switch in the Library and doesn't need AI.
+AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, and other apps. Rewind's recording has its own switch in the Library and in Settings › Rewind, which also holds page text, captures, skipped sites, asking Rewind, and the disk it uses with Delete everything. Recording doesn't need AI.
 
 | Place | With AI off |
 |---|---|
@@ -547,7 +554,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
 | A7a | Rewind recorder, store, limits, and the three-day disk measurement | recorder and checks merged, #101, #126, #130. Three-day measurement pending | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Build in flight | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Built in #162 and #160; week view, threads in a moment and scroll restore wait | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
 | A9 | AI off | done, #115, #117 | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |

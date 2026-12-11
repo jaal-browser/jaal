@@ -1,5 +1,6 @@
 use super::*;
 use crate::bar_model::{ActiveTab, CommandState, commands};
+use crate::sidebar::Place;
 
 const NOW: i64 = 1_719_878_400;
 
@@ -43,6 +44,7 @@ impl Fixture {
             space_name: "Home".into(),
             today: 4,
             other_spaces: vec![(6, "Work".into()), (7, "École".into()), (8, "研究".into())],
+            threads: true,
             tab: Some(ActiveTab {
                 tab: tab(1),
                 url: tabs[0].url.clone(),
@@ -82,10 +84,10 @@ impl Fixture {
                     Pick::Reopen(30),
                 ),
                 page(
-                    Source::Saved,
-                    "Saved Recipe",
+                    Source::Pinned,
+                    "Pinned Recipe",
                     "https://cook.test/",
-                    Pick::Reopen(31),
+                    Pick::OpenSite(Place::Pinned(31), "https://cook.test/".into()),
                 ),
                 page(
                     Source::Journal,
@@ -325,9 +327,9 @@ fn typed_intent_table() {
         Pick::Reopen(30),
     );
     assert_cases(
-        &["saved recipe", "saved rec", "COOK.TEST"],
-        "Saved",
-        Pick::Reopen(31),
+        &["pinned recipe", "pinned rec", "COOK.TEST"],
+        "Pinned",
+        Pick::OpenSite(Place::Pinned(31), "https://cook.test/".into()),
     );
     assert_cases(
         &["old errand", "OLD ERRAND", "journal.test"],

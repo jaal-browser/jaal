@@ -4,7 +4,8 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps,
+  EXE, children, devToolsFlag, devToolsHttp, escapeBar, finish, inBackground, openLibraryFromPeek,
+  profileDir, ps,
   readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor,
   watchForeground,
 } from "./accept";
@@ -172,7 +173,7 @@ async function exercise(theme: "light" | "dark") {
     await capture("composer");
 
     let before = current().length;
-    ps("postkey", bar.hwnd, "esc");
+    await escapeBar(bar.hwnd, log);
     await line("ui: command bar closed", before);
     bar = await openComposer();
     ps("postchars", bar.hwnd, "@Fixture");
@@ -200,7 +201,7 @@ async function exercise(theme: "light" | "dark") {
     assert(!current().slice(before).includes("ui: command bar opened"));
 
     before = current().length;
-    await cleanup("Clean up");
+    await cleanup("Clean up options");
     await line("ui: cleanup menu toggled", before);
     await line("ui: cleanup control [Add a rule] ", before);
     await capture("cleanup-menu");
@@ -209,17 +210,22 @@ async function exercise(theme: "light" | "dark") {
     await line("ui: cleanup control [Dev] ", before);
     await capture("cleanup-rule");
     ps("postchars", sidebar.hwnd, "Fixture");
+    await capture("cleanup-rule-typed");
     await cleanup("Dev", before);
+    await cleanup("Next", edit);
+    await capture("cleanup-rule-next");
     await cleanup("Save rule", edit);
     const reopen = current().length;
-    await cleanup("Clean up");
-    await cleanup("Clean up", reopen);
-    await cleanup("Clean up now", reopen);
+    // Controls log their place as they paint, and the sidebar may not paint again
+    // after Save rule. Clean up has not moved since the editor opened.
+    await cleanup("Clean up", edit);
     await line("ui: cleanup applied 1 moves", reopen);
     await capture("cleanup-result");
 
     const [top, bottom] = ps("client", sidebar.hwnd).trim().split(/\s+/).map(Number).filter((_, i) => i % 2 === 1);
     click(sidebar.hwnd, 30 * scale, bottom - top - 21 * scale);
+    await line("ui: library peek opened (Recent)");
+    await openLibraryFromPeek(main.hwnd, log, scale, shared);
     await line("ui: library opened (History)");
     const library = await view("library", extra);
     // Threads are listed in Archive, the second section: 126 DIPs in, 32 down.

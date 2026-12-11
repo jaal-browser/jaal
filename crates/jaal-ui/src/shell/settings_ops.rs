@@ -80,7 +80,7 @@ impl Shell {
         self.hide_thread(false, cx);
         self.close_command_bar(false, cx);
         self.close_find_bar(false, cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_menu(cx);
         self.close_site_panel(cx);
         self.settings_status = None;
@@ -202,6 +202,8 @@ impl Shell {
             favicons: self.favicons.clone(),
             controls: ROWS
                 .iter()
+                // With AI off, Settings › Rewind has no Asking row.
+                .filter(|row| row.id != Setting::Rewind || self.settings.ai.enabled)
                 .map(|row| {
                     let mut control = self.setting_control(row.id);
                     if let Control::Button { value, .. } = &mut control {
@@ -304,7 +306,14 @@ impl Shell {
                 },
                 SIDES,
             ),
-            SidebarWidth => text(self.sidebar_width().to_string(), "Width in pixels", true),
+            SidebarWidth => text(
+                self.layout
+                    .sidebar_width
+                    .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+                    .to_string(),
+                "Width in pixels",
+                true,
+            ),
             Compact => on(self.layout.compact),
             Archive => selection(
                 match self.settings.archive {
@@ -328,9 +337,12 @@ impl Shell {
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
-            AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
-            | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
+            AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
+            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
                 Control::Ai
+            }
+            Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
+                self.rewind_control(id)
             }
             ClearData => button("Open", "History, cookies and cached files"),
             Cookies => pref("cookie_controls", &|pref| Control::Switch {
@@ -390,6 +402,7 @@ impl Shell {
             | Setting::AiCleanup
             | Setting::Rewind
             | Setting::AiOtherApps
+            | Setting::AiLastPick
             | Setting::DefaultModel
             | Setting::SmallModel
             | Setting::Codex
@@ -397,6 +410,14 @@ impl Shell {
                 let Some(result) = self.change_ai_setting(id, value, settings, cx) else {
                     return;
                 };
+                result
+            }
+            Setting::RewindRecord
+            | Setting::RewindText
+            | Setting::RewindCaptures
+            | Setting::RewindSkipped => {
+                let result = self.change_rewind_setting(id, value, settings);
+                self.push_library(cx);
                 result
             }
             Setting::SidebarSide => {
@@ -477,6 +498,7 @@ impl Shell {
             | Setting::AiBrowser
             | Setting::AiCleanup
             | Setting::Rewind
+            | Setting::AiLastPick
             | Setting::AiOtherApps => {
                 let on = value == "true";
                 match id {
@@ -484,6 +506,7 @@ impl Shell {
                     Setting::AiBrowser => settings.ai.browser_use = on,
                     Setting::AiCleanup => settings.ai.cleanup = on,
                     Setting::Rewind => settings.ai.rewind_ask = on,
+                    Setting::AiLastPick => settings.ai.use_last_pick = on,
                     _ => settings.ai.other_apps = on,
                 }
                 let result = self.save_settings(settings);
@@ -501,13 +524,19 @@ impl Shell {
                 result
             }
             Setting::DefaultModel | Setting::SmallModel => {
-                // "provider\tmodel" from the model menu.
-                let (provider, model) = value.split_once('\t').unwrap_or((value, ""));
+                // "provider\tmodel", then the reasoning from the default
+                // model's picker.
+                let mut parts = value.splitn(3, '\t');
+                let provider = parts.next().unwrap_or_default();
+                let model = parts.next().unwrap_or_default();
                 if !self.offers_model(provider, model) {
                     Err("That model isn't offered by a signed-in provider.".into())
                 } else if id == Setting::DefaultModel {
                     settings.ai.provider = provider.into();
                     settings.ai.models.insert(provider.into(), model.into());
+                    if let Some(effort) = parts.next() {
+                        settings.ai.effort = effort.into();
+                    }
                     self.save_settings(settings)
                 } else {
                     settings.ai.small_provider = provider.into();
@@ -684,6 +713,10 @@ impl Shell {
                 self.request_update(cx);
                 return;
             }
+            RewindStorage => {
+                self.run_rewind_setting(cx);
+                return;
+            }
             Profiles => "chrome://settings/manageProfile",
             Keywords => "chrome://settings/searchEngines",
             ClearData => super::CLEAR_DATA_URL,
@@ -722,10 +755,7 @@ impl Shell {
                 update.restart(self.engine);
                 return;
             }
-            if !self.update_checking {
-                self.update_checking = true;
-                self.update_status = "Checking for updates…".into();
-                self.refresh_settings(cx);
+            if self.begin_update_check(cx) {
                 crate::updates::check_now(cx);
             }
         }

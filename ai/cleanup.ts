@@ -50,7 +50,7 @@ export function cleanupInput(input: unknown): unknown {
 export type CleanupTask = "moves" | "rule" | "recap";
 
 const INSTRUCTIONS: Record<CleanupTask, string> = {
-  moves: 'Return JSON {moves:[[tab,space,folder,reason]],related:[[tab,thread]]}. Use supplied numeric IDs. A folder is an ID, a new folder name, or null for Today. Group related tabs. Respect space instructions. Use "Matches the space name" if the name alone fits. Give a short reason. Omit tabs that should stay. Suggest related threads without moving those tabs.',
+  moves: 'Return JSON {moves:[[tab,space,folder,reason]],related:[[tab,thread]]}. Use supplied numeric IDs. A folder is an ID, a new folder name, or null for Today. Group related tabs: when no other space fits, put two or more related tabs in a new folder in their current space, named for what they share. Respect space instructions. Use "Matches the space name" if the name alone fits. Give a short reason. Omit tabs that should stay. Suggest related threads without moving those tabs.',
   rule: "Interpret the rule and return JSON {space,domain,keyword}. Use a listed space ID and lowercase hostname or title keyword. Use null for an unused matcher.",
   recap: "Each stretch is a run of pages someone visited. Return JSON {names:[[id,name,line]]}. Use the supplied numeric IDs. A name is 2 to 5 plain words for what they worked on. A line is one sentence under 90 characters on what they did. Sentence case, no quotes.",
 };

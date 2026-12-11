@@ -1,3 +1,5 @@
+mod rewind;
+
 use super::super::*;
 use crate::drag::{Dragged, Target};
 use crate::library::How;
@@ -79,6 +81,82 @@ fn folding_back_mid_fold_turns_from_where_the_group_is(cx: &mut TestAppContext) 
             assert!(
                 shell.fold_open("thread").is_some_and(|open| open > 0.9),
                 "unfolding right after folding starts nearly open, not folded",
+            );
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_new_thread_sends_the_model_and_reasoning_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.providers = crate::ai::providers::ProviderList::parse(
+                br#"{"version":1,"checkedAt":1,"instances":[
+                  {"id":"codex","name":"ChatGPT","status":"signedIn","models":[
+                    {"id":"gpt-6.2-sol","name":"GPT-6.2-Sol","default":true,"efforts":["low","medium","high"],"defaultEffort":"medium"},
+                    {"id":"gpt-6-luna","name":"GPT-6-Luna","small":true}]},
+                  {"id":"claude","name":"Claude","status":"signedIn","models":[
+                    {"id":"opus","name":"Opus 5.5","default":true,"efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"},
+                    {"id":"haiku","name":"Haiku 5.5","small":true}]}]}"#,
+            );
+            shell.open_new_thread("Plan a trip to Lisbon".into(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // The picker opens on ChatGPT. Left to the labs, down to Claude, right
+    // to its models, Enter on Opus, then three steps from Medium to Max.
+    for keys in [
+        "secondary-shift-m",
+        "left",
+        "down",
+        "right",
+        "enter",
+        "down",
+        "down",
+        "down",
+        "enter",
+    ] {
+        cx.simulate_keystrokes(window.into(), keys);
+        cx.run_until_parked();
+    }
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            assert!(
+                requests.iter().all(|request| request["method"] != "ask"),
+                "nothing sends before Enter"
+            );
+        })
+        .unwrap();
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let ask = requests
+                .iter()
+                .find(|request| request["method"] == "ask")
+                .expect("an ask");
+            assert_eq!(ask["text"], "Plan a trip to Lisbon");
+            assert_eq!(ask["provider"], "claude");
+            assert_eq!(ask["model"], "opus");
+            assert_eq!(ask["effort"], "max");
+            assert_eq!(ask["title"]["provider"], "claude");
+            assert!(
+                ask["pages"].is_null(),
+                "the offered page goes only when taken"
+            );
+            // "Use the last model and reasoning I picked" is on by default.
+            assert_eq!(shell.settings.ai.provider, "claude");
+            assert_eq!(shell.settings.ai.effort, "max");
+            assert_eq!(
+                shell
+                    .selected_thread
+                    .as_ref()
+                    .map(|thread| thread.title.as_str()),
+                Some("Plan a trip to Lisbon")
             );
         })
         .unwrap();
@@ -205,4 +283,159 @@ fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
             assert!(shell.tabs().iter().any(|row| row.url == PINNED));
         })
         .unwrap();
+}
+
+#[gpui::test]
+fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_400_dips(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    let resize = |width: f32, cx: &mut TestAppContext| {
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        cx.run_until_parked();
+    };
+    let width = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |shell, _, _| {
+                (shell.sidebar_width(), shell.layout.sidebar_width)
+            })
+            .unwrap()
+    };
+    resize(1300., cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(1000., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (480, 480));
+    resize(700., cx);
+    assert_eq!(width(cx), (292, 480));
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(100., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (292, 480));
+    resize(1300., cx);
+    assert_eq!(width(cx), (480, 480));
+}
+
+fn ai_requests(
+    window: gpui::WindowHandle<Shell>,
+    cx: &mut TestAppContext,
+) -> Vec<serde_json::Value> {
+    window
+        .update(cx, |shell, _, _| {
+            shell
+                .ai
+                .requests
+                .get_or_insert_with(Default::default)
+                .borrow()
+                .clone()
+        })
+        .unwrap()
+}
+
+fn active_url(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> String {
+    window
+        .update(cx, |shell, _, _| shell.active_row().unwrap().url.clone())
+        .unwrap()
+}
+
+#[gpui::test]
+fn ctrl_enter_twice_from_the_composer_starts_a_thread_with_the_typed_words(
+    cx: &mut TestAppContext,
+) {
+    let (_mock, window) = browser(cx);
+    ai_requests(window, cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t h e l l o secondary-enter");
+    let opened = window
+        .update(cx, |shell, _, _| {
+            (shell.command_bar.is_some(), shell.selected_thread.clone())
+        })
+        .unwrap();
+    assert!(!opened.0, "the composer closed");
+    assert_eq!(
+        opened.1.map(|thread| thread.title).as_deref(),
+        Some("New thread")
+    );
+    assert!(
+        ai_requests(window, cx).is_empty(),
+        "the thread waits for its prompt"
+    );
+    cx.simulate_keystrokes(window.into(), "secondary-enter");
+    let requests = ai_requests(window, cx);
+    let [ask] = requests.as_slice() else {
+        panic!("expected one request, got {requests:?}");
+    };
+    assert_eq!(ask["method"], "ask");
+    assert_eq!(ask["text"], "hello");
+    let title = window
+        .update(cx, |shell, _, _| {
+            shell.selected_thread.clone().map(|thread| thread.title)
+        })
+        .unwrap();
+    assert_eq!(title.as_deref(), Some("hello"));
+}
+
+#[gpui::test]
+fn typing_new_thread_and_enter_opens_an_empty_thread_page(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    ai_requests(window, cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t n e w space t h r e a d enter");
+    let thread = window
+        .update(cx, |shell, _, _| shell.selected_thread.clone())
+        .unwrap();
+    assert_eq!(
+        thread.map(|thread| thread.title).as_deref(),
+        Some("New thread")
+    );
+    assert!(ai_requests(window, cx).is_empty());
+    cx.simulate_keystrokes(window.into(), "h i enter");
+    let requests = ai_requests(window, cx);
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0]["text"], "hi");
+}
+
+#[gpui::test]
+fn esc_clears_the_words_before_it_closes_the_composer(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    let open = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |shell, _, _| shell.command_bar.is_some())
+            .unwrap()
+    };
+    cx.simulate_keystrokes(window.into(), "secondary-t g i t escape");
+    assert!(open(cx), "the first Esc only clears");
+    cx.simulate_keystrokes(window.into(), "escape");
+    assert!(!open(cx));
+    // Nothing was left typed, so the next composer opens empty and one Esc
+    // closes it.
+    cx.simulate_keystrokes(window.into(), "secondary-t escape");
+    assert!(!open(cx));
+    // Ctrl+L edits this tab's address, and one Esc leaves it as it was.
+    cx.simulate_keystrokes(window.into(), "secondary-l g i t");
+    assert!(open(cx));
+    cx.simulate_keystrokes(window.into(), "escape");
+    assert!(!open(cx));
+}
+
+#[gpui::test]
+fn reopening_the_composer_soon_brings_back_its_words_selected(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t z e b r a secondary-k");
+    cx.simulate_keystrokes(window.into(), "secondary-t enter");
+    assert!(
+        active_url(window, cx).contains("zebra"),
+        "{}",
+        active_url(window, cx)
+    );
+    // Taken once: typing replaces the words that came back.
+    cx.simulate_keystrokes(window.into(), "secondary-t o k a p i secondary-k");
+    cx.simulate_keystrokes(window.into(), "secondary-t q u a g g a enter");
+    let url = active_url(window, cx);
+    assert!(url.contains("quagga") && !url.contains("okapi"), "{url}");
 }

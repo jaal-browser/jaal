@@ -80,7 +80,7 @@ pub(crate) struct SettingsView {
     editing: Option<(Setting, Entity<TextInput>, Subscription)>,
     choosing: Option<Setting>,
     /// The open model menu in the AI section.
-    model_menu: Option<Setting>,
+    model_menu: Option<ai::ModelMenu>,
     /// A provider whose Sign out waits for a second click.
     confirm: Option<Setting>,
     /// Focus rings show once Tab moves focus, not after a click.
@@ -220,7 +220,7 @@ impl SettingsView {
             input.set_text(value.to_owned(), cx);
             input.select_all_text(cx);
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         let subscription =
             cx.subscribe_in(
                 &input,
@@ -612,7 +612,7 @@ impl Render for SettingsView {
                                 .then(|| self.connected_agents(cx))
                                 .flatten(),
                         )
-                        .when(section != Section::Ai, |section_body| {
+                        .when(section.chrome_advanced(), |section_body| {
                             section_body.child(
                                 div()
                                     .id(SharedString::from(format!("advanced-{section:?}")))

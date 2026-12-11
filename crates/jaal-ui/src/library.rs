@@ -1,6 +1,5 @@
-//! The Library's records include the Journal of
-//! closed and archived tabs, Later (snoozed tabs) and Saved. Saved as JSON
-//! in the profile's folder, next to the sidebar's file.
+//! The Library's records: the Journal of closed and archived tabs, and Later
+//! (snoozed tabs). Stored as JSON in the profile's folder, beside the sidebar's.
 //!
 //! No AI: a closed tab is one task, holding the pages it went through. A
 //! task is named after the search that started it, or the page that was in
@@ -76,12 +75,13 @@ pub struct Task {
     pub later: Option<Later>,
     #[serde(default)]
     snooze_count: u32,
-    #[serde(default)]
-    pub saved: bool,
-    /// Saved or put off from History; never a tab. A field, not a `How`,
+    /// Put off from History; never a tab. A field, not a `How`,
     /// so an older build still reads the file.
     #[serde(default)]
     pub kept: bool,
+    /// Legacy Saved items stay in Later until forgotten.
+    #[serde(default, alias = "saved", skip_serializing_if = "std::ops::Not::not")]
+    keep_after_reminder: bool,
 }
 
 impl Task {
@@ -93,11 +93,6 @@ impl Task {
         // Earlier files kept the count only on the pending wake.
         self.snooze_count
             .max(self.later.as_ref().map_or(0, |later| later.count))
-    }
-
-    pub fn clear_later(&mut self) {
-        self.snooze_count = self.snooze_count();
-        self.later = None;
     }
 }
 
@@ -196,6 +191,7 @@ impl Library {
             .ok()
             .and_then(|text| serde_json::from_str::<Library>(&text).ok())
             .filter(|library| library.version == VERSION)
+            .map(Library::saved_to_later)
             .unwrap_or_default()
     }
 
@@ -244,12 +240,12 @@ impl Library {
             how,
             later: None,
             snooze_count,
-            saved: false,
             kept: false,
+            keep_after_reminder: false,
         });
-        // Old tasks go, unless the user saved them or they are waiting.
+        // Old tasks go, unless they are waiting.
         self.tasks
-            .retain(|task| task.saved || task.later.is_some() || closed - task.closed < KEEP_SECS);
+            .retain(|task| task.later.is_some() || closed - task.closed < KEEP_SECS);
         Some(id)
     }
 
@@ -520,7 +516,7 @@ pub fn clock(when: i64, offset: i64) -> String {
 
 /// Year, month and day of a day count since 1970-01-01 (Howard Hinnant's
 /// algorithm).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -706,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn old_tasks_go_unless_saved_or_waiting() {
+    fn old_tasks_go_unless_waiting() {
         let mut library = Library::default();
         let old = library
             .record(
@@ -726,7 +722,7 @@ mod tests {
                 How::Closed,
             )
             .unwrap();
-        library.task_mut(kept).unwrap().saved = true;
+        library.snooze(kept, KEEP_SECS * 2, "Later");
         library.record(
             1,
             vec![page("https://new.example/", "New", 1)],

@@ -72,7 +72,11 @@ impl Shell {
             .insert(thread.to_owned(), (Instant::now(), from));
         log(&format!(
             "ui: thread tabs {}",
-            if was_collapsed { "expanded" } else { "collapsed" }
+            if was_collapsed {
+                "expanded"
+            } else {
+                "collapsed"
+            }
         ));
         cx.notify();
     }
@@ -127,7 +131,10 @@ impl Shell {
             .threads
             .iter()
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space);
-        if threads.clone().any(|thread| self.fold_open(&thread.id).is_some()) {
+        if threads
+            .clone()
+            .any(|thread| self.fold_open(&thread.id).is_some())
+        {
             return Some(FOLD_STEP);
         }
         let spinning = self.settings.ai.threads_on()
@@ -237,7 +244,14 @@ impl Shell {
             .children(fixture_target("thread"))
             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
             .child(thread_mark(&thread.provider, theme))
-            .child(div().flex_1().min_w_0().truncate().strong().child(thread.title.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .strong()
+                    .child(thread.title.clone()),
+            )
             .children(status)
             .when(tabs > 0, |row| {
                 row.child(self.thread_tabs_toggle(&id, tabs, collapsed, cx))
@@ -408,7 +422,10 @@ impl Shell {
             .space_models
             .get(&thread.space)
             .filter(|space| space.provider == provider)
-            .map_or_else(|| self.settings.ai.model(provider), |space| space.model.as_str());
+            .map_or_else(
+                || self.settings.ai.model(provider),
+                |space| space.model.as_str(),
+            );
         self.providers
             .as_ref()
             .and_then(|list| list.instance(provider))
@@ -456,7 +473,11 @@ impl Shell {
             .rounded(px(radius::MEDIUM))
             .cursor_pointer()
             .caption()
-            .text_color(if who.is_some() { theme.ink } else { theme.ink_2 })
+            .text_color(if who.is_some() {
+                theme.ink
+            } else {
+                theme.ink_2
+            })
             .hover(move |row| row.bg(hover))
             .child(elbow(theme))
             .child(self.agent_favicon(&work, who.is_some()))

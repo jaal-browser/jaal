@@ -1,5 +1,5 @@
 //! The Library covers the page area beside the sidebar: History, Archive,
-//! Rewind, Later, Saved and Downloads. Each is one list across the width; a
+//! Rewind, Later and Downloads. Each is one list across the width; a
 //! row's actions show at its right end on hover or when it is selected.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
@@ -14,15 +14,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
-    px, size,
+    MouseButton, Pixels, ScrollHandle, Subscription, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    canvas, div, point, prelude::*, px, size,
 };
 use jaal_engine::{Download, Engine, NativeView};
 
 use crate::favicons::{Favicons, Ground};
-use crate::icons;
-use crate::library::{self, Library, Task};
+use crate::library::{Library, Task};
 use crate::log;
 use crate::motion;
 use crate::shell::Shell;
@@ -47,8 +46,11 @@ actions!(
 mod downloads_list;
 mod history;
 mod later_menu;
+mod rewind;
 mod sections;
 mod tasks;
+
+pub use rewind::{Restore, RewindChange, RewindData, ShowRewind, megabytes};
 
 const CONTEXT: &str = "Library";
 /// From this width the search sits at the right of the sections; below it,
@@ -70,6 +72,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", ExpandSelected, Some(CONTEXT)),
         KeyBinding::new("left", CollapseSelected, Some(CONTEXT)),
     ]);
+    rewind::bind_keys(cx);
 }
 
 /// The row whose Later menu is open.
@@ -87,21 +90,18 @@ pub enum Section {
     History,
     /// Tabs that went to the Library, archived or closed: jaal's tasks.
     Archive,
-    /// docs/ai.md's Rewind, still being built: the section says what it
-    /// will do.
+    /// docs/ai.md's Rewind: a recorded day to scrub, search and restore.
     Rewind,
     Later,
-    Saved,
     Downloads,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 5] = [
         Self::History,
         Self::Archive,
         Self::Rewind,
         Self::Later,
-        Self::Saved,
         Self::Downloads,
     ];
 
@@ -111,7 +111,6 @@ impl Section {
             Self::Archive => "Archive",
             Self::Rewind => "Rewind",
             Self::Later => "Later",
-            Self::Saved => "Saved",
             Self::Downloads => "Downloads",
         }
     }
@@ -122,7 +121,6 @@ impl Section {
             Self::Archive => "library-archive",
             Self::Rewind => "library-rewind",
             Self::Later => "library-later",
-            Self::Saved => "library-saved",
             Self::Downloads => "library-downloads",
         }
     }
@@ -146,6 +144,7 @@ pub struct Snapshot {
     pub(crate) threads: Vec<crate::ai::Thread>,
     /// Newest first.
     pub history: std::rc::Rc<Vec<Visit>>,
+    pub rewind: RewindData,
 }
 
 pub struct LibraryView {
@@ -179,6 +178,7 @@ pub struct LibraryView {
     /// After a keyboard move, scroll the selected row into view.
     reveal_selected: bool,
     focus_handle: FocusHandle,
+    rewind: rewind::Rewind,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -255,6 +255,7 @@ impl LibraryView {
                 theme.accent.into(),
                 cx,
             )
+            .passing_delete_at_end()
         });
         window.focus(&query.focus_handle(cx));
         let subscriptions = vec![cx.subscribe_in(
@@ -263,17 +264,21 @@ impl LibraryView {
             |this: &mut Self, _, event, _, cx| match event {
                 TextInputEvent::Changed(text) => {
                     this.query_text = text.clone();
-                    this.selected = None;
-                    this.picked_page = None;
-                    this.later_for = None;
-                    cx.notify();
+                    this.clear_selection(cx);
                 }
                 TextInputEvent::Submit(_) => this.open_selected(cx),
                 TextInputEvent::Cancel => this.close(cx),
             },
         )];
-        let view = crate::native_view(window);
-        LibraryView {
+        // GPUI's test windows have no platform handle, and the mock engine
+        // never attaches a view.
+        let view = if engine.is_mock() {
+            jaal_engine::NativeView::from_raw(std::ptr::null_mut())
+        } else {
+            crate::native_view(window)
+        };
+        let rewind = rewind::Rewind::new(cx);
+        let mut library = LibraryView {
             shell,
             engine,
             engine_window,
@@ -294,23 +299,29 @@ impl LibraryView {
             list_scroll: ScrollHandle::new(),
             reveal_selected: false,
             focus_handle: cx.focus_handle(),
+            rewind,
             _subscriptions: subscriptions,
-        }
+        };
+        library.show_section(section, cx);
+        library
     }
 
     pub fn update_data(&mut self, data: Snapshot, cx: &mut Context<Self>) {
-        self.data = data;
+        let old = std::mem::replace(&mut self.data, data);
+        self.rewind_changed(&old, cx);
         cx.notify();
     }
 
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
-        self.selected = None;
-        self.picked_page = None;
-        self.later_for = None;
         self.sections_menu = false;
         self.renaming = None;
-        cx.notify();
+        self.rewind.popover = None;
+        if self.in_rewind() {
+            self.rewind.refocus = Some(rewind::Refocus::Page);
+        }
+        self.enter_rewind(cx);
+        self.clear_selection(cx);
     }
 
     pub(super) fn focus_search(&self, window: &mut Window, cx: &App) {
@@ -322,7 +333,14 @@ impl LibraryView {
         self.query
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
         self.query_text = query;
+        self.clear_selection(cx);
+    }
+
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.picked_page = None;
+        self.later_for = None;
+        self.rewind_query_changed(cx);
         cx.notify();
     }
 
@@ -351,7 +369,10 @@ impl LibraryView {
 
     /// Escape closes an open menu first, then the Library.
     fn close(&mut self, cx: &mut Context<Self>) {
-        if self.later_for.take().is_some() || std::mem::take(&mut self.sections_menu) {
+        if self.later_for.take().is_some()
+            || std::mem::take(&mut self.sections_menu)
+            || self.rewind_escape(cx)
+        {
             cx.notify();
             return;
         }
@@ -370,7 +391,7 @@ impl LibraryView {
     /// The tasks a search across the Library looks through: everywhere
     /// but History, which searches its pages.
     fn searching_tasks(&self) -> bool {
-        self.searching() && !self.in_history()
+        self.searching() && !self.in_history() && !self.in_rewind()
     }
 
     fn visible(&self) -> Vec<&Task> {
@@ -381,12 +402,6 @@ impl LibraryView {
         match self.section {
             Section::Archive => library.archived(),
             Section::Later => library.waiting(),
-            Section::Saved => library
-                .tasks
-                .iter()
-                .rev()
-                .filter(|task| task.saved)
-                .collect(),
             Section::History | Section::Rewind | Section::Downloads => Vec::new(),
         }
     }
@@ -401,6 +416,10 @@ impl LibraryView {
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.in_rewind() {
+            self.rewind_move(step, cx);
+            return;
+        }
         if self.in_history() {
             let urls: Vec<String> = self.pages().iter().map(|visit| visit.url.clone()).collect();
             let at = self
@@ -434,6 +453,14 @@ impl LibraryView {
     }
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
+        if self.section == Section::Rewind && !self.searching() && !self.rewind_on() {
+            self.turn_rewind(RewindChange::On, cx);
+            return;
+        }
+        if self.in_rewind() {
+            self.rewind_open(cx);
+            return;
+        }
         if self.in_history() {
             let pages = self.pages();
             let picked = self.picked_page.as_ref();
@@ -450,27 +477,6 @@ impl LibraryView {
         if let Some(id) = self.current().map(|task| task.id) {
             self.call(cx, move |shell, cx| shell.open_task(id, cx));
         }
-    }
-
-    /// Delete forgets the selected task, and the next one down takes its
-    /// place. History has no way yet to delete a page from Chrome's
-    /// history, so Delete does nothing there.
-    fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        if self.in_history() {
-            return;
-        }
-        let Some(id) = self.selected else {
-            return;
-        };
-        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
-        let at = ids.iter().position(|each| *each == id);
-        self.selected = at.and_then(|at| {
-            ids.get(at + 1)
-                .or_else(|| ids.get(at.checked_sub(1)?))
-                .copied()
-        });
-        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
-        cx.notify();
     }
 
     fn space_name(&self, id: Id) -> String {
@@ -519,7 +525,7 @@ impl LibraryView {
             input.select_all_text(cx);
             input
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         self._subscriptions.push(cx.subscribe_in(
             &input,
             window,
@@ -575,9 +581,15 @@ impl LibraryView {
         let sections = self.render_sections(width, available, window, cx);
         let focused = self.query.focus_handle(cx).is_focused(window);
         let search = div()
+            .relative()
+            .children(sections::trace("Search"))
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.clear_selection(cx)),
+            )
             .child(ui::search_field(&self.query, focused, &self.data.theme));
         div()
             .flex_none()
@@ -645,17 +657,6 @@ impl LibraryView {
             .child(empty)
             .into_any_element()
     }
-
-    fn render_rewind(&self) -> AnyElement {
-        EmptyState::new(
-            icons::ACTIVITY,
-            "Rewind is coming",
-            "Search anything you’ve seen, and bring back the tabs you had open on any day. \
-             It stays on this computer and is off until you turn it on.",
-            &self.data.theme,
-        )
-        .into_any_element()
-    }
 }
 
 impl Render for LibraryView {
@@ -671,7 +672,9 @@ impl Render for LibraryView {
         let body: AnyElement = match self.section {
             Section::History => self.render_history(width, cx),
             Section::Downloads if !searching => self.render_downloads(cx),
-            Section::Rewind if !searching => self.render_rewind(),
+            Section::Rewind if self.rewind_on() || !searching => {
+                self.render_rewind(width, window, cx)
+            }
             _ => self.render_list(width, cx),
         };
         // A section change slides the new content up a little as it fades
@@ -730,7 +733,15 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected(cx)))
-            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(cx.listener(|this, _: &rewind::AskRewind, _, cx| this.ask_rewind(cx)))
+            .on_action(cx.listener(|this, _: &ShowRewind, window, cx| {
+                this.pick_section(Section::Rewind, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &RemoveSelected, window, cx| {
+                    this.remove_selected(window, cx)
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &ExpandSelected, _, cx| this.expand_selected(true, cx)),
             )
@@ -747,38 +758,5 @@ impl Render for LibraryView {
             .body()
             .text_color(theme.ink)
             .child(content)
-    }
-}
-
-/// "8:44 – 8:58 AM", or "11:40 AM – 12:10 PM" across noon.
-fn time_range(from: i64, to: i64, offset: i64) -> String {
-    let (start, end) = (
-        library::clock_12(from, offset),
-        library::clock_12(to, offset),
-    );
-    match (start.rsplit_once(' '), end.rsplit_once(' ')) {
-        (Some((time, half)), Some((_, end_half))) if half == end_half => {
-            format!("{time} – {end}")
-        }
-        _ => format!("{start} – {end}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::time_range;
-
-    #[test]
-    fn a_time_range_says_am_or_pm_once_unless_it_crosses_noon() {
-        let nine = 9 * 3600;
-        assert_eq!(time_range(nine, nine + 14 * 60, 0), "9:00 – 9:14 AM");
-        assert_eq!(
-            time_range(nine + 3 * 3600, nine + 4 * 3600, 0),
-            "12:00 – 1:00 PM"
-        );
-        assert_eq!(
-            time_range(nine + 2 * 3600, nine + 4 * 3600, 0),
-            "11:00 AM – 1:00 PM"
-        );
     }
 }

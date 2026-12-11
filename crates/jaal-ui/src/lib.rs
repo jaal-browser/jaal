@@ -44,19 +44,23 @@ mod crash_view;
 pub mod downloads;
 mod drag;
 mod favicons;
+mod file_drag;
 mod find_bar;
 pub mod icons;
 #[cfg(any(target_os = "windows", test))]
 mod import_hook;
 pub mod library;
+mod library_peek;
 pub mod library_view;
 pub mod look;
+mod markdown;
 mod menu;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+mod prompt_input;
 pub mod rewind;
 mod search_bangs;
 mod settings;
@@ -107,11 +111,79 @@ pub(crate) fn log(line: &str) {
 /// with --jaal-background (jaal's checks, while someone uses the machine):
 /// then the engine never activates its windows, and neither does the app.
 /// GPUI's own focus still moves, and posted keys still reach the window.
+/// A view inside a browser window that is already active still takes the
+/// keyboard then, since that activates nothing.
 pub(crate) fn activate(window: &mut gpui::Window) {
     static BACKGROUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*BACKGROUND.get_or_init(|| std::env::args().any(|arg| arg == "--jaal-background")) {
+    if !*BACKGROUND.get_or_init(|| std::env::args().any(|arg| arg == "--jaal-background"))
+        || inside_active_window(window)
+    {
         window.activate_window();
     }
+}
+
+/// Gives a text field GPUI's focus and its window the keyboard.
+pub(crate) fn focus_field(handle: &gpui::FocusHandle, window: &mut gpui::Window) {
+    window.focus(handle);
+    take_keyboard(window);
+}
+
+/// Gives a view inside a browser window the keyboard. The view is a child
+/// window, and Windows leaves the keyboard where it was when a child is
+/// clicked: without this, keys typed into its fields go to the page. A
+/// top-level window (the mock) already has it, and activating one again
+/// would press Alt for GPUI's foreground workaround.
+pub(crate) fn take_keyboard(window: &mut gpui::Window) {
+    if is_child_window(window) {
+        activate(window);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn root_window(window: &gpui::Window) -> (*mut c_void, *mut c_void) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+    let hwnd = native_view(window).as_ptr();
+    // SAFETY: a Win32 query on the GPUI window's own handle, on its thread.
+    (hwnd, unsafe { GetAncestor(hwnd, GA_ROOT) })
+}
+
+// Unit tests draw into GPUI's test windows, which have no HWND to ask.
+#[cfg(all(target_os = "windows", not(test)))]
+fn is_child_window(window: &gpui::Window) -> bool {
+    let (hwnd, root) = root_window(window);
+    !root.is_null() && root != hwnd
+}
+
+#[cfg(target_os = "windows")]
+fn inside_active_window(window: &gpui::Window) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    // SAFETY: GPUI runs on the browser's UI thread, whose active window this
+    // reads.
+    is_child_window(window) && root_window(window).1 == unsafe { GetActiveWindow() }
+}
+
+/// Whether keys typed now go to this window.
+#[cfg(all(target_os = "windows", not(test)))]
+pub(crate) fn has_keyboard(window: &gpui::Window) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+    // SAFETY: reads the keyboard focus of this thread, GPUI's and the
+    // browser's UI thread.
+    native_view(window).as_ptr() == unsafe { GetFocus() }
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+fn is_child_window(_: &gpui::Window) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+fn inside_active_window(_: &gpui::Window) -> bool {
+    false
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+pub(crate) fn has_keyboard(_: &gpui::Window) -> bool {
+    false
 }
 
 fn shortcut_label(label: &'static str) -> gpui::SharedString {
@@ -351,6 +423,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         .with_assets(icons::Icons)
         .run_embedded(move |cx| {
             bind_keys(cx);
+            taskbar::label_every_window();
             if !first_run {
                 if let Some(_shell) = start_browser(engine, config, receiver, browser_window, cx) {
                     #[cfg(windows)]
@@ -394,9 +467,11 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
 #[cfg(any(target_os = "windows", feature = "mock"))]
 fn bind_keys(cx: &mut gpui::App) {
     text_input::bind_keys(cx);
+    prompt_input::bind_keys(cx);
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
     library_view::bind_keys(cx);
+    library_peek::bind_keys(cx);
     space_editor::bind_keys(cx);
     find_bar::bind_keys(cx);
     close_prompt::bind_keys(cx);

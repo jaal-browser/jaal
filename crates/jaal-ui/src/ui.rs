@@ -6,13 +6,13 @@
 //! times.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement, RenderOnce,
-    Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
+    AnimationExt, AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement,
+    RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
 };
 
-use crate::icons;
 use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
+use crate::{icons, motion};
 
 mod icon_button;
 
@@ -27,6 +27,25 @@ pub fn icon(path: &'static str, color: Rgba) -> Svg {
         .size(px(size::ICON))
         .flex_none()
         .text_color(color)
+}
+
+/// A 16 px ring turning once every 900 ms: something is running. It
+/// holds still when the system asks for less motion.
+pub fn spinner(id: impl Into<ElementId>, color: Rgba) -> AnyElement {
+    let ring = icon(icons::SPINNER, color);
+    if motion::reduced() {
+        return ring.into_any_element();
+    }
+    ring.with_animation(
+        id,
+        gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        |ring, turn| {
+            ring.with_transformation(gpui::Transformation::rotate(gpui::radians(
+                turn * std::f32::consts::TAU,
+            )))
+        },
+    )
+    .into_any_element()
 }
 
 /// A list's group label, such as "Today": quiet, small, strong, with more
@@ -458,7 +477,7 @@ pub fn chip(label: impl Into<SharedString>, theme: &Theme) -> Div {
 }
 
 /// A choice in a row of sections, such as the Library's History, Later and
-/// Saved. The selected one takes the neutral selection, not the accent,
+/// Downloads. The selected one takes the neutral selection, not the accent,
 /// and keeps its weight so the row doesn't shift.
 #[derive(IntoElement)]
 pub struct NavItem {

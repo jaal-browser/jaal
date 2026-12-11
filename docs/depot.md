@@ -36,7 +36,7 @@ Download the build log even when a run fails. Check the selected toolchain and a
 
 ## UI-only releases
 
-When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
+When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The build and check steps live in [windows-app.yml](../.github/workflows/windows-app.yml), which the [PR checks](engine.md#running-the-browser-checks) also run. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
 
 ```sh
 bun run version:next      # bumps VERSION and starts docs/releases/<version>.md
@@ -58,6 +58,12 @@ The dispatch is refused in these cases:
 The workflow checks the engine again before the Rust build. `ui-release.ts` checks the archive against its SHA-256, every file against the manifest, the manifest's Chromium and ABI against `chromium.lock` and `jaal_engine.h`, and the engine inputs between the manifest's commit and HEAD.
 
 The workflow runs on GitHub's `windows-2025` runner by default, which costs nothing for a public repository. `--runner depot-windows-2025-8` uses Depot at $0.032 a minute, a quarter of the 32-core rate. The UI build and the browser checks don't need 32 cores. The workflow runs the release suite (`checks.ts --suite release`: launch from the installer's handler, address bar, sidebar, AI thread, AI off, Settings, Library and restore) side by side with `--jobs auto`. On `windows-2025` it took 78 seconds. The whole suite runs only on full engine builds, since `check-import` reads a file from the Chromium checkout. Add `--daily` for the 30-minute daily-use check, which is off by default; a full engine build always runs it. By default the delta comes from the newest published release, since clients update from it, or from the engine's run or release before any is published. The delta source must be older than `VERSION`. Pass `--delta-from-run` or `--delta-from-release` to name another.
+
+## PR browser checks
+
+Helpers run their PR's Windows browser checks on Depot instead of queueing them on the laptop. Push the branch, then run `bun scripts/pr-checks.ts --pr <n> --checks <the checks the change affects>` from its worktree. It prints PASS, FLAKY or FAIL per check; [Running the browser checks](engine.md#running-the-browser-checks) has the options.
+
+Until the Depot plan ends on Dec 11 the script uses `depot-windows-2025-8`. From Dec 11 it defaults to GitHub's free `windows-2025`, which takes about twice as long, mostly building the UI on 4 cores. After the plan ends, `--runner depot-windows-2025-8` costs money and needs the developer's go. These are single runs, not medians: Depot took 8.4 minutes with 2.8 building the UI (run 48439018839, $0.27). The free runner took 18.0 minutes with 11 building the UI and 3.4 installing the SDK that PR checks now skip (run 48414368438), so about 15 minutes is an estimate. A PR that changes the engine can't use it until a new engine is published.
 
 ## Blacksmith
 
@@ -84,4 +90,4 @@ The default feed is [jaal's GitHub Releases](https://github.com/jaal-browser/jaa
 
 After a successful Windows build, review the draft named for `VERSION` with its Velopack assets, fallback ZIP and checksum. Publish the draft only when approved. For an existing version, fetch the artifacts from Actions. Alpha Windows installers are unsigned.
 
-To test updates locally, install the pinned packer with .NET SDK 10 and `dotnet tool install -g vpk --version 1.2.161`. Build `cargo build --release -p jaal-ui -p jaal-launcher` and use an [engine mirror](engine.md#running-the-browser-checks). With the desktop free and at least 3 GB available RAM, run `bun engine/scripts/acceptance-update.ts`. It installs two versions under a fake app identity, uses the restart control, verifies tab restore and uninstalls.
+To test updates locally, install the pinned packer with .NET SDK 10 and `dotnet tool install -g vpk --version 1.2.161`. Build `cargo build --release -p jaal-ui -p jaal-launcher -p jaal-cli` and use an [engine mirror](engine.md#running-the-browser-checks). With the desktop free and at least 3 GB available RAM, run `bun engine/scripts/acceptance-update.ts`. It installs two versions under a fake app identity, uses the restart control, verifies tab restore and uninstalls.

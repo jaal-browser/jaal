@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Context};
 use jaal_engine::{Placement, Tab};
 
+mod rewind;
 mod toast;
+pub(super) use rewind::RewindPage;
 pub(super) use toast::{Toast, ToastAction};
 
 use super::{RecentClose, Shell, TabClose};
@@ -43,6 +45,7 @@ enum Reopen {
     Library,
     Wake,
     UndoClose,
+    Cleanup,
 }
 
 impl Shell {
@@ -228,6 +231,7 @@ impl Shell {
         while matches!(self.recent_closes.last(), Some(RecentClose::Chrome)) {
             match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {
+                    self.openers.expect_restored_tab();
                     self.recent_closes.pop();
                     return;
                 }
@@ -247,7 +251,7 @@ impl Shell {
             return;
         }
         match self.engine.restore_closed_tab(self.engine_window) {
-            Ok(()) => {}
+            Ok(()) => self.openers.expect_restored_tab(),
             Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
             Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
         }
@@ -265,18 +269,19 @@ impl Shell {
         self.record_tab(tab, None, cx);
     }
 
-    /// Writes `tab`'s task into the Journal now, before it closes.
-    fn record_tab(&mut self, tab: Tab, leaving: Option<Leaving>, cx: &mut Context<Self>) {
-        let Some(mut track) = self.tracks.remove(&tab) else {
-            return;
-        };
-        let Some(space) = self
+    /// Writes `tab`'s task into the Journal now, before it closes, and
+    /// returns its ID.
+    fn record_tab(
+        &mut self,
+        tab: Tab,
+        leaving: Option<Leaving>,
+        cx: &mut Context<Self>,
+    ) -> Option<Id> {
+        let mut track = self.tracks.remove(&tab)?;
+        let space = self
             .places
             .get(&tab)
-            .and_then(|place| self.space_of(*place))
-        else {
-            return;
-        };
+            .and_then(|place| self.space_of(*place))?;
         if let (Some(since), Some(page)) = (track.front_since.take(), track.pages.last_mut()) {
             page.front_secs += since.elapsed().as_secs();
         }
@@ -285,12 +290,9 @@ impl Shell {
             Some(Leaving::Archived) => How::Archived,
             None => How::Closed,
         };
-        let Some(id) = self
+        let id = self
             .library
-            .record(space, track.pages, track.opened, library::now(), how)
-        else {
-            return;
-        };
+            .record(space, track.pages, track.opened, library::now(), how)?;
         if let Some(Leaving::Snoozed { wake, label }) = leaving
             && let Some(count) = self.library.snooze(id, wake, &label)
         {
@@ -312,6 +314,32 @@ impl Shell {
             );
         }
         self.save_library(cx);
+        Some(id)
+    }
+
+    /// Clean up's archive: the tab closes into the Library's Archive.
+    /// Returns its Library entry, for Undo.
+    pub(super) fn archive_cleanup_tab(&mut self, tab: Tab, cx: &mut Context<Self>) -> Option<Id> {
+        let id = self.record_tab(tab, Some(Leaving::Archived), cx);
+        self.close_tab_in_place(tab);
+        id
+    }
+
+    /// Clean up's Undo for an archived tab: the page opens again behind the
+    /// one in front, and its Library entry goes.
+    pub(super) fn restore_cleanup_tab(
+        &mut self,
+        space: Id,
+        url: &str,
+        task: Option<Id>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(task) = task
+            && self.library.forget(task).is_some()
+        {
+            self.save_library(cx);
+        }
+        self.reopen(space, Some(url.to_owned()), Reopen::Cleanup, cx);
     }
 
     /// Snoozes an open tab: it goes into Later now and comes back at
@@ -347,7 +375,8 @@ impl Shell {
             self.layout.active_space
         };
         let woke = source == Reopen::Wake;
-        match self.engine.open_tab(self.engine_window, &url, !woke) {
+        let front = matches!(source, Reopen::Library | Reopen::UndoClose);
+        match self.engine.open_tab(self.engine_window, &url, front) {
             Ok(tab) => {
                 self.places.insert(tab, Place::Today(space));
                 if woke {
@@ -397,12 +426,25 @@ impl Shell {
         self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
-    /// Saves a page from History, or takes it back out of Saved.
-    pub fn toggle_page_saved(&mut self, url: &str, title: &str, cx: &mut Context<Self>) {
-        let page = history_page(url, title);
-        let space = self.layout.active_space;
-        self.library.toggle_kept(space, page, library::now());
-        self.save_library(cx);
+    /// Deletes every visit to a page from Chrome's history. The row leaves
+    /// History now; the composer catalog the engine sends after agrees.
+    /// Returns whether the engine deleted it.
+    pub fn delete_history_page(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
+        if let Err(error) = self.engine.delete_history_url(self.engine_window, url) {
+            log(&format!("ui: delete history page: {error:?}"));
+            self.show_toast("Couldn't remove that page from history".into(), None, cx);
+            return false;
+        }
+        log(&format!("ui: library deleted a history page: {url}"));
+        self.history_visits = std::rc::Rc::new(
+            self.history_visits
+                .iter()
+                .filter(|visit| visit.url != url)
+                .cloned()
+                .collect(),
+        );
+        self.push_library(cx);
+        true
     }
 
     /// Puts a page from History in Later.
@@ -426,13 +468,6 @@ impl Shell {
         self.save_library(cx);
     }
 
-    pub fn toggle_task_saved(&mut self, id: Id, cx: &mut Context<Self>) {
-        if let Some(task) = self.library.task_mut(id) {
-            task.saved = !task.saved;
-        }
-        self.save_library(cx);
-    }
-
     pub fn forget_task(&mut self, id: Id, cx: &mut Context<Self>) {
         if let Some(task) = self.library.forget(id) {
             self.show_toast(format!("Forgot {}", task.title), None, cx);
@@ -447,7 +482,7 @@ impl Shell {
 
     // The Library's window ---------------------------------------------------
 
-    fn snapshot(&self) -> Snapshot {
+    pub(super) fn snapshot(&self) -> Snapshot {
         Snapshot {
             library: self.library.clone(),
             downloads: self.downloads.clone(),
@@ -459,13 +494,15 @@ impl Shell {
                 .collect(),
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
-            threads: self.ai.threads.clone(),
+            threads: self.ai.library_threads(self.settings.ai.threads_on()),
             history: self.history_visits.clone(),
+            rewind: self.rewind_data(),
         }
     }
 
     /// Sends the Library's window fresh records.
     pub(super) fn push_library(&mut self, cx: &mut Context<Self>) {
+        self.push_peek(cx);
         let Some(library) = &self.library_view else {
             return;
         };
@@ -503,7 +540,7 @@ impl Shell {
             return;
         }
         self.close_command_bar(false, cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_menu(cx);
         self.refresh_downloads(cx);
         // History lists Chrome's history from the composer's catalog; read

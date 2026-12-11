@@ -17,7 +17,7 @@ jaal-shared = { path = "../jaal-shared" }
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # GPUI's own image types: a favicon from the engine becomes an image::Frame
 # inside a gpui::RenderImage. Use the same version as GPUI.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 raw-window-handle = "0.6"
 futures = "0.3"
 unicode-segmentation = "1.10"
@@ -38,11 +38,13 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(target_os = "windows")'.dependencies]
 jaal-cli = { path = "../jaal-cli" }
 velopack.workspace = true
-windows = { version = "0.61", features = ["Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
+windows = { version = "0.61", features = ["Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Accessibility",
     "Win32_System_Time",
     "Win32_System_Com",
     "Win32_Graphics_Gdi",

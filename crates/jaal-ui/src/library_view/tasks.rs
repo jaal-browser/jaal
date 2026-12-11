@@ -1,10 +1,13 @@
-//! The Library's task rows, in Archive, Later, Saved and a search across
+//! The Library's task rows, in Archive, Later and a search across
 //! them: a row a tab that left the sidebar, its actions at the row's end,
 //! and its pages beneath it when expanded.
 
-use gpui::{AnyElement, Context, ParentElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Focusable, ParentElement, SharedString, Styled, Window, div, prelude::*,
+    px,
+};
 
-use super::{HOST_FROM, LaterFor, LibraryView, Section, time_range};
+use super::{HOST_FROM, LaterFor, LibraryView, Section};
 use crate::icons;
 use crate::library::{self, Task};
 use crate::shell::split_url;
@@ -13,6 +16,40 @@ use crate::theme::{TypeScale, radius, size as sizes, space};
 use crate::ui::{self, Button, EmptyState, IconButton, ListRow};
 
 impl LibraryView {
+    /// Delete forgets the selected task, or in History deletes the picked
+    /// page from Chrome's history, and the next one down takes its place.
+    pub(super) fn remove_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let picked = self.picked_page.as_ref();
+            if let Some(url) = self
+                .pages()
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .map(|visit| visit.url.clone())
+            {
+                self.delete_page(url, cx);
+            }
+            return;
+        }
+        // Forgetting a task has no Undo, so a Delete typed into the search
+        // never reaches it; only a focused list forgets.
+        if self.query.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let Some(id) = self.selected else {
+            return;
+        };
+        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
+        let at = ids.iter().position(|each| *each == id);
+        self.selected = at.and_then(|at| {
+            ids.get(at + 1)
+                .or_else(|| ids.get(at.checked_sub(1)?))
+                .copied()
+        });
+        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
+        cx.notify();
+    }
+
     pub(super) fn render_list(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.data.theme.clone();
         let show_host = width >= HOST_FROM;
@@ -88,7 +125,7 @@ impl LibraryView {
                     thread.title.clone(),
                     theme,
                 )
-                .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                .leading(ui::icon(icons::THREAD, theme.ink_3))
                 .when_some(
                     crate::overlay::trace_ai_off_target("library thread"),
                     |row, trace| row.trailing(trace),
@@ -109,7 +146,7 @@ impl LibraryView {
                 icons::SEARCH,
                 "No matches",
                 format!(
-                    "Nothing in Archive, Later or Saved matches “{}”.",
+                    "Nothing in Archive or Later matches “{}”.",
                     self.query_text.trim()
                 ),
                 theme,
@@ -120,12 +157,6 @@ impl LibraryView {
                 icons::CLOCK,
                 "Nothing waiting",
                 "Snooze a tab from its menu, or a page from History. It comes back at the time you pick.",
-                theme,
-            ),
-            Section::Saved => EmptyState::new(
-                icons::BOOKMARK,
-                "Nothing saved yet",
-                "Save a page from History, or a task from Archive, to keep it here.",
                 theme,
             ),
             _ => EmptyState::new(
@@ -153,9 +184,6 @@ impl LibraryView {
         let row = ListRow::new(("task", id as usize), task.title.clone(), theme)
             .leading(self.page_favicon(url))
             .when(show_host && !detail.is_empty(), |row| row.detail(detail))
-            .when(task.saved && self.section != Section::Saved, |row| {
-                row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-            })
             .when_some(meta, |row, meta| row.meta(meta))
             .selected(selected)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -179,11 +207,6 @@ impl LibraryView {
         } else {
             (icons::RESTORE, "Restore")
         };
-        let save_label = if task.saved {
-            "Remove from Saved"
-        } else {
-            "Save"
-        };
         row.action(
             IconButton::new(("task-pages", key), pages_icon, pages_label, theme)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_expanded(id, cx))),
@@ -196,15 +219,8 @@ impl LibraryView {
             ),
         )
         .when(task.later.is_none(), |row| {
-            row.action(self.later_button(LaterFor::Task(id), key, cx))
+            row.action(self.later_button(LaterFor::Task(id), cx))
         })
-        .action(
-            IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.call(cx, move |shell, cx| shell.toggle_task_saved(id, cx));
-                }),
-            ),
-        )
         .action(
             IconButton::new(
                 ("task-forget", key),
@@ -316,5 +332,38 @@ impl LibraryView {
                 ),
             )
             .into_any_element()
+    }
+}
+
+/// "8:44 – 8:58 AM", or "11:40 AM – 12:10 PM" across noon.
+pub(super) fn time_range(from: i64, to: i64, offset: i64) -> String {
+    let (start, end) = (
+        library::clock_12(from, offset),
+        library::clock_12(to, offset),
+    );
+    match (start.rsplit_once(' '), end.rsplit_once(' ')) {
+        (Some((time, half)), Some((_, end_half))) if half == end_half => {
+            format!("{time} – {end}")
+        }
+        _ => format!("{start} – {end}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time_range;
+
+    #[test]
+    fn a_time_range_says_am_or_pm_once_unless_it_crosses_noon() {
+        let nine = 9 * 3600;
+        assert_eq!(time_range(nine, nine + 14 * 60, 0), "9:00 – 9:14 AM");
+        assert_eq!(
+            time_range(nine + 3 * 3600, nine + 4 * 3600, 0),
+            "12:00 – 1:00 PM"
+        );
+        assert_eq!(
+            time_range(nine + 2 * 3600, nine + 4 * 3600, 0),
+            "11:00 AM – 1:00 PM"
+        );
     }
 }

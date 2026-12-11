@@ -756,6 +756,10 @@ impl Frame {
         self.deferred_draws.clear();
         self.tab_stops.clear();
         self.focus = None;
+        // jaal: upstream never clears these, so a selector drawn once stays
+        // in every later frame and a test can't see an element go away.
+        #[cfg(any(test, feature = "test-support"))]
+        self.debug_bounds.clear();
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         {
@@ -1967,6 +1971,17 @@ impl Window {
 
     fn complete_frame(&self) {
         self.platform_window.completed_frame();
+    }
+
+    // jaal: what the frame callback below would act on at the next vblank.
+    // Platforms that draw only on request (Windows) get a frame while this
+    // holds; see `PlatformWindow::schedule_frame`.
+    pub(crate) fn wants_frame(&self) -> bool {
+        self.invalidator.is_dirty()
+            || self.needs_present.get()
+            || !self.next_frame_callbacks.borrow().is_empty()
+            || (self.active.get()
+                && self.last_input_timestamp.get().elapsed() < Duration::from_secs(1))
     }
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show

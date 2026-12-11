@@ -102,7 +102,9 @@ seeing it.
   key never fills a page.
 - `jaal secret list` shows names, hosts and the time left. `jaal secret
   clear NAME` drops one, and `jaal secret clear` drops all.
-- If a password field answers "Use sign_in", run `jaal sign_in TAB`.
+- If a password field answers "Use sign_in", run `jaal sign_in TAB`. jaal
+  fills a login the user saved for agents and answers with a status, never the
+  password. It may ask the user first, for up to 2 minutes.
 
 ## MCP
 

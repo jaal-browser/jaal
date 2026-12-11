@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 
 #[cfg(feature = "mock")]
 mod demo;
+mod settings;
 
 use super::{Hosted, Shell};
 use crate::log;
-use crate::settings_vault::{ActivityRow, GrantRow, LoginRow, VaultSettings};
-use crate::vault::{self, Entry, Kind, Plan, Policy, Request, Scope, Status, status};
+use crate::vault::{self, Entry, Kind, Plan, Request, Scope, Status, status};
 use crate::vault_view::{self, VaultPicker};
 
 /// A `sign_in` waiting for the user. The picker over the page and the card
@@ -31,7 +31,28 @@ pub(crate) struct PendingSignIn {
     pub scope: Scope,
     /// Windows Hello is open.
     pub confirming: bool,
+    /// The IDs of logins set to Ask every time, which offer Once only.
+    once_only: Vec<String>,
+    /// Tells this request from a later one in the same tab.
+    asked: std::time::Instant,
 }
+
+impl PendingSignIn {
+    /// The scopes the user may pick for the selected login.
+    pub fn scopes(&self) -> &'static [Scope] {
+        let selected = self.accounts.get(self.selected);
+        if selected.is_some_and(|account| self.once_only.contains(&account.id)) {
+            &[Scope::Once]
+        } else {
+            &Scope::ALL
+        }
+    }
+}
+
+/// How long an outside agent's call waits for the user, as its other
+/// approvals do.
+#[cfg(windows)]
+const OUTSIDE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SignInChoice {
@@ -40,6 +61,15 @@ pub(crate) enum SignInChoice {
     Approve,
     TakeOver,
     Deny,
+}
+
+/// How Windows Hello ended.
+enum Hello {
+    Confirmed,
+    /// Cancelled or failed, so the request stays open.
+    Failed,
+    /// This PC can't check who is there, so nothing may fill.
+    Missing,
 }
 
 /// A tab as one number, for grants.
@@ -116,6 +146,10 @@ impl Shell {
     }
 
     pub(super) fn agent_for(&self, thread: &str) -> String {
+        #[cfg(windows)]
+        if let Some(agent) = self.outside_agent_of(thread) {
+            return agent;
+        }
         let provider = self
             .ai
             .threads
@@ -136,6 +170,20 @@ impl Shell {
             scope: None,
             thread: Some(thread.to_owned()),
         }
+    }
+
+    /// The profile a tab's sign-ins belong to, as a [`Request`] names it, and
+    /// the window its vault answers for.
+    fn vault_home(&self, tab: Tab) -> (String, jaal_engine::Window) {
+        #[cfg(windows)]
+        if let Some(home) = self.outside_vault_home(tab) {
+            return home;
+        }
+        let _ = tab;
+        (
+            self.thread_browser.vault_profile.clone(),
+            self.engine_window,
+        )
     }
 
     /// The engine listed the tab's logins for a `sign_in`: decide, ask or
@@ -177,7 +225,11 @@ impl Shell {
         if !found.form {
             return refuse(self, Status::NoSigninForm, cx);
         }
-        let profile = self.thread_browser.vault_profile.clone();
+        let (profile, window) = self.vault_home(tab);
+        let logins = self.engine.vault_list_logins(window).ok();
+        self.thread_browser
+            .vault
+            .recheck(&profile, &found.accounts, logins.as_deref());
         let request = Request {
             agent: &agent,
             profile: &profile,
@@ -201,32 +253,81 @@ impl Shell {
                 let account = found.accounts[index].clone();
                 self.fill_sign_in(tab, account, found.origin, cx);
             }
-            Plan::Ask(order) => {
-                let accounts = order
-                    .into_iter()
-                    .map(|index| found.accounts[index].clone())
-                    .collect();
-                let entry = self.vault_entry(Kind::Asked, &agent, &found.origin, &thread);
-                self.thread_browser.vault.record(entry);
-                let icon = self.favicons.image(&format!("{}/", found.origin));
-                if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
-                    owned.sign_in = Some(PendingSignIn {
-                        agent,
-                        icon,
-                        origin: found.origin,
-                        accounts,
-                        field: found.field,
-                        selected: 0,
-                        scope: Scope::Once,
-                        confirming: false,
-                    });
-                }
-                log("ui: vault: asking the user to approve a sign-in");
-                self.sync_vault_picker(cx);
-                self.update_thread(cx);
-                cx.notify();
-            }
+            Plan::Ask(order) => self.ask_sign_in(tab, &agent, &profile, found, order, cx),
         }
+    }
+
+    /// Shows the accounts in `order` and waits for the user.
+    fn ask_sign_in(
+        &mut self,
+        tab: Tab,
+        agent: &str,
+        profile: &str,
+        found: VaultAccounts,
+        order: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+            return;
+        };
+        let thread = owned.thread.clone();
+        let accounts: Vec<_> = order
+            .into_iter()
+            .map(|index| found.accounts[index].clone())
+            .collect();
+        let rules = self.thread_browser.vault.rules(profile);
+        let once_only = accounts
+            .iter()
+            .map(|account| account.id.clone())
+            .filter(|id| rules.scopes(id, false) == [Scope::Once])
+            .collect();
+        let asked = std::time::Instant::now();
+        owned.sign_in = Some(PendingSignIn {
+            agent: agent.to_owned(),
+            icon: self.favicons.image(&format!("{}/", found.origin)),
+            origin: found.origin.clone(),
+            accounts,
+            field: found.field,
+            selected: 0,
+            scope: Scope::Once,
+            confirming: false,
+            once_only,
+            asked,
+        });
+        let entry = self.vault_entry(Kind::Asked, agent, &found.origin, &thread);
+        self.thread_browser.vault.record(entry);
+        log("ui: vault: asking the user to approve a sign-in");
+        #[cfg(windows)]
+        if self.outside_browser_owns(tab) {
+            self.time_out_sign_in(tab, asked, cx);
+        }
+        self.sync_vault_picker(cx);
+        self.update_thread(cx);
+        cx.notify();
+    }
+
+    /// Answers an outside agent `needs_user` when nobody has decided in time,
+    /// so its call doesn't hang.
+    #[cfg(windows)]
+    fn time_out_sign_in(&self, tab: Tab, asked: std::time::Instant, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(OUTSIDE_WAIT).await;
+            let _ = this.update(cx, |shell, cx| {
+                let Some(owned) = shell.thread_browser.tabs.get(&tab) else {
+                    return;
+                };
+                let Some(pending) = owned.sign_in.as_ref().filter(|it| it.asked == asked) else {
+                    return;
+                };
+                let (agent, origin) = (pending.agent.clone(), pending.origin.clone());
+                let thread = owned.thread.clone();
+                let mut entry = shell.vault_entry(Kind::Refused, &agent, &origin, &thread);
+                entry.status = Some(Status::NeedsUser);
+                shell.thread_browser.vault.record(entry);
+                shell.end_sign_in(tab, Status::NeedsUser, None, cx);
+            });
+        })
+        .detach();
     }
 
     /// The user acted on the picker or the thread's card.
@@ -251,9 +352,14 @@ impl Shell {
         match choice {
             SignInChoice::Select(index) if index < pending.accounts.len() => {
                 pending.selected = index;
+                if !pending.scopes().contains(&pending.scope) {
+                    pending.scope = Scope::Once;
+                }
             }
-            SignInChoice::Select(_) => return,
-            SignInChoice::Scope(scope) => pending.scope = scope,
+            SignInChoice::Scope(scope) if pending.scopes().contains(&scope) => {
+                pending.scope = scope;
+            }
+            SignInChoice::Select(_) | SignInChoice::Scope(_) => return,
             SignInChoice::Deny => {
                 let pending = owned.sign_in.take().expect("pending sign-in");
                 let mut entry =
@@ -276,11 +382,17 @@ impl Shell {
                 owned.paused = true;
                 owned.sign_in = None;
                 self.end_sign_in(tab, Status::NeedsUser, None, cx);
+                #[cfg(windows)]
+                if self.outside_browser_owns(tab) {
+                    let _ = self.engine.activate_tab(tab);
+                    return;
+                }
                 self.activate_tab(tab, cx);
                 return;
             }
             SignInChoice::Approve => {
                 pending.confirming = true;
+                let request = pending.asked;
                 let Some(account) = pending.accounts.get(pending.selected).cloned() else {
                     return;
                 };
@@ -291,22 +403,22 @@ impl Shell {
                     account.username
                 );
                 let (send, receive) = oneshot::channel();
-                let asked =
+                let started =
                     self.engine
                         .vault_authenticate(self.engine_window, &reason, move |result| {
                             let _ = send.send(result);
                         });
-                let thread = thread.to_owned();
                 cx.spawn(async move |this, cx| {
-                    let confirmed = match asked {
-                        // No system check to show: the click in jaal's own
-                        // picker, which the page can't draw over, stands.
-                        Err(Error::Unsupported | Error::NotInMock) => true,
-                        Err(_) => false,
-                        Ok(()) => matches!(receive.await, Ok(Ok(true))),
+                    let checked = match started {
+                        Err(Error::Unsupported) => Hello::Missing,
+                        Err(_) => Hello::Failed,
+                        Ok(()) => match receive.await {
+                            Ok(Ok(true)) => Hello::Confirmed,
+                            _ => Hello::Failed,
+                        },
                     };
                     let _ = this.update(cx, |shell, cx| {
-                        shell.confirmed_sign_in(&thread, tab, confirmed, cx)
+                        shell.checked_sign_in(tab, request, checked, cx)
                     });
                 })
                 .detach();
@@ -317,38 +429,47 @@ impl Shell {
         cx.notify();
     }
 
-    fn confirmed_sign_in(
+    /// Windows Hello ended for the approval of the request made at `asked`.
+    fn checked_sign_in(
         &mut self,
-        thread: &str,
         tab: Tab,
-        confirmed: bool,
+        asked: std::time::Instant,
+        checked: Hello,
         cx: &mut Context<Self>,
     ) {
-        let Some(owned) = self
-            .thread_browser
-            .tabs
-            .get_mut(&tab)
-            .filter(|owned| owned.thread == thread)
-        else {
+        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
-        let Some(pending) = owned.sign_in.as_mut() else {
+        let thread = &owned.thread.clone();
+        let request = owned.sign_in.take();
+        // A request that timed out meanwhile took its approval with it.
+        let Some(mut pending) = request.filter(|pending| pending.asked == asked) else {
             return;
         };
-        pending.confirming = false;
-        if !confirmed {
-            // Hello was cancelled or failed: the request stays open.
-            self.sync_vault_picker(cx);
-            self.update_thread(cx);
-            cx.notify();
-            return;
+        match checked {
+            Hello::Confirmed => {}
+            Hello::Failed => {
+                pending.confirming = false;
+                owned.sign_in = Some(pending);
+                self.sync_vault_picker(cx);
+                self.update_thread(cx);
+                cx.notify();
+                return;
+            }
+            Hello::Missing => {
+                log("ui: vault: refused a sign-in: this PC has no Windows Hello or PIN");
+                let mut entry =
+                    self.vault_entry(Kind::Refused, &pending.agent, &pending.origin, thread);
+                entry.status = Some(Status::NeedsUser);
+                self.thread_browser.vault.record(entry);
+                return self.end_sign_in(tab, Status::NeedsUser, None, cx);
+            }
         }
-        let pending = owned.sign_in.take().expect("pending sign-in");
         let Some(account) = pending.accounts.get(pending.selected).cloned() else {
-            return;
+            return self.end_sign_in(tab, Status::NeedsUser, None, cx);
         };
-        let profile = self.thread_browser.vault_profile.clone();
-        self.thread_browser.vault.grants.grant(
+        let (profile, _) = self.vault_home(tab);
+        self.thread_browser.vault.rules_mut(&profile).grant(
             &Request {
                 agent: &pending.agent,
                 profile: &profile,
@@ -436,6 +557,10 @@ impl Shell {
             Err(Error::Denied) => Status::Denied,
             Err(_) => Status::NeedsUser,
         };
+        if status == Status::Locked && !self.thread_browser.vault.locked {
+            // The engine keeps a lock per profile and missed telling us.
+            self.thread_browser.vault.lock("jaal");
+        }
         let filled = matches!(
             status,
             Status::SignedIn | Status::Filled | Status::NeedsCode | Status::NeedsUser
@@ -451,10 +576,9 @@ impl Shell {
             }
         }
         if status == Status::SignedIn {
-            self.thread_browser
-                .vault
-                .grants
-                .used(tab_key(tab), &account.id);
+            let (profile, _) = self.vault_home(tab);
+            let rules = self.thread_browser.vault.rules_mut(&profile);
+            rules.used(tab_key(tab), &account.id);
         }
         let agent = self.agent_for(&thread);
         let mut entry = self.vault_entry(
@@ -540,8 +664,10 @@ impl Shell {
             }
             Event::TabRemoved { tab, .. } => {
                 self.thread_browser.vault.seals.unseal(*tab);
-                let ended = self.thread_browser.vault.grants.tab_closed(tab_key(*tab));
-                self.log_ended(ended);
+                let key = tab_key(*tab);
+                self.thread_browser
+                    .vault
+                    .end(None, |grants| grants.tab_closed(key));
             }
             Event::TabInserted(state) | Event::TabState(state) if !state.url.is_empty() => {
                 self.thread_browser
@@ -549,12 +675,10 @@ impl Shell {
                     .seals
                     .page(state.tab, &state.url, state.loading);
                 let origin = vault::origin(&state.url);
-                let ended = self
-                    .thread_browser
+                let key = tab_key(state.tab);
+                self.thread_browser
                     .vault
-                    .grants
-                    .navigated(tab_key(state.tab), origin.as_deref());
-                self.log_ended(ended);
+                    .end(None, |grants| grants.navigated(key, origin.as_deref()));
             }
             _ => {}
         }
@@ -575,23 +699,9 @@ impl Shell {
 
     /// A thread was closed: its grants end with it.
     pub(super) fn end_thread_grants(&mut self, thread: &str) {
-        let ended = self.thread_browser.vault.grants.thread_ended(thread);
-        self.log_ended(ended);
-    }
-
-    fn log_ended(&mut self, ended: Vec<vault::grants::Grant>) {
-        for grant in ended {
-            self.thread_browser.vault.record(Entry {
-                at: vault::now(),
-                kind: Kind::GrantEnded,
-                agent: grant.agent,
-                site: grant.origin,
-                account: None,
-                status: None,
-                scope: Some(grant.scope),
-                thread: (!grant.thread.is_empty()).then_some(grant.thread),
-            });
-        }
+        self.thread_browser
+            .vault
+            .end(None, |grants| grants.thread_ended(thread));
     }
 
     /// Shows the picker over the active tab while that tab's sign-in waits,
@@ -664,96 +774,5 @@ impl Shell {
             }
         }
         cx.notify();
-    }
-}
-
-/// Settings › Passwords › Agent access and Agent activity.
-impl Shell {
-    pub(super) fn vault_settings(&self) -> VaultSettings {
-        let vault = &self.thread_browser.vault;
-        let icon = |origin: &str| self.favicons.image(&format!("{origin}/"));
-        let logins = self
-            .engine
-            .vault_list_logins(self.engine_window)
-            .unwrap_or_default();
-        let username = |account: &str| {
-            logins.iter().find(|login| login.id == account).map_or_else(
-                || "A saved login".to_owned(),
-                |login| login.username.clone(),
-            )
-        };
-        VaultSettings {
-            grants: vault
-                .grants
-                .list()
-                .iter()
-                .enumerate()
-                .map(|(index, grant)| GrantRow {
-                    index,
-                    agent: grant.agent.clone(),
-                    origin: grant.origin.clone(),
-                    username: username(&grant.account),
-                    scope: grant.scope,
-                    last_used: grant.last_used,
-                    icon: icon(&grant.origin),
-                })
-                .collect(),
-            logins: logins
-                .iter()
-                .map(|login| LoginRow {
-                    id: login.id.clone(),
-                    origin: login.origin.clone(),
-                    username: login.username.clone(),
-                    policy: vault.grants.policy(&login.id),
-                    icon: icon(&login.origin),
-                })
-                .collect(),
-            activity: vault
-                .log
-                .entries()
-                .iter()
-                .rev()
-                .map(|entry| ActivityRow {
-                    icon: (!entry.site.is_empty())
-                        .then(|| icon(&entry.site))
-                        .flatten(),
-                    entry: entry.clone(),
-                })
-                .collect(),
-            locked: vault.locked,
-            now: vault::now(),
-            offset: crate::library::local_offset(),
-        }
-    }
-
-    pub(crate) fn set_vault_policy(
-        &mut self,
-        account: &str,
-        policy: Policy,
-        cx: &mut Context<Self>,
-    ) {
-        log(&format!("ui: vault policy {policy:?}"));
-        self.thread_browser.vault.grants.set_policy(account, policy);
-        self.refresh_settings(cx);
-    }
-
-    pub(crate) fn revoke_vault_grant(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(grant) = self.thread_browser.vault.grants.revoke(index) {
-            log("ui: vault grant revoked");
-            self.log_ended(vec![grant]);
-        }
-        self.refresh_settings(cx);
-    }
-
-    /// "Lock now". The engine reports the lock back as an event; an engine
-    /// without the vault locks only this side, which is what agents see.
-    pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
-        if self.thread_browser.vault.locked {
-            return;
-        }
-        if self.engine.vault_lock(self.engine_window).is_err() {
-            self.thread_browser.vault.lock("jaal");
-        }
-        self.refresh_settings(cx);
     }
 }

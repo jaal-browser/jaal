@@ -104,9 +104,10 @@ pub(crate) fn body(
     let site = vault::site_label(&pending.origin).to_owned();
     let rows = (0..pending.accounts.len())
         .map(|index| account_row(key, pending, index, theme, choose.clone()));
-    let scopes = Scope::ALL
-        .into_iter()
-        .map(|scope| scope_chip(key, scope, scope == pending.scope, theme, choose.clone()));
+    let scopes = pending
+        .scopes()
+        .iter()
+        .map(|&scope| scope_chip(key, scope, scope == pending.scope, theme, choose.clone()));
     let button = |label: &'static str, choice: SignInChoice, primary: bool| {
         choice_button(key, label, choice, primary, theme, choose.clone())
     };

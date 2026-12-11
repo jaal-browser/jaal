@@ -1,5 +1,5 @@
 //! Settings › Passwords › Agent access and Agent activity: which logins
-//! agents may use, who has access now, and what they did in 90 days.
+//! agents may use, who has access now, and what they did in 30 days.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::shell::Shell;
 use crate::theme::{Theme, TypeScale};
-use crate::vault::{self, Kind, Policy, Scope, Status};
+use crate::vault::{self, Access, Kind, Policy, Scope, Status};
 
 const S1: f32 = 4.;
 const S2: f32 = 8.;
@@ -29,6 +29,7 @@ pub(crate) struct LoginRow {
     pub id: String,
     pub origin: String,
     pub username: String,
+    /// What agents get, with Use default worked out.
     pub policy: Policy,
     pub icon: Option<Arc<RenderImage>>,
 }
@@ -54,6 +55,7 @@ pub(crate) struct ActivityRow {
 /// What both pages show, copied out of the shell for the Settings view.
 #[derive(Clone, Default)]
 pub(crate) struct VaultSettings {
+    pub access: Access,
     pub logins: Vec<LoginRow>,
     pub grants: Vec<GrantRow>,
     /// Newest first.
@@ -65,6 +67,9 @@ pub(crate) struct VaultSettings {
 
 impl VaultSettings {
     pub fn access_summary(&self) -> String {
+        if !self.access.enabled {
+            return "Off".into();
+        }
         let allowed = self
             .logins
             .iter()
@@ -80,16 +85,23 @@ impl VaultSettings {
     pub fn activity_summary(&self) -> String {
         match self.activity.len() {
             0 => "No agent sign-ins yet".into(),
-            1 => "1 event in the last 90 days".into(),
-            count => format!("{count} events in the last 90 days"),
+            1 => "1 event in the last 30 days".into(),
+            count => format!("{count} events in the last 30 days"),
         }
     }
 }
 
 type SetPolicy = Rc<dyn Fn(String, Policy, &mut App)>;
+type SetAccess = Rc<dyn Fn(Access, &mut App)>;
 type Revoke = Rc<dyn Fn(usize, &mut App)>;
 
+/// What a vault page can change, for the profile it shows.
 pub(crate) struct Actions {
+    #[expect(
+        dead_code,
+        reason = "the Agent access page that offers it isn't drawn yet"
+    )]
+    pub access: SetAccess,
     pub policy: SetPolicy,
     pub revoke: Revoke,
     pub lock: Rc<dyn Fn(&mut App)>,
@@ -116,18 +128,34 @@ impl Actions {
                 let _ = shell.update(cx, action);
             });
         };
-        let (policy, revoke, lock) = (later.clone(), later.clone(), later);
+        let (access, policy) = (later.clone(), later.clone());
+        let (revoke, lock) = (later.clone(), later);
         Self {
+            access: Rc::new(move |rules, cx| {
+                access(
+                    cx,
+                    Box::new(move |shell, cx| {
+                        let profile = shell.own_vault_profile().to_owned();
+                        shell.set_vault_access(&profile, rules, cx)
+                    }),
+                )
+            }),
             policy: Rc::new(move |account, choice, cx| {
                 policy(
                     cx,
-                    Box::new(move |shell, cx| shell.set_vault_policy(&account, choice, cx)),
+                    Box::new(move |shell, cx| {
+                        let profile = shell.own_vault_profile().to_owned();
+                        shell.set_vault_policy(&profile, &account, choice, cx)
+                    }),
                 )
             }),
             revoke: Rc::new(move |index, cx| {
                 revoke(
                     cx,
-                    Box::new(move |shell, cx| shell.revoke_vault_grant(index, cx)),
+                    Box::new(move |shell, cx| {
+                        let profile = shell.own_vault_profile().to_owned();
+                        shell.revoke_vault_grant(&profile, index, cx)
+                    }),
                 )
             }),
             lock: Rc::new(move |cx| lock(cx, Box::new(|shell, cx| shell.lock_vault(cx)))),
@@ -457,7 +485,7 @@ fn activity_page(data: &VaultSettings, theme: &Theme, actions: &Actions) -> Div 
     let mut page = div().flex().flex_col().child(header(
         theme,
         "Agent activity",
-        "Every agent sign-in from the last 90 days. Agents can't read this list.",
+        "Every agent sign-in from the last 30 days. Agents can't read this list.",
         actions.back.clone(),
     ));
     if data.activity.is_empty() {
@@ -582,7 +610,7 @@ mod tests {
             entry: entry(Kind::Asked, None),
             icon: None,
         });
-        assert_eq!(data.activity_summary(), "1 event in the last 90 days");
+        assert_eq!(data.activity_summary(), "1 event in the last 30 days");
     }
 
     #[test]

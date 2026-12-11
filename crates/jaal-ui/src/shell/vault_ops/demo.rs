@@ -159,6 +159,7 @@ impl Shell {
                 username: login.username,
                 label: login.label,
                 source: "jaal".into(),
+                password_changed: None,
             })
             .collect();
         let listed = VaultAccounts {

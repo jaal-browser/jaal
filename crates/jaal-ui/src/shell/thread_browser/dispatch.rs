@@ -70,9 +70,6 @@ impl Shell {
                     .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
                 {
                     match method {
-                        Some("sign_in") if outside.is_some() => {
-                            self.browser_reply(&frame, Ok(json!({"status":"needs_user"})))
-                        }
                         Some("request_takeover") => {
                             let paused = owned
                                 .lease

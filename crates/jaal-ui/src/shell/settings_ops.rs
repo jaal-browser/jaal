@@ -13,7 +13,7 @@ use crate::{
     overlay::Hosted,
     settings::{Archive, Control, OptionItem, ROWS, Section, Setting},
     settings_view::{AiSnapshot, SettingsView, Snapshot},
-    theme::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, Theme},
+    theme::Theme,
 };
 
 const STARTUP: &[OptionItem] = &[
@@ -80,7 +80,7 @@ impl Shell {
         self.hide_thread(false, cx);
         self.close_command_bar(false, cx);
         self.close_find_bar(false, cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_menu(cx);
         self.close_site_panel(cx);
         self.settings_status = None;
@@ -140,6 +140,7 @@ impl Shell {
 
     pub(crate) fn close_settings(&mut self, refocus: bool, cx: &mut Context<Self>) {
         if let Some(view) = self.settings_view.take() {
+            self.close_view_on_tab_activation = false;
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
             self.sync_vault_picker(cx);
@@ -306,14 +307,6 @@ impl Shell {
                 },
                 SIDES,
             ),
-            SidebarWidth => text(
-                self.layout
-                    .sidebar_width
-                    .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
-                    .to_string(),
-                "Width in pixels",
-                true,
-            ),
             Compact => on(self.layout.compact),
             Archive => selection(
                 match self.settings.archive {
@@ -421,17 +414,6 @@ impl Shell {
                 self.set_sidebar_right(value == "right", cx);
                 Ok(())
             }
-            Setting::SidebarWidth => match value.trim().parse::<i32>() {
-                Ok(width) if (SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH).contains(&width) => {
-                    self.layout.sidebar_width = width;
-                    self.apply_layout(cx);
-                    self.save_layout();
-                    Ok(())
-                }
-                _ => Err(format!(
-                    "Enter a width from {SIDEBAR_MIN_WIDTH} to {SIDEBAR_MAX_WIDTH} pixels."
-                )),
-            },
             Setting::Compact => {
                 if self.layout.compact != (value == "true") {
                     self.toggle_sidebar(cx);

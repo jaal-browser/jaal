@@ -4,7 +4,6 @@ mod bars;
 mod cleanup;
 mod cleanup_digest;
 mod cleanup_rules;
-mod downloads_view;
 mod drag_view;
 mod engine_events;
 use engine_events::tab_element_id;
@@ -17,6 +16,9 @@ mod mock_view;
 mod openers;
 #[cfg(windows)]
 mod outside_agents;
+#[cfg(windows)]
+mod page_input;
+mod peek_ops;
 mod rewind_recorder;
 mod settings_ops;
 mod setup;
@@ -31,6 +33,7 @@ pub(crate) mod vault_ops;
 mod window_layout;
 mod window_prompts;
 
+pub(crate) use shortcuts::on_shortcuts;
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
 use crate::close_prompt::ClosePrompt;
@@ -407,7 +410,7 @@ pub struct Shell {
     page_placement: Placement,
     /// A tab came to the front while the Library was open: it closes once
     /// the event is handled.
-    pending_library_close: bool,
+    close_view_on_tab_activation: bool,
     /// The color the last new folder took; the next takes the one after.
     last_folder_color: crate::sidebar::FolderColor,
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
@@ -426,8 +429,7 @@ pub struct Shell {
     sidebar_out: bool,
     sidebar_hovered: bool,
     downloads: Vec<jaal_engine::Download>,
-    downloads_open: bool,
-    downloads_focus: FocusHandle,
+    peek: peek_ops::PeekHost,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
     slide: Option<window_layout::SidebarSlide>,
@@ -661,7 +663,7 @@ impl Shell {
             woke: std::collections::HashSet::new(),
             archived_line: 0,
             page_placement: Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
-            pending_library_close: false,
+            close_view_on_tab_activation: false,
             // Gray, so the first new folder is amber, the design's first.
             last_folder_color: crate::sidebar::FolderColor::Gray,
             renaming: None,
@@ -675,8 +677,7 @@ impl Shell {
             sidebar_out: false,
             sidebar_hovered: false,
             downloads: Vec::new(),
-            downloads_open: false,
-            downloads_focus: cx.focus_handle(),
+            peek: peek_ops::PeekHost::default(),
             hide_task: None,
             slide: None,
             space_shift: 1.,
@@ -734,6 +735,10 @@ impl Shell {
         this.start_library_clock(cx);
         #[cfg(windows)]
         this.start_outside_listener(private_window, cx);
+        #[cfg(windows)]
+        if !engine.is_mock() && !shared_overlay {
+            this.watch_page_input_window(cx);
+        }
         if !this.ai.threads.is_empty() {
             this.start_thread_clock(cx);
         }
@@ -811,9 +816,7 @@ impl Shell {
                 .and_then(|track| track.front_since)
                 .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(3));
             self.track_front(previous_tab, state.tab);
-            if self.pending_library_close {
-                self.close_library(false, cx);
-            }
+            self.finish_view_tab_activation(cx);
             self.active = Some(state.tab);
             if previous_was_visible && let Some(previous) = previous_tab {
                 self.schedule_cleanup_digest(previous, cx);
@@ -1010,18 +1013,8 @@ impl Shell {
             Shortcut::OpenSettings => {
                 self.open_settings(crate::settings::Section::General, String::new(), cx)
             }
-            Shortcut::CloseTab => {
-                if self.settings_view.is_some() {
-                    self.close_settings(true, cx);
-                } else if let Some(thread) = &self.selected_thread {
-                    self.shelve_thread(&thread.id.clone(), cx);
-                } else if !self.selection.is_empty() && !self.typing(window, cx) {
-                    self.close_selection(cx);
-                } else {
-                    self.close_active_tab();
-                }
-            }
-            Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
+            Shortcut::CloseTab => self.close_shortcut_target(window, cx),
+            Shortcut::ReopenClosedTab => self.reopen_shortcut_target(cx),
             Shortcut::ShowHistory | Shortcut::ShowDownloads | Shortcut::ShowRewind => {
                 self.open_library(shortcut.library_section(), cx)
             }
@@ -1045,6 +1038,7 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
+            Shortcut::ToggleLibraryPeek => self.toggle_peek(window, cx),
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 let order = self.tab_order();

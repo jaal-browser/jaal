@@ -14,7 +14,7 @@ use crate::{
     icons, overlay,
     settings::{AiSettings, Control, ROWS, Row, Section, Setting},
     settings_vault::VaultPage,
-    shell::{CloseTab, FocusAddress, NewTab, OpenSettings, Shell, Shortcut, ToggleCommandBar},
+    shell::{Shell, Shortcut, on_shortcuts},
     text_input::{TextInput, TextInputEvent},
     theme::{FONT, PAGE_RADIUS, Theme, TypeScale, radius, size, space},
 };
@@ -670,25 +670,15 @@ impl Render for SettingsView {
                     }
                 }),
             )
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(cx)))
-            .on_action(cx.listener(|this, _: &NewTab, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::NewTab, cx)
+            .map(|settings| {
+                on_shortcuts(settings, cx, |this: &mut Self, shortcut, window, cx| {
+                    if matches!(shortcut, Shortcut::OpenSettings | Shortcut::Find) {
+                        window.focus(&this.search.focus_handle(cx));
+                    } else if !shortcut.acts_on_page() {
+                        this.call(cx, move |shell, cx| shell.run_shortcut_later(shortcut, cx));
+                    }
                 })
-            }))
-            .on_action(cx.listener(|this, _: &FocusAddress, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::FocusAddress, cx)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &ToggleCommandBar, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::ToggleCommandBar, cx)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                window.focus(&this.search.focus_handle(cx));
-            }))
+            })
             .size_full()
             .relative()
             .occlude()

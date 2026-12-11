@@ -25,6 +25,10 @@ pub struct Download {
     /// which don't send it.
     #[serde(default)]
     pub started: f64,
+    /// The file's full path: empty until Chrome picks it, and from engines
+    /// before Dec 2026, which don't send it.
+    #[serde(default)]
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]

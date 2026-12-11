@@ -95,6 +95,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   static uint64_t TakeOpener(content::WebContents* contents);
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
+  // The same, even while something waits for the user's answer.
+  jaal_status CheckPage(uint64_t epoch) const;
   // The navigation throttle stopped a frame from loading a non-web URL.
   void NoteBlockedNavigation(std::string_view scheme) {
     if (!actions_.empty()) {
@@ -231,6 +233,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void OnPageEvent(const std::string& method, const base::DictValue& params);
   void EnableDomains();
   bool StopForDialog();
+  // The page is going away. A navigation held for approval leaves it as it is.
+  bool Navigating() const { return navigation_ && approvals_.empty(); }
   void HandleDialog();
   void DismissHiddenDialog();
   // Sends a command outside the one-command protocol queue: answering a

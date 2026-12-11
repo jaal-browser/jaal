@@ -34,6 +34,8 @@ ABI 1.31 also holds an agent's downloads ([agent_files.cc](../engine/src/jaal/ag
 
 No file dialog opens for an agent's page either. A file input sends the same event with `kind: "upload"` and `upload` `{multiple, accept}`. ABI 1.31 appends `browser_upload_supply(tab, epoch, request_id, paths_json, reply)` for the files the user then picks in jaal, as a JSON array of absolute paths. It replies `{status}`: `supplied`, or `missing_file` with the upload still held. `browser_approval_resolve` with 0 cancels an upload and refuses 1, so an approval alone never hands over a file. The app must never pass on a path an agent named. Folder uploads and the File System Access pickers are refused with `reason: "unavailable"`, because the first gives away more than a card can show and the second gives lasting access.
 
+From ABI 1.31 `browser_screenshot` also works while a request from that page waits for approval, a held form navigation included, so the approval card can show the page. Reads and actions stay refused until the user answers.
+
 ## The vault
 
 ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.

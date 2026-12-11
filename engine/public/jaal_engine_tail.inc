@@ -1,5 +1,6 @@
   // 1.21. Capture the viewport of a live leased tab. The callback receives
   // {"png": "<base64>"} on success.
+  // From 1.31 it also works while a request from the page waits for approval.
   jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,
                                     jaal_browser_reply reply, void* user_data);
   // 1.21. Starts a lease with request interception. Only GPUI may resolve

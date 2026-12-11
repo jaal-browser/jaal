@@ -161,6 +161,11 @@ jaal_status BrowserService::End(uint64_t epoch) {
 }
 
 jaal_status BrowserService::CheckLease(uint64_t epoch) const {
+  const jaal_status status = CheckPage(epoch);
+  return status == JAAL_OK && !approvals_.empty() ? JAAL_ERR_DENIED : status;
+}
+
+jaal_status BrowserService::CheckPage(uint64_t epoch) const {
   if (!epoch_ || epoch != epoch_) {
     return JAAL_ERR_GONE;
   }
@@ -173,7 +178,7 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
           origin_) {
     return JAAL_ERR_DENIED;
   }
-  if (!approvals_.empty() || (request_guard_ && !request_guard_->Ready())) {
+  if (request_guard_ && !request_guard_->Ready()) {
     return JAAL_ERR_DENIED;
   }
   return JAAL_OK;
@@ -485,7 +490,7 @@ void BrowserService::Send(std::string_view method,
   // All paths to the page session pass through this gate, including calls
   // made by the action state machine after an asynchronous response.
   if (std::ranges::find(kMethods, method) == kMethods.end() ||
-      CheckLease(epoch_) != JAAL_OK) {
+      (capturing_ ? CheckPage(epoch_) : CheckLease(epoch_)) != JAAL_OK) {
     Finish(JAAL_ERR_DENIED);
     return;
   }

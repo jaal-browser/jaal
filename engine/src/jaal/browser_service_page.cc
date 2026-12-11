@@ -480,14 +480,15 @@ void BrowserService::EnableDomains() {
 }
 
 jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+  // The approval card can show the page its request came from.
+  if (jaal_status status = CheckPage(epoch); status != JAAL_OK) {
     return status;
   }
   // The vault's fill is on the page; the UI refuses too (vault/seal.rs).
   if (VaultTab::IsSealed(web_contents())) {
     return JAAL_ERR_DENIED;
   }
-  if (reply_ || navigation_ || dialog_) {
+  if (reply_ || Navigating() || dialog_) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));
@@ -499,7 +500,7 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
        base::BindOnce(
            [](BrowserService* service, uint64_t document,
               base::DictValue result) {
-             if (service->document_ != document || service->navigation_) {
+             if (service->document_ != document || service->Navigating()) {
                service->Finish(JAAL_ERR_CANCELLED);
                return;
              }

@@ -100,6 +100,10 @@ impl AgentGuardCheck {
             Some("read") => self
                 .engine
                 .browser_snapshot(lease, move |result| answer(number, &result))?,
+            Some("screenshot") => self.engine.browser_screenshot(lease, move |result| {
+                let png = result.map(|png| json!(png.starts_with("iVBORw0KGgo")));
+                answer(number, &png);
+            })?,
             Some("click") => click(self.engine, lease, number, text("name")?)?,
             Some("resolve") => {
                 let approve = command["approve"].as_bool().ok_or(Error::Invalid)?;

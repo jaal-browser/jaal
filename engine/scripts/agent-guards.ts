@@ -31,6 +31,7 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
   <button id="later">Save later</button>
   <button id="worker">Save in worker</button>
   <button onclick="this.textContent = 'Marked'">Mark</button>
+  <form method="post" action="/agents/write/form"><button>Send form</button></form>
   <button id="attach">Attach a file</button>
   <button id="attach-folder">Attach a folder</button>
   <input id="file" type="file" accept=".txt,text/plain" hidden>
@@ -157,6 +158,14 @@ export class AgentGuards {
     await waitFor("the denied late write", 15_000, () => this.results.has("late"));
     record("agent guards: a denied late write never leaves",
       this.results.get("late") === false && !this.writes.has("late"), String(this.results.get("late")));
+
+    await this.command({ do: "click", tab: "a", name: "Send form" });
+    const form = await this.approval("a", "form");
+    const picture = await this.command({ do: "screenshot", tab: "a" });
+    const read = await this.command({ do: "read", tab: "a" });
+    record("agent guards: a held form's page can be pictured but not read",
+      picture.ok === true && read.error === "Denied", JSON.stringify({ picture, read: read.error }));
+    await this.command({ do: "resolve", tab: "a", id: form.id, approve: false });
 
     await this.command({ do: "click", tab: "b", name: "Save in worker" });
     const asked = await this.approval("b", "shared");

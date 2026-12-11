@@ -362,7 +362,7 @@ impl SettingsView {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .bg(theme.scrim)
+                .bg(theme.scrim())
                 .overflow_y_scroll()
                 .flex()
                 .items_start()

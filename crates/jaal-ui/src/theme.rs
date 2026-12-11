@@ -278,8 +278,6 @@ pub struct Theme {
     pub accent_fill: Rgba,
     /// Text on an accent background, as on a primary button.
     pub on_accent: Rgba,
-    /// A switch's knob, white on either track in both themes.
-    pub knob: Rgba,
     /// Words for a destructive action, such as "Delete space".
     pub danger: Rgba,
     /// Something that is done or ready: a server's Ready dot.
@@ -310,8 +308,6 @@ pub struct Theme {
     /// page is its own window, and that shadow would reach past the room
     /// the window can spare around it, where it ends in a hard edge.
     pub pop_shadow: Vec<BoxShadow>,
-    /// What dims the page behind a dialog.
-    pub scrim: Rgba,
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
     pub card_outline: Rgba,
@@ -418,7 +414,6 @@ impl Theme {
                 accent_ink: oklch(0.82, 0.11, ha, 1.),
                 accent_fill: oklch(0.74, 0.13, ha, 0.2),
                 on_accent: oklch(0.2, 0.04, ha, 1.),
-                knob: white(1.),
                 danger: oklch(0.72, 0.16, 27., 1.),
                 ok: oklch(0.74, 0.13, 155., 1.),
                 raised: white(0.12),
@@ -432,7 +427,6 @@ impl Theme {
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.5), 18., 44., 0.)],
                 pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
-                scrim: black(0.35),
                 card_shadow: black(0.35),
                 card_outline: white(0.09),
             }
@@ -463,7 +457,6 @@ impl Theme {
                 accent_ink: oklch(0.47, 0.14, ha, 1.),
                 accent_fill: oklch(0.57, 0.15, ha, 0.14),
                 on_accent: white(1.),
-                knob: white(1.),
                 danger: oklch(0.56, 0.19, 27., 1.),
                 ok: oklch(0.55, 0.13, 155., 1.),
                 raised: white(1.),
@@ -483,7 +476,6 @@ impl Theme {
                     shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
                     shadow(oklch(0.25, 0.03, h, 0.2), 4., 12., 0.),
                 ],
-                scrim: oklch(0.3, 0.02, h, 0.18),
                 card_shadow: oklch(0.3, 0.03, h, 0.08),
                 card_outline: oklch(0.3, 0.03, h, 0.14),
             }
@@ -493,6 +485,20 @@ impl Theme {
     /// The theme `space` asks for.
     pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
         Self::from_look(&space.look, system_dark)
+    }
+
+    /// A switch's knob, white on either track in both themes.
+    pub fn knob(&self) -> Rgba {
+        oklch(1., 0., 0., 1.)
+    }
+
+    /// What dims the page behind a dialog.
+    pub fn scrim(&self) -> Rgba {
+        if self.dark {
+            oklch(0., 0., 0., 0.35)
+        } else {
+            oklch(0.3, 0.02, self.hue, 0.18)
+        }
     }
 
     /// The halo around a focused field or a dot that needs you.

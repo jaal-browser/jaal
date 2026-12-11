@@ -93,7 +93,7 @@ impl SettingsView {
                 div()
                     .size(px(knob))
                     .rounded(px(knob / 2.))
-                    .bg(theme.knob)
+                    .bg(theme.knob())
                     .shadow(theme.raised_shadow.clone()),
             )
     }

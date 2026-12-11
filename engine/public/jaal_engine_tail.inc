@@ -73,3 +73,12 @@
   // it at once in every window of that profile; turning it on loads it again.
   jaal_status (*adblock_get)(jaal_handle window, uint8_t* out_enabled);
   jaal_status (*adblock_set)(jaal_handle window, uint8_t enabled);
+
+  // 1.30. Fills the caller's UTF-8 `value` into the text field `ref` names
+  // on the lease's page, password and code fields included, with no submit,
+  // and seals the tab as vault_fill does. Replies {"status": "filled",
+  // "stale_ref", "unsupported_target", "wrong_site", "locked" or "failed"},
+  // never the value. JAAL_ERR_DENIED in a private profile.
+  jaal_status (*vault_fill_value)(jaal_handle tab, uint64_t epoch,
+                                  const char* ref, const char* value,
+                                  jaal_browser_reply reply, void* user_data);

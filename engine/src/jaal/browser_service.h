@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -56,14 +57,30 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   jaal_status Snapshot(uint64_t epoch, Reply reply);
   jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+  // Types `value` into the text field `ref` names, password fields too, as
+  // one fill action. Snapshots mask the field until the page changes.
+  jaal_status FillSecret(uint64_t epoch,
+                         std::string ref,
+                         std::string value,
+                         Reply reply);
   // The service stays attached to WebContents after a lease ends.
   bool HasLease() const { return epoch_ != 0; }
   bool RequiresApproval() const;
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
                               bool approve);
+  // The epoch of the lease whose page opened `contents`, or 0, read once.
+  static uint64_t TakeOpener(content::WebContents* contents);
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
+  // The navigation throttle stopped a frame from loading a non-web URL.
+  void NoteBlockedNavigation(std::string_view scheme) {
+    if (!actions_.empty()) {
+      blocked_scheme_ = scheme;
+    }
+  }
+  // The request guard stopped guarding; the lease ends on the next task.
+  void GuardFailed();
 
  private:
   friend class content::WebContentsUserData<BrowserService>;
@@ -85,6 +102,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
     std::string argument;
     double dx = 0;
     double dy = 0;
+    // dialog: accept or dismiss.
+    bool accept = false;
+    // click: the pointer has moved onto the target and the hit test ran
+    // again, since the move can reveal an overlay.
+    bool moved = false;
+    // fill: a value the vault's caller supplied, allowed in password fields.
+    bool secret = false;
   };
   struct Command {
     std::string_view method;
@@ -98,7 +122,16 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
 
   // content::WebContentsObserver:
   void DidStartNavigation(content::NavigationHandle* navigation) override;
+  void DidOpenRequestedURL(content::WebContents* new_contents,
+                           content::RenderFrameHost* source_render_frame_host,
+                           const GURL& url,
+                           const content::Referrer& referrer,
+                           WindowOpenDisposition disposition,
+                           ui::PageTransition transition,
+                           bool started_from_context_menu,
+                           bool renderer_initiated) override;
   void DidRedirectNavigation(content::NavigationHandle* navigation) override;
+  void DidUpdateAudioMutingState(bool muted) override;
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
   void PrimaryPageChanged(content::Page& page) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
@@ -152,12 +185,43 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void FindOptions(const Node& node, std::vector<std::string>& options) const;
   bool ContainsNode(const Node& node, int backend_id) const;
 
+  // browser_service_page.cc: dialogs and the requests an action starts.
+  // True when `message` is a page event this service reads; it runs on the
+  // next task.
+  bool RoutePageEvent(std::string_view message);
+  void OnPageEvent(const std::string& method, const base::DictValue& params);
+  void EnableDomains();
+  bool StopForDialog();
+  void HandleDialog();
+  void DismissHiddenDialog();
+  // Sends a command outside the one-command protocol queue: answering a
+  // dialog that blocks the queue's pending input reply, or turning on dialog
+  // reports before a page's first read.
+  void SendAside(std::string_view method, base::DictValue params);
+  void ForgetOldRequests();
+  // A thread's lease follows its page to another site: same epoch, new
+  // origin and request guard.
+  void Rescope(const url::Origin& origin);
+  // The lease is fine except that its new request guard is still attaching.
+  bool GuardStarting(uint64_t epoch) const;
+  void ReadMutations();
+  void ReadSecretNames();
+  // A text field's value also sits in its StaticText children.
+  static void HideSecretText(Tree& tree);
+  void OnSecretNames(uint64_t document, base::Value names);
+  void OnMutations(uint64_t document, base::Value count);
+  void StartQuietWait();
+  bool AwaitingRequests() const;
+
   uint64_t epoch_ = 0;
   uint64_t document_ = 0;
   uint64_t tree_document_ = 0;
   int64_t navigation_ = 0;
   int64_t opening_navigation_ = 0;
   bool paused_ = false;
+  // Start muted the tab, which EndLease undoes.
+  bool muted_for_lease_ = false;
+  bool setting_mute_ = false;
   bool ax_enabled_ = false;
   url::Origin origin_;
   LeaseEvent lease_event_;
@@ -184,12 +248,50 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::ListValue diffs_;
   jaal_rect action_rect_{};
   bool action_dispatched_ = false;
+  // Requests that start between the action's first input and just after its
+  // last hold the settle (AwaitingRequests).
+  base::TimeTicks action_started_;
+  base::TimeTicks last_input_;
+  // A dialog during a screenshot cancels it; a snapshot reports the dialog.
+  bool capturing_ = false;
+  std::string blocked_scheme_;
+  // The action's DOM has stopped changing (ReadMutations), so its tree can
+  // be read. The page's mutation count and when it last moved.
+  bool quiet_ = false;
+  // quiet_ holds for this document only; a navigation starts the wait over.
+  uint64_t quiet_document_ = 0;
+  std::optional<double> mutations_;
+  base::TimeTicks mutations_moved_;
+  // The quiet budget runs from the first read, after any navigation and
+  // request waits, so a slow load can't use it up.
+  base::TimeTicks quiet_started_;
+  // The backend node to hit-test again once the pointer move is done.
+  std::optional<int> recheck_;
+  // By DevTools request ID. Kept in the browser process so the settle never
+  // has to read the page.
+  std::map<std::string, base::TimeTicks, std::less<>> requests_;
+  // A main-frame navigation to another site is under way. A thread's lease
+  // ends when it commits, and the running batch stops with "left_site".
+  bool leaving_ = false;
+  // {type, message, origin}. While it's open the page can't take input, so
+  // every action but the answer stops.
+  std::optional<base::DictValue> dialog_;
+  // A click's mouse release a dialog cut off. It goes out once the dialog
+  // is answered, so the page doesn't treat the next click as a drag.
+  std::optional<base::DictValue> pending_release_;
   std::unique_ptr<JaalAgentOverlay> overlay_;
   bool overlay_enabled_ = false;
   base::RepeatingTimer edits_timer_;
   base::ListValue changed_fields_;
   base::ListValue previous_document_edits_;
   std::set<std::string, std::less<>> sensitive_edit_labels_;
+  // Names of the page's inputs whose type or autocomplete marks a secret,
+  // read before each tree read; the tree has no autocomplete.
+  std::set<std::string, std::less<>> secret_names_;
+  // DOM nodes FillSecret typed into. Refs change with each lease and pause,
+  // so these hold until the page itself goes.
+  std::set<int> secret_nodes_;
+  std::optional<uint64_t> secrets_document_;
   base::ListValue paused_navigations_;
   base::ListValue paused_submits_;
   uint32_t edit_count_ = 0;

@@ -6,6 +6,7 @@
 #include <optional>
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -104,6 +105,18 @@ jaal_status BrowserService::Start(uint64_t epoch,
     host_.reset();
     initial_url_ = GURL();
     return JAAL_ERR_DENIED;
+  }
+  // A page that alerts while it loads blocks the renderer before the first
+  // read could turn this on.
+  SendAside(kEnablePage, {});
+  // A leased tab is usually in the background: it acts focused, so menus
+  // don't close on blur, and stays silent unless it was already playing.
+  SendAside(kFocusEmulation, base::DictValue().Set("enabled", true));
+  muted_for_lease_ = !web_contents()->IsAudioMuted() &&
+                     !web_contents()->IsCurrentlyAudible();
+  if (muted_for_lease_) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
+    web_contents()->SetAudioMuted(true);
   }
   epoch_ = epoch;
   lease_event_ = std::move(event);
@@ -227,6 +240,10 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
   if (!epoch_ || epoch != epoch_) {
     return JAAL_ERR_GONE;
   }
+  // AgentHostClosed drops host_ and ends the lease on the next task.
+  if (!host_ && !paused_) {
+    return JAAL_ERR_GONE;
+  }
   if (paused_ || !host_ ||
       web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin() !=
           origin_) {
@@ -239,7 +256,9 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
 }
 
 jaal_status BrowserService::Snapshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+  // After a site change the first read waits for the new guard (ReadTree).
+  if (jaal_status status = CheckLease(epoch);
+      status != JAAL_OK && !GuardStarting(epoch)) {
     return status;
   }
   if (reply_) {
@@ -247,36 +266,6 @@ jaal_status BrowserService::Snapshot(uint64_t epoch, Reply reply) {
   }
   Begin(std::move(reply));
   ObservePage();
-  return JAAL_OK;
-}
-
-jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
-    return status;
-  }
-  if (reply_ || navigation_) {
-    return JAAL_ERR_DENIED;
-  }
-  Begin(std::move(reply));
-  Send(kScreenshot,
-       base::DictValue()
-           .Set("format", "png")
-           .Set("captureBeyondViewport", false),
-       base::BindOnce(
-           [](BrowserService* service, uint64_t document,
-              base::DictValue result) {
-             if (service->document_ != document || service->navigation_) {
-               service->Finish(JAAL_ERR_CANCELLED);
-               return;
-             }
-             const auto* data = result.FindString("data");
-             if (!data || data->empty() || data->size() > 4 * 1024 * 1024) {
-               service->Finish(JAAL_ERR_INTERNAL);
-               return;
-             }
-             service->Finish(JAAL_OK, base::DictValue().Set("png", *data));
-           },
-           base::Unretained(this), document_));
   return JAAL_OK;
 }
 
@@ -312,10 +301,16 @@ jaal_status BrowserService::Act(uint64_t epoch,
     }
     Action action{.type = std::string(Text(*dict, "type")),
                   .ref = std::string(Text(*dict, "ref"))};
-    if (action.ref.empty()) {
+    if (action.type == "dialog") {
+      const std::string* text = dict->FindString("text");
+      if (!action.ref.empty() || (text && text->size() > 2000)) {
+        return JAAL_ERR_INVALID;
+      }
+      action.accept = dict->FindBool("accept").value_or(false);
+      action.argument = text ? *text : std::string();
+    } else if (action.ref.empty()) {
       return JAAL_ERR_INVALID;
-    }
-    if (action.type == "fill" || action.type == "press" ||
+    } else if (action.type == "fill" || action.type == "press" ||
         action.type == "select") {
       const char* field = action.type == "fill"    ? "text"
                           : action.type == "press" ? "key"
@@ -332,7 +327,7 @@ jaal_status BrowserService::Act(uint64_t epoch,
           (!action.dx && !action.dy)) {
         return JAAL_ERR_INVALID;
       }
-    } else if (action.type != "click") {
+    } else if (action.type != "click" && action.type != "hover") {
       return JAAL_ERR_INVALID;
     }
     actions.push_back(std::move(action));
@@ -363,10 +358,16 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   timeout_.Stop();
   settle_.Stop();
   protocol_reply_.Reset();
+  secrets_document_.reset();
+  blocked_scheme_.clear();
   actions_.clear();
   commands_.clear();
   action_index_ = 0;
   action_dispatched_ = false;
+  action_started_ = base::TimeTicks();
+  capturing_ = false;
+  quiet_ = false;
+  recheck_.reset();
   diffs_ = base::ListValue();
   if (reply_) {
     std::string json;
@@ -378,34 +379,8 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   }
 }
 
-void BrowserService::FinishBatch(std::string_view stopped) {
-  if (action_dispatched_) {
-    EmitAction(JAAL_BROWSER_ACTION_SETTLED, false);
-  }
-  auto result = base::DictValue().Set("diffs", std::move(diffs_));
-  if (!stopped.empty()) {
-    result.Set("stopped", stopped);
-  }
-  Finish(JAAL_OK, std::move(result));
-}
-
 bool BrowserService::Allows(const GURL& url) const {
   return LeasableUrl(url) && url::Origin::Create(url) == origin_;
-}
-
-bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui && (Allows(url) ||
-                      (initial_url_.is_valid() && (url.IsAboutBlank() || url.is_empty())));
-}
-
-bool BrowserService::IsTrusted() {
-  return false;
-}
-bool BrowserService::MayReadLocalFiles() {
-  return false;
-}
-bool BrowserService::MayWriteLocalFiles() {
-  return false;
 }
 
 void BrowserService::ReleaseSession() {
@@ -414,6 +389,11 @@ void BrowserService::ReleaseSession() {
   }
   capturer_.RunAndReset();
   ax_enabled_ = false;
+  // Detached, the service hears neither the dialog closing nor the
+  // requests finishing.
+  dialog_.reset();
+  pending_release_.reset();
+  requests_.clear();
 }
 
 void BrowserService::EndLease(jaal_status status) {
@@ -421,6 +401,15 @@ void BrowserService::EndLease(jaal_status status) {
     return;
   }
   const uint64_t epoch = epoch_;
+  // DENIED: PrimaryPageChanged saw the page commit on another site.
+  if (leaving_ && status == JAAL_ERR_DENIED && !actions_.empty()) {
+    FinishBatch("left_site");
+  }
+  leaving_ = false;
+  // GONE means the tab or its renderer is going away, dialog and all.
+  if (status != JAAL_ERR_GONE) {
+    DismissHiddenDialog();
+  }
   while (!approvals_.empty()) {
     ResolveApproval(epoch, approvals_.begin()->first, false);
   }
@@ -428,12 +417,19 @@ void BrowserService::EndLease(jaal_status status) {
     ResetEditTracking();
   }
   epoch_ = 0;
+  if (std::exchange(muted_for_lease_, false)) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
+    web_contents()->SetAudioMuted(false);
+  }
   overlay_.reset();
   changed_fields_.clear();
   previous_document_edits_.clear();
   sensitive_edit_labels_.clear();
   paused_navigations_.clear();
   paused_submits_.clear();
+  dialog_.reset();
+  pending_release_.reset();
+  requests_.clear();
   auto event = std::move(lease_event_);
   approval_event_.Reset();
   initial_navigation_.Stop();
@@ -452,7 +448,18 @@ void BrowserService::EndLease(jaal_status status) {
 void BrowserService::AgentHostClosed(content::DevToolsAgentHost* host) {
   if (host == host_.get()) {
     host_.reset();
-    EndLease(JAAL_ERR_GONE);
+    // A commit to another site force-detaches every session in one loop over
+    // raw pointers, and the request guard's session can be next. Ending the
+    // lease here would free it mid-loop, so end it on the next task. Until
+    // then CheckLease denies every call because host_ is gone.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<BrowserService> service, uint64_t epoch) {
+                         if (service && service->epoch_ == epoch) {
+                           service->EndLease(JAAL_ERR_GONE);
+                         }
+                       },
+                       approval_weak_factory_.GetWeakPtr(), epoch_));
   }
 }
 
@@ -475,8 +482,11 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
 
 void BrowserService::DidRedirectNavigation(
     content::NavigationHandle* navigation) {
-  if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
-      Allows(navigation->GetURL()) || approval_event_) {
+  if (!epoch_ || !navigation->IsInPrimaryMainFrame()) {
+    return;
+  }
+  leaving_ = !Allows(navigation->GetURL());
+  if (!leaving_ || approval_event_) {
     return;
   }
   if (!actions_.empty()) {
@@ -485,41 +495,13 @@ void BrowserService::DidRedirectNavigation(
   EndLease(JAAL_ERR_DENIED);
 }
 
-void BrowserService::DidFinishNavigation(
-    content::NavigationHandle* navigation) {
-  if (paused_ && navigation->IsInPrimaryMainFrame() &&
-      navigation->HasCommitted() && !navigation->IsErrorPage() &&
-      Allows(navigation->GetURL())) {
-    // A GET form can put its values in the query, including sensitive fields.
-    GURL::Replacements clean;
-    clean.ClearQuery();
-    clean.ClearRef();
-    const auto url = navigation->GetURL().ReplaceComponents(clean).spec();
-    if (paused_navigations_.size() < 128) {
-      paused_navigations_.Append(url);
-      if (navigation->IsFormSubmission()) {
-        paused_submits_.Append(base::DictValue()
-            .Set("method", navigation->GetRequestMethod()).Set("url", url));
-      }
-    }
-  }
-  if (navigation_ == navigation->GetNavigationId()) {
-    navigation_ = 0;
-  }
-  if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
-    opening_navigation_ = 0;
-    const bool ok = navigation->HasCommitted() && !navigation->IsErrorPage();
-    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
-                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
-                      .action_phase = JAAL_BROWSER_ACTION_SETTLED,
-                      .action_ok = static_cast<uint8_t>(ok)});
-  }
-}
-
 void BrowserService::PrimaryPageChanged(content::Page& page) {
+  secret_nodes_.clear();
   if (epoch_) {
     InvalidateRefs();
     reading_edits_ = false;
+    dialog_.reset();
+    pending_release_.reset();
     if (overlay_) {
       overlay_->Target({}, false, false);
     }
@@ -528,7 +510,19 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
       return;
     }
     initial_url_ = GURL();
-    if (!Allows(current)) {
+    // An error page or a sandboxed document commits with an opaque origin,
+    // which no guard can hold.
+    auto* frame = web_contents()->GetPrimaryMainFrame();
+    if (!Allows(current) && approval_event_ && !paused_ &&
+        LeasableUrl(current) && !frame->IsErrorDocument() &&
+        !frame->GetLastCommittedOrigin().opaque()) {
+      Rescope(frame->GetLastCommittedOrigin());
+    } else if (!Allows(current) ||
+               (!paused_ && (frame->IsErrorDocument() ||
+                             frame->GetLastCommittedOrigin().opaque()))) {
+      // CheckLease compares the committed origin, which an error page or a
+      // sandboxed document never matches. The user can still reload one
+      // during a takeover.
       EndLease(JAAL_ERR_DENIED);
     } else if (paused_) {
       for (auto& field : changed_fields_) {
@@ -552,6 +546,7 @@ void BrowserService::PrimaryMainFrameRenderProcessGone(
 }
 
 void BrowserService::WebContentsDestroyed() {
+  muted_for_lease_ = false;
   EndLease(JAAL_ERR_GONE);
 }
 
@@ -583,7 +578,8 @@ void BrowserService::Send(std::string_view method,
 void BrowserService::DispatchProtocolMessage(
     content::DevToolsAgentHost* host,
     base::span<const uint8_t> message) {
-  if (host != host_.get() || !protocol_reply_) {
+  if (host != host_.get() || RoutePageEvent(base::as_string_view(message)) ||
+      !protocol_reply_) {
     return;
   }
   auto response = base::JSONReader::ReadDict(base::as_string_view(message),
@@ -617,24 +613,27 @@ void BrowserService::ObservePage() {
 }
 
 void BrowserService::ReadTree() {
-  if (navigation_ || web_contents()->IsLoading()) {
+  if (StopForDialog()) {
+    return;
+  }
+  if (navigation_ || web_contents()->IsLoading() || AwaitingRequests() ||
+      GuardStarting(epoch_)) {
     ObservePage();
     return;
   }
   if (!ax_enabled_) {
-    Send(kEnableAX, {},
-         base::BindOnce(
-             [](BrowserService* service, base::DictValue result) {
-               if (result.Find("error")) {
-                 service->Finish(JAAL_ERR_INTERNAL);
-                 return;
-               }
-               service->ax_enabled_ = true;
-               service->ReadTree();
-             },
-             base::Unretained(this)));
+    EnableDomains();
     return;
   }
+  if (!actions_.empty() && (!quiet_ || quiet_document_ != document_)) {
+    ReadMutations();
+    return;
+  }
+  if (secrets_document_ != document_) {
+    ReadSecretNames();
+    return;
+  }
+  secrets_document_.reset();
   Send(kReadAX, {},
        base::BindOnce(&BrowserService::OnTree, base::Unretained(this),
                       document_));
@@ -643,8 +642,6 @@ void BrowserService::ReadTree() {
 BrowserService::Tree BrowserService::MakeTree(
     const base::ListValue& ax_nodes) const {
   Tree next;
-  // While the vault's fill is on the page, secret fields lose their value.
-  const bool sealed = VaultTab::IsSealed(web_contents());
   for (const auto& item : ax_nodes) {
     const auto* ax = item.GetIfDict();
     if (!ax || Text(*ax, "nodeId").empty()) {
@@ -669,9 +666,17 @@ BrowserService::Tree BrowserService::MakeTree(
       if (!sensitive_edit_labels_.contains(name) &&
           (!name.empty() || sensitive_edit_labels_.empty())) {
         json.Set("value", value->Clone());
+      } else {
+        json.Set("secret", true);
       }
     }
-    if (sealed && IsSecretField(json)) {
+    // A password, one-time code or card field loses its value in every read,
+    // whoever filled it: the vault, the user during a takeover or another
+    // password manager. Codex redacts the same way.
+    const auto label = Text(json, "name");
+    if (IsSecretField(json) || secret_nodes_.contains(backend) ||
+        (IsTextFieldRole(Text(json, "role")) && json.Find("value") &&
+         secret_names_.contains(label))) {
       json.Remove("value");
       json.Set("secret", true);
     }
@@ -682,8 +687,10 @@ BrowserService::Tree BrowserService::MakeTree(
           continue;
         }
         const auto name = Text(*property, "name");
+        // A link's target tells the agent where it leads without a click.
         if (name == "disabled" || name == "checked" || name == "selected" ||
-            name == "expanded" || name == "focused" || name == "readonly") {
+            name == "expanded" || name == "focused" || name == "readonly" ||
+            (name == "url" && Text(json, "role") == "link")) {
           if (const auto* value = property->FindByDottedPath("value.value")) {
             json.Set(name, value->Clone());
           }
@@ -715,6 +722,7 @@ BrowserService::Tree BrowserService::MakeTree(
     }
     next.nodes.at(ref->second).json.Set("children", std::move(children));
   }
+  HideSecretText(next);
   return next;
 }
 
@@ -739,7 +747,8 @@ base::DictValue BrowserService::Diff(const Tree& next) const {
 }
 
 void BrowserService::OnTree(uint64_t document, base::DictValue result) {
-  if (document != document_ || navigation_ || web_contents()->IsLoading()) {
+  if (document != document_ || navigation_ || web_contents()->IsLoading() ||
+      AwaitingRequests()) {
     ObservePage();
     return;
   }
@@ -769,23 +778,6 @@ void BrowserService::OnTree(uint64_t document, base::DictValue result) {
   EmitAction(JAAL_BROWSER_ACTION_SETTLED, true);
   ++action_index_;
   NextAction();
-}
-
-void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
-  const auto& type = actions_[action_index_].type;
-  const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
-      type == "fill" ? JAAL_BROWSER_ACTION_FILL :
-      type == "select" ? JAAL_BROWSER_ACTION_SELECT :
-      type == "press" ? JAAL_BROWSER_ACTION_PRESS : JAAL_BROWSER_ACTION_SCROLL;
-  const auto rect = kind == JAAL_BROWSER_ACTION_PRESS ? jaal_rect{} : action_rect_;
-  lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
-                    .action_kind = kind, .action_phase = phase,
-                    .action_rect = rect, .action_ok = static_cast<uint8_t>(ok)});
-  action_dispatched_ = phase == JAAL_BROWSER_ACTION_DISPATCHED;
-  if (action_dispatched_ && overlay_ && rect.width > 0 && rect.height > 0) {
-    overlay_->Target(rect, kind == JAAL_BROWSER_ACTION_CLICK, false);
-    UpdateOverlay();
-  }
 }
 
 }  // namespace jaal

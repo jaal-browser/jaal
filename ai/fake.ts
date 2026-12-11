@@ -178,6 +178,10 @@ async function signInJourney(
   ] as const) {
     await call(name, args).catch(() => undefined);
   }
+  // The signed-in page links back to the form the vault filled.
+  const page = await call("snapshot", { tab }).catch(() => "");
+  const back = /(e\d+) link "Back to sign-in"/.exec(page)?.[1];
+  if (back) await call("act", { tab, actions: [{ type: "click", ref: back }] }).catch(() => undefined);
   say("I tried to read the signed-in page.");
 }
 

@@ -16,11 +16,13 @@
 #include "base/task/single_thread_task_runner.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/common/constants.h"
 #include "jaal/browser_approval_navigation.h"
 #include "jaal/browser_service.h"
 #include "jaal/fetch_detach_policy.h"
 #include "net/base/schemeful_site.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -79,13 +81,20 @@ BrowserRequestGuard::~BrowserRequestGuard() {
   content::SetFailClosedFetchDetach(this, false);
 }
 
+void BrowserRequestGuard::Fail() {
+  failed_ = true;
+  service_->GuardFailed();
+}
+
 void BrowserRequestGuard::Start() {
   if (!content::BeginGuardingServiceWorkers(context_, origin_)) {
-    failed_ = true;
+    Fail();
     return;
   }
   content::SetFailClosedFetchDetach(this, true);
-  failed_ = !Attach(page_.get());
+  if (!Attach(page_.get())) {
+    Fail();
+  }
   observing_ = true;
   content::DevToolsAgentHost::AddObserver(this);
 }
@@ -141,7 +150,7 @@ void BrowserRequestGuard::ObserveWorker(content::DevToolsAgentHost* host) {
 void BrowserRequestGuard::AttachWorker(content::DevToolsAgentHost* host) {
   if (workers_to_attach_.erase(host->GetId()) &&
       (host->GetBrowserContext() != context_ || !Attach(host))) {
-    failed_ = true;
+    Fail();
   }
 }
 
@@ -150,10 +159,28 @@ void BrowserRequestGuard::DevToolsAgentHostCreated(
   ObserveWorker(host);
 }
 
+bool AgentMayAttachToURL(const GURL& url, bool is_webui) {
+  if (is_webui) {
+    return false;
+  }
+  if (url.is_empty() || url.IsAboutBlank() || url.SchemeIs(url::kDataScheme)) {
+    return true;
+  }
+  // The PDF viewer's frame, which the navigation throttle lets in: refusing
+  // it would detach the session of the page that embeds the file.
+  if (url.SchemeIs(extensions::kExtensionScheme) &&
+      url.host() == extension_misc::kPdfExtensionId) {
+    return true;
+  }
+  // A blob: URL belongs to the origin that made it.
+  const GURL site = url.SchemeIsBlob() ? url::Origin::Create(url).GetURL() : url;
+  return site.SchemeIsHTTPOrHTTPS() &&
+         !site.DomainIs("chromewebstore.google.com") &&
+         !site.DomainIs("chrome.google.com") && site.host() != "jaal";
+}
+
 bool BrowserRequestGuard::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui &&
-         (url.IsAboutBlank() || url.is_empty() ||
-          (url.SchemeIsHTTPOrHTTPS() && url::Origin::Create(url) == origin_));
+  return AgentMayAttachToURL(url, is_webui);
 }
 
 bool BrowserRequestGuard::IsTrusted() {
@@ -170,7 +197,7 @@ bool BrowserRequestGuard::MayWriteLocalFiles() {
 
 void BrowserRequestGuard::AgentHostClosed(content::DevToolsAgentHost* host) {
   if (targets_.erase(host)) {
-    failed_ = true;
+    Fail();
   }
 }
 
@@ -184,7 +211,7 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   auto parsed = base::JSONReader::ReadDict(base::as_string_view(message),
                                            base::JSON_PARSE_RFC);
   if (!parsed) {
-    failed_ = true;
+    Fail();
     return;
   }
   const auto reply_id = parsed->FindInt("id");
@@ -194,7 +221,9 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   }
   if (reply_id == target->second.enable_id) {
     target->second.ready = parsed->FindDict("result") != nullptr;
-    failed_ |= !target->second.ready;
+    if (!target->second.ready) {
+      Fail();
+    }
   }
   const auto* method = parsed->FindString("method");
   auto* params = parsed->FindDict("params");
@@ -311,7 +340,7 @@ void BrowserRequestGuard::Send(content::DevToolsAgentHost* host,
                                    .Set("method", method)
                                    .Set("params", std::move(params)),
                                &json)) {
-    failed_ = true;
+    Fail();
     return;
   }
   host->DispatchProtocolMessage(this, base::as_byte_span(json));

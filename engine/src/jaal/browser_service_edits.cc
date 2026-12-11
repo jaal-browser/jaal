@@ -2,15 +2,18 @@
 
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
+#include "jaal/browser_service_protocol.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
@@ -83,6 +86,11 @@ jaal_status BrowserService::Pause(uint64_t epoch) {
     return JAAL_OK;
   }
   paused_ = true;
+  // The user takes over, and may need to hear the page (an audio CAPTCHA).
+  if (std::exchange(muted_for_lease_, false)) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
+    web_contents()->SetAudioMuted(false);
+  }
   UpdateOverlay();
   InvalidateRefs();
   changed_fields_.clear();
@@ -131,6 +139,9 @@ jaal_status BrowserService::Resume(uint64_t epoch, uint64_t new_epoch) {
       return JAAL_ERR_DENIED;
     }
     host_ = std::move(host);
+    SendAside(browser_service_protocol::kEnablePage, {});
+    SendAside(browser_service_protocol::kFocusEmulation,
+              base::DictValue().Set("enabled", true));
     capturer_ = web_contents()->IncrementCapturerCount(
         web_contents()->GetViewBounds().size(), /*stay_hidden=*/true,
         /*stay_awake=*/true, /*is_activity=*/false);
@@ -275,6 +286,57 @@ void BrowserService::EmitChanges() {
     lease_event_.Run({.kind = JAAL_EVENT_BROWSER_USER_EDIT,
                       .lease_epoch = epoch_,
                       .edit_count = count});
+  }
+}
+
+void BrowserService::DidFinishNavigation(
+    content::NavigationHandle* navigation) {
+  if (paused_ && navigation->IsInPrimaryMainFrame() &&
+      navigation->HasCommitted() && !navigation->IsErrorPage() &&
+      Allows(navigation->GetURL())) {
+    // A GET form can put its values in the query, including sensitive fields.
+    GURL::Replacements clean;
+    clean.ClearQuery();
+    clean.ClearRef();
+    const auto url = navigation->GetURL().ReplaceComponents(clean).spec();
+    if (paused_navigations_.size() < 128) {
+      paused_navigations_.Append(url);
+      if (navigation->IsFormSubmission()) {
+        paused_submits_.Append(base::DictValue()
+            .Set("method", navigation->GetRequestMethod()).Set("url", url));
+      }
+    }
+  }
+  if (navigation_ == navigation->GetNavigationId()) {
+    navigation_ = 0;
+    // A navigation that never commits (a download, a 204) leaves the page
+    // where it was.
+    if (!navigation->HasCommitted()) {
+      leaving_ = false;
+    }
+  }
+  if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
+    opening_navigation_ = 0;
+    const bool ok = navigation->HasCommitted() && !navigation->IsErrorPage();
+    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
+                      .action_phase = JAAL_BROWSER_ACTION_SETTLED,
+                      .action_ok = static_cast<uint8_t>(ok)});
+    if (!navigation->HasCommitted() && !navigation_ && initial_url_.is_valid()) {
+      // A download, a 204 or a blocked redirect leaves the tab on about:blank,
+      // where the lease can do nothing and whoever opened it would wait for a
+      // page. Ending it destroys the guard, so not inside this callback.
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(
+              [](base::WeakPtr<BrowserService> service, uint64_t epoch) {
+                if (service && service->epoch_ == epoch &&
+                    !service->navigation_ && service->initial_url_.is_valid()) {
+                  service->EndLease(JAAL_ERR_DENIED);
+                }
+              },
+              approval_weak_factory_.GetWeakPtr(), epoch_));
+    }
   }
 }
 

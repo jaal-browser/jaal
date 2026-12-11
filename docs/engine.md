@@ -24,6 +24,8 @@ ABI 1.27 appends the browser live-view calls after `history_delete_url` at 1.26.
 
 ABI 1.29 adds `adblock_get` and `adblock_set`, the switch for the built-in uBlock Origin in a window's profile. See [the Helium plan](engine-helium.md#built-in-ublock-origin).
 
+ABI 1.30 marks a tab a leased page opened with the opener's lease epoch in `JAAL_EVENT_TAB_INSERTED`, and appends `vault_fill_value(tab, epoch, ref, value, reply)`. It types a value the app holds, such as a code from a message, into one text field, password fields included, without submitting. It seals the tab once typing starts, masks that field until the page goes, and replies `{status}`: `filled`, `stale_ref`, `unsupported_target`, `wrong_site` (also any plain `http://` site but localhost), `locked` or `failed`.
+
 ## The vault
 
 ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.

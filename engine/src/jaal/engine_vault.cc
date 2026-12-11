@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
@@ -16,11 +17,13 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/engine.h"
 #include "jaal/vault.h"
+#include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "ui/base/idle/idle.h"
 
 namespace jaal {
@@ -157,6 +160,56 @@ jaal_status Engine::VaultFill(jaal_handle tab, uint64_t epoch,
   return vault->Fill(account_id, submit, VaultReply(reply, user_data));
 }
 
+// The caller's own value, such as a code it read from a message, goes into
+// one field through the act fill path, and the reply never repeats it.
+jaal_status Engine::VaultFillValue(jaal_handle tab, uint64_t epoch,
+                                   const char* ref, const char* value,
+                                   jaal_browser_reply reply, void* user_data) {
+  JAAL_CHECK_UI_THREAD();
+  if (!ref || !value || !reply) {
+    return JAAL_ERR_INVALID;
+  }
+  jaal_status status = JAAL_OK;
+  auto* vault = VaultForLease(tab, epoch, status);
+  if (!vault) {
+    return status;
+  }
+  auto done = VaultReply(reply, user_data);
+  if (VaultLocked(ProfileOf(vault->web_contents()))) {
+    std::move(done).Run("locked");
+    return JAAL_OK;
+  }
+  // As vault_fill: never a secret over plain HTTP, except to this machine.
+  if (!network::IsOriginPotentiallyTrustworthy(
+          vault->web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
+    std::move(done).Run("wrong_site");
+    return JAAL_OK;
+  }
+  auto* service = BrowserService::FromWebContents(vault->web_contents());
+  return service->FillSecret(
+      epoch, ref, value,
+      base::BindOnce(
+          [](VaultTab::Reply done, jaal_status status, std::string json) {
+            const auto result = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+            const std::string* stopped =
+                result ? result->FindString("stopped") : nullptr;
+            if (status != JAAL_OK) {
+              std::move(done).Run("failed");
+            } else if (!stopped || result->FindBool("typed").value_or(false)) {
+              std::move(done).Run("filled");
+            } else if (*stopped == "stale_ref" ||
+                       *stopped == "unsupported_target") {
+              std::move(done).Run(*stopped);
+            } else if (*stopped == "lease_unavailable" ||
+                       *stopped == "site_changed" || *stopped == "left_site") {
+              std::move(done).Run("wrong_site");
+            } else {
+              std::move(done).Run("failed");
+            }
+          },
+          std::move(done)));
+}
+
 jaal_status Engine::VaultClear(jaal_handle tab, uint64_t epoch) {
   JAAL_CHECK_UI_THREAD();
   jaal_status status = JAAL_OK;
@@ -274,6 +327,13 @@ jaal_status ApiVaultFill(jaal_handle tab, uint64_t epoch,
   ScopedApiCall call;
   return Engine::Get().VaultFill(tab, epoch, account_id, submit != 0, reply,
                                  user_data);
+}
+
+jaal_status ApiVaultFillValue(jaal_handle tab, uint64_t epoch, const char* ref,
+                              const char* value, jaal_browser_reply reply,
+                              void* user_data) {
+  ScopedApiCall call;
+  return Engine::Get().VaultFillValue(tab, epoch, ref, value, reply, user_data);
 }
 
 jaal_status ApiVaultClear(jaal_handle tab, uint64_t epoch) {

@@ -86,6 +86,7 @@
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/rewind.h"
+#include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
 #include "jaal/extensions.h"
@@ -152,8 +153,7 @@ Engine::~Engine() = default;
 
 void Engine::OnBrowserStarting() {
   keep_alive_ = std::make_unique<ScopedKeepAlive>(
-      // jaal's stand-in for Chrome's Mac AppController, which is what holds
-      // this origin in Chrome.
+      // jaal's stand-in for Chrome's Mac AppController, which holds this origin.
       KeepAliveOrigin::APP_CONTROLLER, KeepAliveRestartOption::DISABLED);
   closing_all_browsers_subscription_ = chrome::AddClosingAllBrowsersCallback(
       base::BindRepeating(&Engine::OnClosingAllBrowsers,
@@ -287,8 +287,7 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   if (change.type() == TabStripModelChange::kInserted) {
     for (const auto& inserted : change.GetInsert()->contents) {
       const jaal_handle tab = tabs_.Add(inserted.tab);
-      // A tab moving between windows arrives here again; one observation
-      // per controller.
+      // A tab moving between windows arrives here again; one per controller.
       if (zoom::ZoomController* zoom =
               zoom::ZoomController::FromWebContents(inserted.tab->GetContents());
           zoom && !zoom_observations_.IsObservingSource(zoom)) {
@@ -298,6 +297,7 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       event.kind = JAAL_EVENT_TAB_INSERTED;
       event.tab = tab;
       event.index = inserted.index;
+      event.lease_epoch = BrowserService::TakeOpener(inserted.tab->GetContents());
       PostEvent(std::move(event));
     }
   } else if (change.type() == TabStripModelChange::kMoved) {
@@ -374,8 +374,7 @@ Engine::PendingEvent Engine::TabStateEvent(tabs::TabInterface* tab,
   event.can_go_back = contents->GetController().CanGoBack();
   event.can_go_forward = contents->GetController().CanGoForward();
   event.favicon = FaviconImageFor(tab);
-  // Chrome's browser tells the tab strip when either changes, which sends
-  // this event again.
+  // Chrome tells the tab strip when either changes, which resends this.
   event.audible = contents->IsCurrentlyAudible();
   event.muted = contents->IsAudioMuted();
   if (zoom::ZoomController* zoom =
@@ -2731,6 +2730,7 @@ constexpr jaal_engine_api kApi = {
     .browser_lease_resume = &ApiBrowserLeaseResume,
     .adblock_get = &ApiAdblockGet,
     .adblock_set = &ApiAdblockSet,
+    .vault_fill_value = &ApiVaultFillValue,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.

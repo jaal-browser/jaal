@@ -20,6 +20,8 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
+#include "extensions/common/constants.h"
+#include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
@@ -27,6 +29,7 @@
 #include "services/network/public/cpp/resource_request_body.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -148,7 +151,26 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     auto* contents = navigation.GetWebContents();
     auto* service = BrowserService::FromWebContents(contents);
     const std::string_view method = navigation.IsPost() ? "POST" : "GET";
-    if (!service || !service->RequiresApproval() || method == "GET") {
+    if (!service || !service->RequiresApproval()) {
+      return PROCEED;
+    }
+    // Codex's scheme rule: a leased tab's frames load only the web. Frames
+    // may also hold data:, blob: and srcdoc documents, and the PDF viewer.
+    const GURL& url = navigation.GetURL();
+    const bool web =
+        url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() ||
+        (!navigation.IsInMainFrame() &&
+         (url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+          url.IsAboutSrcdoc() ||
+          (url.SchemeIs(extensions::kExtensionScheme) &&
+           url.host() == extension_misc::kPdfExtensionId)));
+    if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
+      service->NoteBlockedNavigation(url.scheme());
+      // Any other error code commits an error page over the page in use, and
+      // ends its lease: a mailto: link would cost the agent its page.
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
+    }
+    if (method == "GET") {
       return PROCEED;
     }
     auto body = ReadBody(navigation);
@@ -163,7 +185,8 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
                         std::move(*request),
                         base::BindOnce(&BrowserApprovalNavigation::Decide,
                                        weak_factory_.GetWeakPtr()))) {
-      return {BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT};
+      service->NoteBlockedNavigation("form");
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
     }
     return DEFER;
   }
@@ -173,7 +196,7 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
       Resume();
       return;
     }
-    CancelDeferredNavigation({BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT});
+    CancelDeferredNavigation({CANCEL_AND_IGNORE, net::ERR_ABORTED});
   }
 
   base::WeakPtrFactory<BrowserApprovalNavigation> weak_factory_{this};

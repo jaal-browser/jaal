@@ -27,7 +27,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 29
+#define JAAL_ENGINE_ABI_MINOR 30
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -692,8 +692,18 @@ typedef struct jaal_engine_api {
   // ...}]}, in tree order. Only one snapshot or batch can run per lease.
   jaal_status (*browser_snapshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
 
-  // `request` is a JSON array of {type, ref, ...}. Types are click, fill
-  // (text), press (key), select (label), and scroll (delta_x, delta_y).
+  // `request` is a JSON array of {type, ref, ...}. Types are click, hover,
+  // fill (text), press (key), select (label), scroll (delta_x, delta_y), and
+  // dialog (accept, text; no ref) to answer the open JavaScript dialog. A
+  // batch stops with `stopped: "dialog"` and a `dialog` {type, message} when
+  // one opens. Each action settles once its DOM holds still for 100 ms
+  // (600 ms budget) and the requests it started finish (2 s budget); the
+  // reply says `settle: "dom"`. Link nodes carry their `url`. When a
+  // thread's batch leads to another site, the lease follows the page: the
+  // batch stops with `stopped: "site_changed"`, old refs fail, and reads wait
+  // until the new site's request guard is ready. A frame that tries to load
+  // a non-web URL is cancelled and the reply names its scheme in
+  // `navigation_blocked`.
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.

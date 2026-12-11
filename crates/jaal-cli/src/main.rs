@@ -2,10 +2,13 @@ use std::{
     env, fs, io,
     path::Path,
     process::ExitCode,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
-use jaal_cli::{Request, TaskEnd, call, call_as, call_with_id, serve_mcp, tools, wait_for_task};
+use jaal_cli::{
+    CallError, Request, TaskEnd, call, call_as, call_with_id, serve_mcp, tools, wait_for_task,
+};
 use serde_json::{Value, json};
 
 const HELP: &str = "+Use jaal from a local coding agent.
@@ -30,6 +33,9 @@ Usage:
   jaal skills install --target claude-code|codex
   jaal --help
 ";
+
+/// How much longer than `--timeout` the CLI waits for jaal's `running`.
+const ANSWER_GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -145,7 +151,11 @@ fn print_task(reply: &Value, json: bool) -> TaskEnd {
                 Some(error) => eprintln!("jaal: lost contact with the task: {error}"),
                 None => eprintln!("jaal: still running"),
             }
-            eprintln!("Follow it with jaal session inspect {session}");
+            if session.is_empty() {
+                eprintln!("It may have started. Check jaal session list before you send it again");
+            } else {
+                eprintln!("Follow it with jaal session inspect {session}");
+            }
         }
         (false, TaskEnd::Failed) => {
             let status = reply["status"].as_str().unwrap_or("failed");
@@ -187,7 +197,10 @@ fn install(home: &Path, target: &str) -> io::Result<()> {
             if fs::read_to_string(&path)? != content {
                 return Err(io::Error::new(
                     error.kind(),
-                    format!("{} already exists", path.display()),
+                    format!(
+                        "{} already exists with other content. Delete it to install this version",
+                        path.display()
+                    ),
                 ));
             }
         }
@@ -195,6 +208,40 @@ fn install(home: &Path, target: &str) -> io::Result<()> {
     }
     println!("{}", path.display());
     Ok(())
+}
+
+fn request_id() -> Result<Option<String>, String> {
+    match env::var("JAAL_REQUEST_ID") {
+        Ok(id) => Ok(Some(id)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn call_once(request: Request, id: Option<String>) -> Result<Value, CallError> {
+    match id {
+        Some(id) => call_with_id(request, id),
+        None => call(request),
+    }
+}
+
+/// A call that stops waiting after `limit`. jaal answers within `exec`'s own
+/// timeout unless it waits for the user to approve the task.
+fn call_within(
+    request: Request,
+    id: Option<String>,
+    limit: Option<Duration>,
+) -> Result<Value, CallError> {
+    let Some(limit) = limit else {
+        return call_once(request, id);
+    };
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || send.send(call_once(request, id)));
+    receive.recv_timeout(limit).unwrap_or_else(|_| {
+        Err(CallError::NoAnswer(
+            "no answer yet. jaal may be asking the user to approve the task".into(),
+        ))
+    })
 }
 
 fn run(command: Command) -> Result<u8, String> {
@@ -207,12 +254,10 @@ fn run(command: Command) -> Result<u8, String> {
             json,
         } => {
             let start = Instant::now();
-            let mut first = env::var("JAAL_REQUEST_ID").ok();
-            let reply = wait_for_task(
-                |request| match first.take() {
-                    Some(id) => call_with_id(request, id),
-                    None => call(request),
-                },
+            let mut id = request_id()?;
+            let limit = timeout.map(|timeout| timeout + ANSWER_GRACE);
+            let result = wait_for_task(
+                |request| call_within(request, id.take(), limit),
                 task,
                 session,
                 timeout,
@@ -220,7 +265,13 @@ fn run(command: Command) -> Result<u8, String> {
                     std::thread::sleep(pause);
                     start.elapsed()
                 },
-            )?;
+            );
+            let reply = match result {
+                Err(error) if json => json!({
+                    "session":null, "run":null, "status":"failed", "text":"", "error":error,
+                }),
+                result => result?,
+            };
             return Ok(print_task(&reply, json).code());
         }
         Command::Help => {
@@ -234,12 +285,8 @@ fn run(command: Command) -> Result<u8, String> {
             }
         }
         Command::Browser(request) => {
-            let result = match env::var("JAAL_REQUEST_ID") {
-                Ok(id) => call_with_id(request, id),
-                Err(env::VarError::NotPresent) => call(request),
-                Err(error) => return Err(error.to_string()),
-            };
-            println!("{}", result?);
+            let value = call_once(request, request_id()?).map_err(|error| error.to_string())?;
+            println!("{value}");
         }
         Command::Mcp => {
             serve_mcp(io::stdin().lock(), io::stdout().lock(), call_as)

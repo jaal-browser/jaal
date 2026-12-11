@@ -9,6 +9,8 @@ use super::*;
 const TEXT: usize = 64_000;
 /// How often a run nobody waits on is checked for its end.
 const IDLE_POLL: Duration = Duration::from_secs(2);
+/// How long a stop waits for jaal-ai to end the run.
+const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// Who gets an `exec`'s reply, and when jaal answers `running` instead.
 type Waiter = (SyncSender<Reply>, Instant);
@@ -71,10 +73,9 @@ impl Shell {
                 if client.sessions.active_on(&session).is_none() {
                     return fail(reply, "Unknown outside session");
                 }
+                let run = client.sessions.active().map(|active| active.run.clone());
                 self.stop_outside_thread(&session, cx);
-                let _ = reply.try_send(Reply::Ok {
-                    value: json!({"status":"stopped"}),
-                });
+                self.answer_stopped(session, run.unwrap_or_default(), reply, cx);
             }
             Request::SessionArchive { session } => {
                 let Some(found) = client.sessions.find(&session) else {
@@ -120,6 +121,36 @@ impl Shell {
             }
             _ => fail(reply, "Unknown outside request"),
         }
+    }
+
+    /// Answers a stop once jaal-ai has ended the run, because it refuses a
+    /// new message in the thread until then.
+    fn answer_stopped(
+        &self,
+        thread: String,
+        run: String,
+        reply: SyncSender<Reply>,
+        cx: &mut Context<Self>,
+    ) {
+        let deadline = Instant::now() + STOP_WAIT;
+        cx.spawn(async move |this, cx| {
+            while Instant::now() < deadline
+                && this
+                    .read_with(cx, |shell, _| {
+                        let result = shell.ai.run_result(&thread, &run);
+                        result.is_some_and(|result| result.status == "running")
+                    })
+                    .unwrap_or_default()
+            {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+            }
+            let _ = reply.try_send(Reply::Ok {
+                value: json!({"status":"stopped"}),
+            });
+        })
+        .detach();
     }
 
     /// What `exec` and `session inspect` print for one of a session's runs.
@@ -262,14 +293,21 @@ impl Shell {
         waiter: Option<Waiter>,
         error: &str,
     ) {
-        let client = self.outside_agents.connected.get_mut(key);
-        if let Some((reply, _)) = waiter {
-            if let Some(client) = client {
-                client.sessions.cancel(&session.run);
+        if let Some(client) = self.outside_agents.connected.get_mut(key) {
+            let sessions = &mut client.sessions;
+            // A run stopped while it was starting is already an earlier one.
+            let stopped = !sessions.is_active_run(&session.run)
+                && sessions
+                    .find(&session.thread)
+                    .is_some_and(|found| found.has_run(&session.run));
+            if waiter.is_none() || stopped {
+                sessions.lose(&session.thread, &session.run, error);
+            } else {
+                sessions.cancel(&session.run);
             }
+        }
+        if let Some((reply, _)) = waiter {
             fail(reply, error);
-        } else if let Some(client) = client {
-            client.sessions.lose(&session.thread, &session.run, error);
         }
     }
 

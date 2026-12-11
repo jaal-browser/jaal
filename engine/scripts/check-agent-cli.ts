@@ -150,6 +150,13 @@ async function sessions() {
   if (plain.stdout.trim() !== followed.text.trim()) throw new Error(`exec printed ${plain.stdout.slice(0, 200)}`);
   record("jaal session queue and resume", true, "each reply is its own run's");
 
+  // A stopped session takes a new task at once.
+  await expect(2, "exec", "Stop this", "--session", id, "--timeout", "1");
+  await expect(0, "session", "stop", id);
+  if ((await json("session", "inspect", id)).status !== "interrupted") throw new Error("The stopped task isn't interrupted");
+  await expect(0, "exec", "Do this instead", "--session", id);
+  record("jaal session stop", true, "the next task starts at once");
+
   await expect(1, "exec", "Not mine", "--session", crypto.randomUUID());
   await expect(0, "session", "archive", id);
   await expect(1, "session", "inspect", id);
@@ -163,8 +170,9 @@ async function main() {
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: {
       ...env, JAAL_UI_LOG: log, JAAL_UI_URL: "about:blank", JAAL_AI_PROVIDER: "fake",
-      JAAL_AI_EXECUTABLE: sidecar, // Set, it logs where the card's buttons are. Empty, the fake provider
-      // replays its recorded reply instead of driving a page.
+      JAAL_AI_EXECUTABLE: sidecar,
+      // When this is set, jaal logs where the card's buttons are. While it is
+      // empty, the fake provider replays its recorded reply.
       JAAL_AI_BROWSER_FIXTURE_URL: "",
     },
     stdout: "ignore", stderr: "ignore",

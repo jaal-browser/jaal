@@ -389,17 +389,23 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
-        // Reading a session must not reopen an Agent window the user closed,
-        // and `jaal exec` does it every two seconds, too often to write the
-        // pairing file.
-        if matches!(
-            request,
-            Request::SessionList {} | Request::SessionInspect { .. }
-        ) {
-            self.read_outside_sessions(key, request, reply, cx);
-            return;
-        }
         let arrived = Instant::now();
+        match request {
+            // `jaal exec` polls every two seconds, too often to write the
+            // pairing file.
+            Request::SessionList {} | Request::SessionInspect { .. } => {
+                return self.read_outside_sessions(key, request, reply, cx);
+            }
+            Request::Status {} | Request::Tool { .. } | Request::Exec { .. } => {}
+            // These start nothing, so they must not reopen an Agent window
+            // the user closed.
+            _ => {
+                return match self.accept_outside_request(key, request_id, &request) {
+                    Ok(()) => self.outside_session_request(key, request, (reply, arrived), cx),
+                    Err(error) => fail(reply, error),
+                };
+            }
+        }
         let key = key.to_owned();
         let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(reply, cx, move |shell, reply, cx| {
@@ -411,6 +417,30 @@ impl Shell {
         });
     }
 
+    /// Checks that the pairing still stands, records its use and takes the
+    /// request ID, so a retry can't act twice.
+    fn accept_outside_request(
+        &mut self,
+        key: &str,
+        request_id: String,
+        request: &Request,
+    ) -> Result<(), String> {
+        let client = self.outside_agents.connected.get_mut(key);
+        let client = client
+            .filter(|client| client.grant.is_active(Instant::now()))
+            .filter(|_| self.settings.ai.threads_on() && self.settings.ai.other_apps)
+            .ok_or("Pairing is no longer active")?;
+        let store = self.outside_agents.store.as_mut();
+        store
+            .ok_or("Pairing storage is unavailable")?
+            .touch(key, timestamp())
+            .map_err(|error| format!("Could not update pairing: {error}"))?;
+        if !client.grant.reserve_request(request_id, request) {
+            return Err("jaal already received this request ID".into());
+        }
+        Ok(())
+    }
+
     fn dispatch_in_outside_window(
         &mut self,
         key: &str,
@@ -419,32 +449,12 @@ impl Shell {
         (reply, arrived): (SyncSender<Reply>, Instant),
         cx: &mut Context<Self>,
     ) {
-        if !self.settings.ai.threads_on()
-            || !self.settings.ai.other_apps
-            || !self
-                .outside_agents
-                .connected
-                .get(key)
-                .is_some_and(|client| client.grant.is_active(Instant::now()))
-        {
-            fail(reply, "Pairing is no longer active");
-            return;
+        if let Err(error) = self.accept_outside_request(key, request_id, &request) {
+            return fail(reply, error);
         }
-        let Some(store) = &mut self.outside_agents.store else {
-            fail(reply, "Pairing storage is unavailable");
+        let Some(client) = self.outside_agents.connected.get(key) else {
             return;
         };
-        if let Err(error) = store.touch(key, timestamp()) {
-            fail(reply, format!("Could not update pairing: {error}"));
-            return;
-        }
-        let Some(client) = self.outside_agents.connected.get_mut(key) else {
-            return;
-        };
-        if !client.grant.reserve_request(request_id, &request) {
-            fail(reply, "jaal already received this request ID");
-            return;
-        }
         let Some(window) = self.outside_agents.window else {
             fail(reply, "The Agent window is closed");
             return;

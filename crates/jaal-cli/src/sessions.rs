@@ -126,10 +126,15 @@ impl Sessions {
 
     /// Records a run that never started after its caller was told it would,
     /// so `session inspect` reports the failure and not the run before it.
+    /// A session archived meanwhile stays archived.
     pub fn lose(&mut self, thread: &str, run: &str, error: &str) {
+        if self.find(thread).is_none() {
+            return;
+        }
         self.cancel(run);
         let mut lost = Session::new(thread.into(), run.into(), true);
         lost.earlier = self.runs_on(thread);
+        lost.earlier.retain(|earlier| earlier != run);
         lost.error = Some(error.into());
         self.remember(lost);
     }
@@ -285,8 +290,15 @@ mod tests {
         assert_eq!(found.error, None);
         assert!(!found.has_run("r2"), "it never ran");
 
+        sessions.begin(session("new", "r4", true));
+        sessions.end();
         sessions.lose("new", "r4", "jaal AI stopped");
+        assert_eq!(sessions.find("new").unwrap().last_started(), None);
         assert!(sessions.can_delegate(Some("new")).is_err());
+
+        sessions.forget("new");
+        sessions.lose("new", "r4", "jaal AI stopped");
+        assert!(sessions.find("new").is_none(), "archived meanwhile");
     }
 
     #[test]

@@ -64,6 +64,40 @@ const INSPECT_EVERY: Duration = Duration::from_secs(2);
 /// Failed `inspect` calls in a row before `exec` stops following its task.
 const INSPECT_TRIES: u32 = 5;
 
+/// What jaal's side of the pipe sends when nothing answered in time.
+#[cfg(any(windows, test))]
+const NO_ANSWER: &str = "jaal is waiting for the user";
+
+/// Why a call has no result. A caller that can't tell whether jaal started
+/// its task must not start it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// jaal never got the request.
+    NotSent(String),
+    /// jaal got the request and said no.
+    Refused(String),
+    /// jaal may have acted on the request, and its answer is missing.
+    NoAnswer(String),
+}
+
+#[cfg(any(windows, test))]
+impl CallError {
+    fn from_jaal(message: String) -> Self {
+        if message == NO_ANSWER {
+            Self::NoAnswer(message)
+        } else {
+            Self::Refused(message)
+        }
+    }
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::NotSent(message) | Self::Refused(message) | Self::NoAnswer(message)) = self;
+        f.write_str(message)
+    }
+}
+
 /// How a delegated task ended, as `jaal exec`'s exit code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskEnd {
@@ -96,17 +130,25 @@ impl TaskEnd {
 /// was sent. If jaal stops answering, the reply stays `running` and carries
 /// the error, because the task may well go on.
 pub fn wait_for_task(
-    mut call: impl FnMut(Request) -> Result<Value, String>,
+    mut call: impl FnMut(Request) -> Result<Value, CallError>,
     task: String,
     session: Option<String>,
     timeout: Option<Duration>,
     mut clock: impl FnMut(Duration) -> Duration,
 ) -> Result<Value, String> {
-    let mut reply = call(Request::Exec {
+    let sent = call(Request::Exec {
         task,
         session,
         wait_secs: timeout.map(|limit| limit.min(EXEC_WAIT).as_secs()),
-    })?;
+    });
+    let mut reply = match sent {
+        Err(CallError::NoAnswer(error)) => {
+            return Ok(json!({
+                "session":null, "run":null, "status":"running", "text":"", "error":error,
+            }));
+        }
+        sent => sent.map_err(|error| error.to_string())?,
+    };
     let mut failures = 0;
     loop {
         let left = timeout.map(|limit| limit.saturating_sub(clock(Duration::ZERO)));
@@ -124,10 +166,11 @@ pub fn wait_for_task(
                 failures = 0;
                 reply = next;
             }
+            Err(CallError::Refused(error)) => return Err(error),
             Err(error) => {
                 failures += 1;
                 if failures == INSPECT_TRIES {
-                    reply["error"] = error.into();
+                    reply["error"] = error.to_string().into();
                     return Ok(reply);
                 }
             }
@@ -240,12 +283,12 @@ fn validate_request_id(id: &str) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-pub fn call(request: Request) -> Result<Value, String> {
+pub fn call(request: Request) -> Result<Value, CallError> {
     call_with_id(request, uuid::Uuid::new_v4().to_string())
 }
 
 #[cfg(windows)]
-pub fn call_with_id(request: Request, id: String) -> Result<Value, String> {
+pub fn call_with_id(request: Request, id: String) -> Result<Value, CallError> {
     let agent = caller_agent(|key| std::env::var(key).ok());
     send(request, id, agent.as_deref())
 }
@@ -253,52 +296,61 @@ pub fn call_with_id(request: Request, id: String) -> Result<Value, String> {
 /// A call on behalf of an agent that named itself.
 #[cfg(windows)]
 pub fn call_as(request: Request, client: Option<&str>) -> Result<Value, String> {
-    send(request, uuid::Uuid::new_v4().to_string(), client)
+    send(request, uuid::Uuid::new_v4().to_string(), client).map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]
-fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, String> {
+fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, CallError> {
     use std::io::BufReader;
 
-    validate_request_id(&id).map_err(|error| error.to_string())?;
-    let suffix = windows::fixture_suffix().map_err(|error| error.to_string())?;
-    let mut pipe = windows::connect(&suffix)
-        .map_err(|error| format!("Could not connect to jaal. Open jaal and retry. ({error})"))?;
+    let not_sent = |error: io::Error| CallError::NotSent(error.to_string());
+    let no_answer = |error: io::Error| CallError::NoAnswer(error.to_string());
+    validate_request_id(&id).map_err(not_sent)?;
+    let suffix = windows::fixture_suffix().map_err(not_sent)?;
+    let mut pipe = windows::connect(&suffix).map_err(|error| {
+        CallError::NotSent(format!(
+            "Could not connect to jaal. Open jaal and retry. ({error})"
+        ))
+    })?;
     write_frame(
         &mut pipe,
         &Envelope {
             version: VERSION,
             id,
-            credential: windows::credential().map_err(|error| error.to_string())?,
+            credential: windows::credential().map_err(not_sent)?,
             client: client.map(str::to_owned),
             request,
         },
         REQUEST_LIMIT,
     )
-    .map_err(|error| error.to_string())?;
-    match read_frame(&mut BufReader::new(pipe), REPLY_LIMIT).map_err(|error| error.to_string())? {
+    .map_err(no_answer)?;
+    match read_frame(&mut BufReader::new(pipe), REPLY_LIMIT).map_err(no_answer)? {
         Reply::Ok { value } => Ok(value),
-        Reply::Error { message } => Err(message),
+        Reply::Error { message } => Err(CallError::from_jaal(message)),
         Reply::Paired { credential } => {
-            windows::save_credential(&credential).map_err(|error| error.to_string())?;
-            Err("Pairing approved in jaal. Retry the command.".into())
+            windows::save_credential(&credential).map_err(not_sent)?;
+            Err(CallError::Refused(
+                "Pairing approved in jaal. Retry the command.".into(),
+            ))
         }
     }
 }
 
 #[cfg(not(windows))]
-pub fn call(_: Request) -> Result<Value, String> {
-    Err("The jaal agent pipe is available on Windows".into())
+pub fn call(_: Request) -> Result<Value, CallError> {
+    Err(CallError::NotSent(
+        "The jaal agent pipe is available on Windows".into(),
+    ))
 }
 
 #[cfg(not(windows))]
-pub fn call_with_id(request: Request, _: String) -> Result<Value, String> {
+pub fn call_with_id(request: Request, _: String) -> Result<Value, CallError> {
     call(request)
 }
 
 #[cfg(not(windows))]
 pub fn call_as(request: Request, _: Option<&str>) -> Result<Value, String> {
-    call(request)
+    call(request).map_err(|error| error.to_string())
 }
 
 pub fn tools() -> &'static Value {
@@ -466,7 +518,9 @@ mod tests {
         let result = wait_for_task(
             |request| {
                 sent.push(request);
-                replies.next().ok_or_else(|| "no reply".to_owned())
+                replies
+                    .next()
+                    .ok_or_else(|| CallError::NoAnswer("no reply".into()))
             },
             "Find the price".into(),
             None,
@@ -504,7 +558,7 @@ mod tests {
         let running = json!({"session":"s1","run":"r1","status":"running"});
         let done = json!({"session":"s1","run":"r1","status":"completed"});
         let mut replies = vec![Ok(running.clone())];
-        replies.extend((1..INSPECT_TRIES).map(|_| Err("busy".to_owned())));
+        replies.extend((1..INSPECT_TRIES).map(|_| Err(CallError::NotSent("busy".into()))));
         replies.push(Ok(done.clone()));
         let mut replies = replies.into_iter();
         let result = wait_for_task(
@@ -554,6 +608,35 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn exec_fails_only_when_the_task_cannot_be_running() {
+        let exec = |replies: Vec<Result<Value, CallError>>| {
+            let mut replies = replies.into_iter();
+            wait_for_task(
+                |_| replies.next().expect("one reply per call"),
+                "Order milk".into(),
+                None,
+                None,
+                |pause| pause,
+            )
+        };
+        assert!(exec(vec![Err(CallError::NotSent("closed".into()))]).is_err());
+        assert!(exec(vec![Err(CallError::from_jaal("refused".into()))]).is_err());
+        for lost in [
+            CallError::NoAnswer("the pipe broke".into()),
+            CallError::from_jaal(NO_ANSWER.into()),
+        ] {
+            let reply = exec(vec![Err(lost)]).unwrap();
+            assert_eq!(TaskEnd::of(&reply).code(), 2, "it may have started");
+        }
+        let running = json!({"session":"s1","run":"r1","status":"running"});
+        let revoked = CallError::Refused("Pairing is no longer active".into());
+        assert_eq!(
+            exec(vec![Ok(running), Err(revoked)]),
+            Err("Pairing is no longer active".into())
+        );
     }
 
     #[test]

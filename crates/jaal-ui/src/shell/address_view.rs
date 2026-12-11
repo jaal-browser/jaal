@@ -15,10 +15,7 @@ impl Shell {
             .text_size(px(12.5))
             .line_height(px(18.))
             .overflow_hidden();
-        let (host, path) = self
-            .active_row()
-            .map(|row| split_url(&row.url))
-            .unwrap_or_default();
+        let (host, path) = self.shown_address();
         let loading = self.active_row().is_some_and(|row| row.loading);
         field
             .relative()

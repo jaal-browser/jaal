@@ -125,7 +125,7 @@ impl LibraryView {
                     thread.title.clone(),
                     theme,
                 )
-                .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                .leading(ui::icon(icons::THREAD, theme.ink_3))
                 .when_some(
                     crate::overlay::trace_ai_off_target("library thread"),
                     |row, trace| row.trailing(trace),

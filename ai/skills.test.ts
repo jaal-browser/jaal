@@ -24,7 +24,17 @@ function userData() {
 test("headers give the name, the line and the sites in either list form", () => {
   expect(parseHeader("---\nname: a\ndescription: \"Does a\"\nsites: [GitHub.com, https://linear.app/team]\n---\nbody"))
     .toMatchObject({ name: "a", description: "Does a", sites: ["github.com", "linear.app"] });
+  expect(parseHeader("---\nsites:\n- github.com\n- linear.app\nname: a\n---\n")).toMatchObject({ name: "a", sites: ["github.com", "linear.app"] });
   expect(parseHeader("no header")).toBeUndefined();
+});
+
+test("a description that runs over several lines reads as one", () => {
+  const description = (text: string) => parseHeader(`---\nname: a\n${text}\nversion: 2\n---\n`)?.description;
+  for (const mark of [">-", "|", ">", ""]) {
+    expect(description(`description: ${mark}\n  Use when: the user\n\n  asks for a price`)).toBe("Use when: the user asks for a price");
+  }
+  expect(description("description: Use when the user\n  asks")).toBe("Use when the user asks");
+  expect(description("description: \"Quoted\n  text\"")).toBe("Quoted text");
 });
 
 test("skills without a description are skipped and turned-off ones say so", () => {

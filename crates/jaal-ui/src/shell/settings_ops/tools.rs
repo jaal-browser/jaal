@@ -22,6 +22,8 @@ pub(crate) struct AiChecks {
     pub tools: Option<ToolsReport>,
     pub skills: Option<SkillsReport>,
     pub tools_checking: bool,
+    /// Something changed during a check, so its answer is already old.
+    check_again: bool,
     /// A server or skill being changed, and what its row says meanwhile.
     pub tools_busy: Option<(String, String)>,
     /// A server just saved: its sign-in starts if the next check offers one.
@@ -130,13 +132,21 @@ impl Shell {
                     Err(error) => this.settings_status = Some(error),
                 }
                 log("ui: AI tools checked");
-                if let Some(name) = this.checks.sign_in_next.take() {
+                if std::mem::take(&mut this.checks.check_again) {
+                    this.check_ai_tools(cx);
+                } else if let Some(name) = this.checks.sign_in_next.take() {
                     this.sign_in_if_offered(&name, cx);
                 }
                 this.refresh_settings(cx);
             });
         })
         .detach();
+    }
+
+    /// Checks after a change; a check already under way is followed by another.
+    fn check_changed_tools(&mut self, cx: &mut Context<Self>) {
+        self.checks.check_again = self.checks.tools_checking;
+        self.check_ai_tools(cx);
     }
 
     /// Runs a jaal-ai command for one server or skill, shows `message` on its
@@ -163,7 +173,7 @@ impl Shell {
                     this.settings_status = Some(error);
                 }
                 log(&format!("ui: AI tool job for {name} finished"));
-                this.check_ai_tools(cx);
+                this.check_changed_tools(cx);
                 this.refresh_settings(cx);
             });
         })
@@ -346,7 +356,7 @@ impl Shell {
                             cx,
                         );
                         log(&format!("ui: AI server {free} imported"));
-                        this.check_ai_tools(cx);
+                        this.check_changed_tools(cx);
                     }
                     Err(error) => this.settings_status = Some(error),
                 }
@@ -477,13 +487,8 @@ mod tests {
     #[test]
     fn space_keys_match_jaal_ais() {
         // ai/mcp.ts spaceKey: the profile folder's name and the space ID.
-        assert_eq!(
-            space_key(
-                Path::new(r"C:\Users\kai\AppData\Local\jaal\User Data\Default"),
-                7
-            ),
-            "Default:7"
-        );
+        let profile = Path::new("User Data").join("Default");
+        assert_eq!(space_key(&profile, 7), "Default:7");
     }
 
     #[test]

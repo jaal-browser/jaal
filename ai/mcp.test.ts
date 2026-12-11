@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkServer, resolveServer } from "./mcp-check";
+import { checkServer, resolveServer, signIn } from "./mcp-check";
 import { fill, foundInAgents, importServer, parseAiFile, serversFor, spaceKey, toClaude, toCodex } from "./mcp";
 import { chunked, memoryStore, split } from "./secrets";
 import { changeSecrets } from "./settings-commands";
@@ -144,4 +144,77 @@ test("a renamed server's secrets move, dropped ones go, and a bad key changes no
     .toEqual([undefined, "kept", undefined, undefined, undefined, "jaal"]);
   expect(() => changeSecrets(secrets, { delete: ["mcp/new/TOKEN"], set: { "passwords/all": "x" } })).toThrow("Invalid secret");
   expect(secrets.get("mcp/new/TOKEN")).toBe("kept");
+});
+
+test("a server that shares a name with the user's Codex config goes in under another", () => {
+  const defaults = { developerInstructions: "x", config: { mcp_servers: { github: { enabled: false } } } };
+  const { config } = withExtra(defaults, { servers: [["github", file.mcpServers.linear!], ["linear", file.mcpServers.linear!]] });
+  expect(Object.keys(config.mcp_servers)).toEqual(["github", "jaal_github", "linear"]);
+  expect(config.mcp_servers).toMatchObject({ github: { enabled: false }, jaal_github: { enabled: true, url: "https://mcp.linear.app/mcp" } });
+});
+
+/** An MCP server's OAuth: discovery, registration, the code exchange and refresh. */
+function oauthServer() {
+  let refreshes = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request): Promise<Response> {
+      const { pathname, origin } = new URL(request.url);
+      if (pathname.startsWith("/.well-known/oauth-protected-resource")) {
+        return Response.json({ resource: `${origin}/mcp`, authorization_servers: [origin] });
+      }
+      if (pathname === "/.well-known/oauth-authorization-server") {
+        return Response.json({
+          issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"],
+        });
+      }
+      if (pathname === "/register") return Response.json({ ...await request.json() as object, client_id: "jaal-client" }, { status: 201 });
+      if (pathname !== "/token") return new Response(null, { status: 404 });
+      const form = new URLSearchParams(await request.text());
+      if (form.get("client_id") !== "jaal-client") return Response.json({ error: "invalid_client" }, { status: 401 });
+      if (form.get("grant_type") === "refresh_token") {
+        return Response.json({ access_token: `fresh-${++refreshes}`, token_type: "Bearer", expires_in: 3600 });
+      }
+      return form.get("code") === "the-code" && form.get("code_verifier")
+        ? Response.json({ access_token: "first", refresh_token: "again", token_type: "Bearer", expires_in: 3600 })
+        : Response.json({ error: "invalid_grant" }, { status: 400 });
+    },
+  });
+  return { server, config: { type: "http" as const, url: `${server.url.origin}/mcp` } };
+}
+
+test("a sign-in finishes, and its token is sent and refreshed once it expires", async () => {
+  const { server, config } = oauthServer();
+  const secrets = memoryStore();
+  try {
+    await signIn(secrets, "linear", config, (url) => {
+      const back = new URL(url.searchParams.get("redirect_uri")!);
+      back.searchParams.set("code", "the-code");
+      back.searchParams.set("state", url.searchParams.get("state")!);
+      void fetch(back);
+    });
+    expect(await resolveServer(secrets, "linear", config)).toMatchObject({ headers: { Authorization: "Bearer first" } });
+    const stored = JSON.parse(secrets.get("mcp/linear/oauth")!);
+    secrets.set("mcp/linear/oauth", JSON.stringify({ ...stored, savedAt: Date.now() - 2 * 3_600_000 }));
+    expect(await resolveServer(secrets, "linear", config)).toMatchObject({ headers: { Authorization: "Bearer fresh-1" } });
+    expect(JSON.parse(secrets.get("mcp/linear/oauth")!).tokens.refresh_token).toBe("again");
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("a sign-in the user declines keeps the one they had", async () => {
+  const { server, config } = oauthServer();
+  const before = JSON.stringify({ client: { client_id: "old" }, tokens: { access_token: "kept", token_type: "Bearer" } });
+  const secrets = memoryStore({ "mcp/linear/oauth": before });
+  try {
+    await expect(signIn(secrets, "linear", config, (url) => {
+      void fetch(`${url.searchParams.get("redirect_uri")}?error=access_denied&error_description=Declined`);
+    })).rejects.toThrow("Declined");
+    expect(secrets.get("mcp/linear/oauth")).toBe(before);
+  } finally {
+    await server.stop(true);
+  }
 });

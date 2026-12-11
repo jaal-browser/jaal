@@ -24,31 +24,37 @@ export interface Skill {
 
 type Header = { name?: string; description?: string; sites: string[]; end: number };
 
-/** The YAML subset skills use: `key: value`, `key: [a, b]` and `- item` lists. */
+/**
+ * The YAML subset skills use: `key: value`, values that run over indented
+ * lines (plain, `>` and `|`), `key: [a, b]` and `- item` lists. Lenient where
+ * YAML isn't: many skills' descriptions hold an unquoted colon.
+ */
 export function parseHeader(text: string): Header | undefined {
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return undefined;
   const header: Header = { sites: [], end: match[0].length };
-  let list: string | undefined;
-  for (const line of match[1]!.split(/\r?\n/)) {
-    const item = line.match(/^\s+-\s*(.+)$/);
-    if (item && list === "sites") {
-      header.sites.push(unquote(item[1]!));
-      continue;
-    }
-    const pair = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
+  const lines = match[1]!.split(/\r?\n/);
+  for (let at = 0; at < lines.length; at++) {
+    const pair = lines[at]!.match(/^([A-Za-z_-]+):\s*(.*)$/);
     if (!pair) continue;
-    const [, key, value] = pair as unknown as [string, string, string];
-    list = value ? undefined : key;
+    const [, key, first] = pair as unknown as [string, string, string];
+    const more: string[] = [];
+    while (at + 1 < lines.length && CONTINUES.test(lines[at + 1]!)) more.push(lines[++at]!.trim());
+    const value = [/^[|>][-+\d]*$/.test(first.trim()) ? "" : first.trim(), ...more].filter(Boolean).join(" ");
     if (key === "name") header.name = unquote(value);
     else if (key === "description") header.description = unquote(value);
-    else if (key === "sites" && value.startsWith("[")) {
-      header.sites = value.slice(1, value.lastIndexOf("]")).split(",").map(unquote).filter(Boolean);
-    } else if (key === "sites" && value) header.sites = [unquote(value)];
+    else if (key === "sites") {
+      const items = value.startsWith("[") ? value.replace(/^\[|\]$/g, "").split(",")
+        : first ? [value] : more.map((line) => line.replace(/^-\s*/, ""));
+      header.sites = items.map(unquote).filter(Boolean);
+    }
   }
   header.sites = header.sites.map((site) => site.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(Boolean);
   return header;
 }
+
+/** A line that belongs to the key above it: indented, blank, or a list's item or end. */
+const CONTINUES = /^(?:\s|-\s|\]|$)/;
 
 const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2");
 
@@ -193,7 +199,7 @@ export function setSites(skill: Skill, sites: string[]) {
       inSites = true;
       continue;
     }
-    if (inSites && /^\s+-/.test(line)) continue;
+    if (inSites && CONTINUES.test(line)) continue;
     inSites = false;
     kept.push(line);
   }

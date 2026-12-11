@@ -217,9 +217,19 @@ type Protocol = ReturnType<typeof codexProtocol>;
 type Extra = { servers?: [string, McpServerConfig][]; instructions?: string };
 type ThreadOptions = { developerInstructions: string; config: { mcp_servers: Record<string, unknown> } };
 
-/** A thread's options with the user's MCP servers and its skills listing added. */
+/**
+ * A thread's options with the user's MCP servers and its skills listing
+ * added. Codex merges an entry into the same-named one in the user's own
+ * config, so a server that shares a name goes in under another.
+ */
 export function withExtra<T extends ThreadOptions>(defaults: T, { servers = [], instructions }: Extra): T {
   if (!servers.length && !instructions) return defaults;
+  const own = defaults.config.mcp_servers;
+  const named = servers.map(([name, server]): [string, McpServerConfig] => {
+    let free = name;
+    while (free in own || (free !== name && servers.some(([other]) => other === free))) free = `jaal_${free}`;
+    return [free, server];
+  });
   const base = defaults.developerInstructions === threadOptions.developerInstructions
     ? "You are Ask, a browser assistant. Answer in Markdown. Use the tools you have when they help with the user's task."
     : defaults.developerInstructions;
@@ -228,7 +238,7 @@ export function withExtra<T extends ThreadOptions>(defaults: T, { servers = [], 
     developerInstructions: instructions ? `${base}
 
 ${instructions}` : base,
-    config: { ...defaults.config, mcp_servers: { ...defaults.config.mcp_servers, ...toCodex(servers) } },
+    config: { ...defaults.config, mcp_servers: { ...own, ...toCodex(named) } },
   };
 }
 
@@ -243,7 +253,7 @@ const spawnCodex = (args: string[], cwd: string, env: Record<string, string | un
     cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true,
   });
 
-function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmModel?: string, browserMcpUrl?: string) {
+function launch(cwd: string, spawn: typeof spawnCodex, cold = false, warmModel?: string, browserMcpUrl?: string) {
   const mcp = browserMcpUrl ? [
     "-c", `mcp_servers.jaal.url=${JSON.stringify(browserMcpUrl)}`,
     "-c", "mcp_servers.jaal.enabled=true",
@@ -338,7 +348,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmMod
   void ready.catch(disconnect);
   let firstThread: string | undefined;
   const warm = ready.then(async (options) => {
-    if (smallJob) return;
+    if (cold) return;
     const { thread } = await startup.request("thread/start", { ...options, ...(warmModel ? { model: warmModel } : {}) });
     firstThread = thread.id;
     loaded.add(thread.id);
@@ -368,9 +378,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmMod
     },
     async thread(protocol: Protocol, nativeId: string | null, model?: string, extra: Extra = {}) {
       const defaults = await ready;
-      const custom = Boolean(extra.servers?.length || extra.instructions);
-      // The warm thread started without the user's servers and skills.
-      if (!nativeId && model === warmModel && !custom) {
+      if (!nativeId && model === warmModel) {
         await warm.catch(() => {});
         if (firstThread) {
           const id = firstThread;
@@ -397,7 +405,11 @@ export function createCodex(spawn = spawnCodex) {
   };
   const driver: ProviderDriver = {
     start({ cwd, prompt, nativeId, model, smallJob, browserMcpUrl, mcpServers, instructions, emit }) {
-      const server = smallJob || browserMcpUrl ? launch(cwd, spawn, smallJob, model, smallJob ? undefined : browserMcpUrl) : get(cwd, model);
+      // Its servers and skills are fixed when a thread loads, so a turn that
+      // has them gets its own app-server, without the plain warm thread.
+      const custom = Boolean(mcpServers?.length || instructions);
+      const own = Boolean(smallJob || browserMcpUrl || custom);
+      const server = own ? launch(cwd, spawn, smallJob || custom, model, smallJob ? undefined : browserMcpUrl) : get(cwd, model);
       const protocol = server.channel(emit);
       const fail = (error: unknown) => protocol.finish({
         kind: "terminal", status: "failed", error: error instanceof Error ? error.message : String(error),
@@ -439,7 +451,7 @@ export function createCodex(spawn = spawnCodex) {
         close: () => {
           cancelled = true;
           server.release(protocol);
-          if (smallJob || browserMcpUrl) server.close();
+          if (own) server.close();
         },
       };
     },

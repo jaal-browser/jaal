@@ -379,6 +379,11 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
+        if request["method"] == "ask"
+            && let Some(id) = &id
+        {
+            request["hosts"] = self.thread_hosts(id).into();
+        }
         let events = self.prepare_thread_browser(&mut request, cx);
         if request["method"] == "ask" && std::env::var_os("JAAL_UI_CHECK_AI_SETTINGS").is_some() {
             log(&format!(

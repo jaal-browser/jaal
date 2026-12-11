@@ -110,6 +110,12 @@ pub(super) fn variable(key: &str) -> String {
         .collect()
 }
 
+/// A value from a server's docs or an agent's config may be a token, so it is
+/// kept as a secret unless it only refers to a variable.
+fn literal(value: &str) -> bool {
+    !value.contains("${")
+}
+
 /// The server a pasted snippet describes: `{"mcpServers": {name: config}}`,
 /// `{name: config}` or a bare config.
 pub(super) fn parse_pasted(text: &str) -> Option<(Option<String>, ServerConfig)> {
@@ -137,6 +143,7 @@ impl SettingsView {
         let form = self.build_form(
             previous,
             existing.map(|(name, config)| (Some(name), config)),
+            false,
             window,
             cx,
         );
@@ -149,6 +156,7 @@ impl SettingsView {
         &mut self,
         previous: Option<String>,
         from: Option<(Option<String>, ServerConfig)>,
+        pasted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ServerForm {
@@ -180,7 +188,9 @@ impl SettingsView {
             rows.push(ValueRow {
                 key: input("Authorization", key, self, cx),
                 value: input(
-                    if saved.is_some() {
+                    if saved.is_some() && pasted {
+                        "Type it, or leave it to the variable"
+                    } else if saved.is_some() {
                         "Saved. Type to replace it."
                     } else {
                         "Value"
@@ -189,7 +199,7 @@ impl SettingsView {
                     self,
                     cx,
                 ),
-                secret: saved.is_some(),
+                secret: saved.is_some() || (pasted && literal(value)),
                 saved,
             });
         }
@@ -369,6 +379,7 @@ impl SettingsView {
                 let form = self.build_form(
                     previous.clone(),
                     Some((name.or(previous), config)),
+                    true,
                     window,
                     cx,
                 );
@@ -728,6 +739,12 @@ mod tests {
             (None, "npx -y @upstash/context7-mcp".to_string())
         );
         assert!(parse_pasted("not json").is_none());
+    }
+
+    #[test]
+    fn a_pasted_token_is_a_secret_and_a_variable_is_not() {
+        assert!(literal("Bearer ghp_1"));
+        assert!(!literal("Bearer ${GITHUB_TOKEN}"));
     }
 
     #[test]

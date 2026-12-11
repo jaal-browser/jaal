@@ -31,10 +31,12 @@ class NeedsSignIn extends Error {}
  */
 function provider(secrets: SecretStore, name: string, options: { redirectUrl?: string; state?: string; open?: (url: URL) => void } = {}): OAuthClientProvider {
   let verifier = "";
+  let registered: OAuthClientInformationMixed | undefined;
   const state = options.state ?? crypto.randomUUID();
   const save = (patch: Stored) => secrets.set(oauthKey(name), JSON.stringify({ ...load(secrets, name), ...patch }));
   return {
-    get redirectUrl() { return options.redirectUrl; },
+    // Without a redirect URL the SDK never tries the refresh token.
+    get redirectUrl() { return options.redirectUrl ?? "http://127.0.0.1/callback"; },
     get clientMetadata() {
       return {
         client_name: "jaal",
@@ -45,11 +47,12 @@ function provider(secrets: SecretStore, name: string, options: { redirectUrl?: s
       };
     },
     state: () => state,
-    // A sign-in registers again: its loopback port is new each time.
-    clientInformation: () => options.open ? undefined : load(secrets, name).client,
-    saveClientInformation: (client) => save({ client }),
+    // A sign-in registers again: its loopback port is new each time. The
+    // client is saved with its tokens, so an abandoned one changes nothing.
+    clientInformation: () => options.open ? registered : load(secrets, name).client,
+    saveClientInformation: (client) => options.open ? void (registered = client) : save({ client }),
     tokens: () => options.open ? undefined : load(secrets, name).tokens,
-    saveTokens: (tokens) => save({ tokens, savedAt: Date.now() }),
+    saveTokens: (tokens) => save({ ...(registered ? { client: registered } : {}), tokens, savedAt: Date.now() }),
     redirectToAuthorization(url) {
       if (!options.open) throw new NeedsSignIn("Sign in to use this server");
       options.open(url);
@@ -72,7 +75,9 @@ async function accessToken(secrets: SecretStore, name: string, server: HttpServe
   if (now < expires) return tokens.access_token;
   if (!tokens.refresh_token) return undefined;
   try {
-    await auth(provider(secrets, name), { serverUrl: server.url });
+    // A turn waits on this, so a server that never answers can't hold it.
+    const signal = AbortSignal.timeout(10_000);
+    await auth(provider(secrets, name), { serverUrl: server.url, fetchFn: (url, init) => fetch(url, { ...init, signal }) });
     return load(secrets, name).tokens?.access_token;
   } catch {
     return undefined;
@@ -97,11 +102,12 @@ export async function signIn(secrets: SecretStore, name: string, config: McpServ
     fetch(request) {
       const url = new URL(request.url);
       if (url.pathname !== "/callback") return new Response(null, { status: 404 });
-      const code = url.searchParams.get("code");
-      if (code && url.searchParams.get("state") === state) resolve(code);
+      const code = url.searchParams.get("state") === state ? url.searchParams.get("code") : null;
+      if (code) resolve(code);
       else reject(new Error(url.searchParams.get("error_description") ?? "The sign-in didn't finish"));
-      return new Response("<!doctype html><title>jaal</title><p style=\"font:15px system-ui;margin:40px\">You're signed in. You can close this tab and go back to jaal.</p>",
-        { headers: { "content-type": "text/html; charset=utf-8" } });
+      const message = code ? "You can close this tab and go back to jaal." : "The sign-in didn't finish. Go back to jaal and try again.";
+      return new Response(`<!doctype html><title>jaal</title><p style="font:15px system-ui;margin:40px">${message}</p>`,
+        { headers: { "content-type": "text/html; charset=utf-8", connection: "close" } });
     },
   });
   const redirectUrl = `http://127.0.0.1:${loopback.port}/callback`;
@@ -114,6 +120,8 @@ export async function signIn(secrets: SecretStore, name: string, config: McpServ
     await auth(hooks, { serverUrl: config.url, authorizationCode: code });
   } finally {
     clearTimeout(timer);
+    // Let the browser get the page it was redirected to, then drop any spare connection it holds.
+    await Promise.race([loopback.stop(), Bun.sleep(1_000)]);
     void loopback.stop(true);
   }
 }

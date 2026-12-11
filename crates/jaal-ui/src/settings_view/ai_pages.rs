@@ -68,6 +68,16 @@ impl AiSnapshot {
     }
 }
 
+/// A control's click, kept from the row under it, which opens on a click.
+fn alone(
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
+    move |event, window, cx| {
+        cx.stop_propagation();
+        on_click(event, window, cx);
+    }
+}
+
 impl SettingsView {
     pub(super) fn open_ai_page(&mut self, page: AiPage, cx: &mut Context<Self>) {
         self.section = Section::Ai;
@@ -308,7 +318,7 @@ impl SettingsView {
             })
             .cursor_pointer()
             .children(trace(format!("{id}-{on}")))
-            .on_click(on_click)
+            .on_click(alone(on_click))
     }
 
     /// A small labeled button on a row; `primary` is the accent one.
@@ -359,7 +369,7 @@ impl SettingsView {
             .children(icon.map(|icon| svg().path(icon).size(px(14.)).text_color(ink)))
             .child(label.into())
             .children(trace(id.to_string()))
-            .on_click(on_click)
+            .on_click(alone(on_click))
     }
 
     /// The facts and actions under an open row.

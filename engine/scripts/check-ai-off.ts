@@ -4,7 +4,8 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, escapeBar, finish, inBackground, profileDir, ps,
+  EXE, children, devToolsFlag, devToolsHttp, escapeBar, finish, inBackground, openLibraryFromPeek,
+  profileDir, ps,
   readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor,
   watchForeground,
 } from "./accept";
@@ -223,6 +224,8 @@ async function exercise(theme: "light" | "dark") {
 
     const [top, bottom] = ps("client", sidebar.hwnd).trim().split(/\s+/).map(Number).filter((_, i) => i % 2 === 1);
     click(sidebar.hwnd, 30 * scale, bottom - top - 21 * scale);
+    await line("ui: library peek opened (Recent)");
+    await openLibraryFromPeek(main.hwnd, log, scale, shared);
     await line("ui: library opened (History)");
     const library = await view("library", extra);
     // Threads are listed in Archive, the second section: 126 DIPs in, 32 down.

@@ -7,7 +7,8 @@ use jaal_cli::secrets::SecretText;
 use super::*;
 
 const LOCKED: &str = "The vault is locked. Ask the user to unlock it.";
-const INSECURE: &str = "A secret fills only on an https page. Do not try another route.";
+const INSECURE: &str =
+    "A secret fills only on an https page on the usual port. Do not try another route.";
 
 /// One part of the batch, in order.
 pub(super) enum Step {
@@ -24,19 +25,14 @@ fn handle(action: &Value) -> Option<&str> {
     action["text"]["secret"].as_str()
 }
 
-/// https, or a page this computer serves itself, as the engine's own rule.
-fn secure(url: &str) -> bool {
-    let Some(origin) = crate::vault::origin(url) else {
-        return false;
-    };
-    let host = origin.split_once("://").map_or("", |(_, host)| host);
-    let name = match host.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or_default(),
-        None => host.split(':').next().unwrap_or_default(),
-    };
-    origin.starts_with("https://")
-        || matches!(name, "localhost" | "127.0.0.1" | "::1")
-        || name.ends_with(".localhost")
+/// The host of an https page on the usual port, which a secret's `--host`
+/// must name exactly, as for `fetch`.
+fn https_host(page: &str) -> Option<String> {
+    let url = url::Url::parse(page).ok()?;
+    let host = url
+        .host_str()
+        .filter(|_| url.scheme() == "https" && url.port().is_none())?;
+    Some(host.to_ascii_lowercase())
 }
 
 impl Shell {
@@ -99,7 +95,8 @@ impl Shell {
             .map(|outside| outside.pairing.clone())
             .ok_or(BLOCKED)?;
         let page = owned.page.as_ref().map(|(url, _)| url.clone());
-        let page = page.filter(|url| secure(url)).ok_or(INSECURE)?;
+        let page = page.ok_or(INSECURE)?;
+        let host = https_host(&page).ok_or(INSECURE)?;
         if self.thread_browser.vault.locked {
             return Err(LOCKED);
         }
@@ -108,7 +105,7 @@ impl Shell {
         for action in actions {
             if let Some(name) = handle(action) {
                 let reference = action["ref"].as_str().unwrap_or_default().to_owned();
-                let value = self.outside_secret(&pairing, name)?;
+                let value = self.outside_secret(&pairing, name, &host)?;
                 fields.push(reference.clone());
                 steps.push(Step::Fill { reference, value });
             } else if let Some(Step::Act(batch)) = steps.last_mut() {
@@ -190,24 +187,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn secrets_fill_on_https_and_this_computer_only() {
-        for url in [
-            "https://example.com/login",
-            "http://localhost:3000/",
-            "http://127.0.0.1:8080/a",
-            "http://[::1]:9000/",
-            "http://app.localhost/",
-        ] {
-            assert!(secure(url), "{url}");
-        }
+    fn secrets_fill_on_https_pages_on_the_usual_port_only() {
+        assert_eq!(
+            https_host("https://Example.com/login").as_deref(),
+            Some("example.com")
+        );
         for url in [
             "http://example.com/",
-            "http://localhost.example.com/",
-            "http://127.0.0.1.example.com/",
+            "https://example.com:8443/",
+            "http://localhost:3000/",
+            "http://127.0.0.1:8080/a",
             "data:text/html,x",
             "",
         ] {
-            assert!(!secure(url), "{url}");
+            assert_eq!(https_host(url), None, "{url}");
         }
     }
 }

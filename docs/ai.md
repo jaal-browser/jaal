@@ -347,24 +347,77 @@ One Rust executable. The CLI and the MCP server call the same service and return
 
 ### Commands
 
+The command set follows Aside's `aside` command, so an agent that knows Aside knows jaal (decided 2026-12-11; the research is in [login, passwords and permissions](research/2026-12-11-login-passwords-permissions.md), section 6). jaal keeps its pairing and its fixed tools on top.
+
 ```text
-jaal status                          is jaal running, which pairing, which space
-jaal pair [--name N] [--space S]     ask for access; returns when the user approves
-jaal exec "task" [--space S]         jaal's own agent runs it as a thread; prints the result
-jaal run [file | -]                  JavaScript against the browser calls
-jaal tabs | open <url> | snapshot <tab> | act <tab> <action...>
-jaal read <tab> | find <tab> "text" | screenshot <tab> [--out file]
-jaal sign-in <tab> [--hint work] | takeover <tab> "reason"
-jaal thread list | show <id> | steer <id> "text" | stop <id>
-jaal done                            end the session and release its tabs
-jaal mcp                             a stdio MCP server
-jaal skills install --target claude-code|codex|muse
-jaal guide                           the short guide the skill points to
+jaal status                                   is jaal running, which pairing, which profile
+jaal exec "task" [--json] [--timeout S] [--session ID] [--profile P]
+                                              jaal's own agent runs the task; prints the answer
+jaal repl [CODE | -] [--session ID] [--profile P] [--secret NAME=-]
+                                              JavaScript against jaal's tabs; bindings persist
+jaal session list | inspect ID | resume ID "text" | steer ID "text"
+jaal session queue ID "text" | stop ID | archive ID
+jaal secret set NAME [--host H] | list | clear [NAME]
+jaal guide                                    the usage guide for agents
+jaal memory search "q" | show PATH
+jaal history search "q" | read ID
+jaal tabs | open URL | snapshot TAB | act TAB ACTIONS_JSON
+jaal read TAB | find TAB "text" | screenshot TAB
+jaal sign_in TAB | request_takeover TAB
+jaal mcp [--memory | --fixed]                 a stdio MCP server
+jaal skills install --target claude-code|codex
 ```
 
-Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "text"`, `press Enter`. `--json` gives the same data as JSON. Larger output goes to a file on request.
+- **`exec`** hands a task to jaal's own agent as a thread in the session's profile. It prints the final answer, or the whole result with `--json`. `--timeout S` stops waiting and leaves the task running. Exit codes: 0 when the task finished, 1 when it failed, was refused or was stopped, 2 when the timeout passed and the task still runs. `--session ID` sends the task to an existing session, as `session resume` does.
+- **`repl`** runs JavaScript in the `run` sandbox (section 4) on the session's thread. One QuickJS context lives per session, so top-level bindings persist between calls until `session stop` or 30 idle minutes. One call runs for at most 120 seconds. Besides section 4's calls it has Aside's names: `listBrowserTabs()`, `attachBrowserTab(tab)`, `openTab(url)`, `snapshot(tab)`, `handOff(tab, {reason})`, `secret(name)` and `fetch(url, init)`. `JAAL_REQUEST_ID` makes a retry run once.
+- **`session`** works on the client's own sessions only, never another client's or a built-in thread. Each session is a thread in the Agents space. `inspect` prints its status, steps and replies. `resume` sends a follow-up to a finished session. `steer` changes the running turn. `queue` adds a message that runs after it. `archive` closes the thread into History.
+- **`secret`** keeps a value for a later `fill`. `set` reads the value from stdin and never from an argument. See [secrets](#secrets-for-outside-agents).
+- **`--profile`** chooses among the profiles the pairing granted: `agent` (the default) or a per-session sub-profile, `new:<label>`, a separate cookie jar for a second account that is deleted with the session. It never reaches a profile the pairing card didn't grant.
+- **The caller's name.** The CLI reads `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT` and the like, as Aside does, and sends the agent's name for the thread title and the "needs you" toast. The name is a label and grants nothing.
+- **`guide`** prints the guide the installed skill points to, and the MCP `repl` tool carries the same text as its description.
+- **`memory` and `history`** read jaal's agent memory and the profile's History and Rewind text. Both need the pairing's "Rewind and History" grant, which is off by default (section 1). Until jaal-ai writes memory, `memory search` answers that there is none.
 
-- **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell. Its tools are the eleven in section 4.
+### MCP
+
+`jaal mcp` serves the same calls, with Aside's tool names and argument shapes where they fit.
+
+| Mode | Tools |
+|---|---|
+| `jaal mcp` | `browser_profiles`, `repl {code, profile_id?, title?, session_title?}`, `exec {prompt, session_id?, profile_id?, title?}`, `memory_search {queries, max_results?}` |
+| `jaal mcp --memory` | `memory_search`, `memory_read`, `history_search`, `history_read`, read-only, under the same grant |
+| `jaal mcp --fixed` | The fixed tools of section 4, for hosts whose models write code badly. This was the default before 2026-12-11 |
+
+Aside's `--computer-use` mode is not copied. It always starts a full-access session.
+
+### Secrets for outside agents
+
+- `jaal secret set NAME` reads the value from stdin. jaal keeps it in the browser process's memory for 30 minutes, at most 50 per pairing and 64 KiB each, and never writes it to disk. `list` shows names, hosts and expiry times, never values. `clear` drops one or all.
+- `secret('NAME')` in `repl` returns a handle. Only `fill`, `type` and `fetch` headers take one. Anything else throws, so the calling code never sees the value.
+- **Fill.** A handle fills through the engine's `vault_fill_value`, which also fills password fields and seals the tab as a vault fill does. On an engine without that call, a password field answers "Use sign_in" and other fields fill through `act`, then the tab is sealed. Every later reply to the session has the value replaced with `[secret NAME]`.
+- **API keys.** `secret set NAME --host api.example.com` binds a key to one host. `fetch(url, {headers: {Authorization: secret('NAME')}})` runs in jaal's process, over HTTPS, with no cookies, and only to that host. jaal puts the value in the header itself and replaces it in the response's headers and body before the code reads them. A handle without `--host` is refused in `fetch`.
+- Secrets never cross the remote worker (A8), as Aside's relay refuses them.
+
+### Matching Aside, and where jaal stays stricter
+
+| | Aside | jaal before this | jaal builds |
+|---|---|---|---|
+| Who may call | Any process running as the user gets a 24-hour token over `127.0.0.1:21420` | Paired clients on an owner-only pipe | No change. Pairing stays |
+| Delegate a task | `exec` with `--json`, `--timeout`, exit codes 0, 1 and 2 | `exec TASK`, waits 110 s, then says `running` | Aside's flags and exit codes |
+| Code against tabs | `repl`, persistent bindings, 120 s | `run` inside built-in threads only | `repl` on the pipe and in MCP, Aside's helper names |
+| Sessions | `list`, `inspect`, `resume`, `steer`, `queue`, `stop`, `archive` | `list`, `steer`, `stop` | All seven, own sessions only |
+| Secrets | `secret set`, 30 minutes in memory, `secret()` handles, typed only by `fill` | None | The same, plus host-bound API keys in `fetch` |
+| Profiles | `--account` picks the user's real Chromium profile; sub-profiles for a second account | The Agent profile | `--profile agent` or `new:<label>` on the engine's per-thread sub-profiles |
+| Guide, memory, history | `guide`, `memory search\|show`, `history search\|read` | None | The same, behind the pairing's History grant |
+| MCP | Four tools, `--memory`, `--computer-use` | The fixed tools | Four tools, `--memory`, `--fixed` |
+| A held approval | Refused for CLI and MCP sessions, except vault prompts | A card on the session's thread; the call waits 120 s, then answers `needs_user` | No change |
+| Raising rights | `--permission full-access`, `settings.set` and `sandbox.bypass` from any caller | None | None. The pipe has no request that changes a grant, a setting or a permission mode, and the parser refuses unknown fields |
+| Dialogs | `confirm()` accepted before the model sees it | The batch stops and the model answers | No change |
+| Sends and purchases | "Final confirm" is prompt text, forced off for `exec` | Held in the engine until the user approves | No change |
+| Installing itself | Writes skills into every agent it finds | `jaal skills install --target`, on request | No change |
+
+Tabs are `t1`, `t2` within a session. `--json` gives the same data as JSON.
+
+- **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell.
 - **`jaal skills install`** writes the skill and a turn-end hook that calls `jaal done`, as Codex's own browser plugin does.
 - **On the PATH.** The Windows release ships the command as `current\jaal-cli.exe`, because Velopack's launcher stub already owns `jaal.exe` in the install root. The launcher's install and update hooks copy it to `%LOCALAPPDATA%\jaal\bin\jaal.exe`, next to the profile and outside the Velopack root, and add that folder to the user's PATH; uninstall removes both. The copy keeps one path, so a running `jaal mcp` survives an update and keeps its pairing. When the old copy is running, the new one waits as `jaal.exe.new` until the next start. A new terminal then runs `jaal status`, Claude Code adds jaal with `claude mcp add --scope user jaal -- jaal mcp`, and Codex with `codex mcp add jaal -- jaal mcp`. `check-agent-cli` covers it on an installed release. The ZIP install leaves PATH alone, and `engine-windows.yml` packs the command only once the next engine batch adds `--cli` there.
 
@@ -397,14 +450,67 @@ The agent never sees a password, a one-time code, a passkey or a cookie. It asks
 - **Filling.** jaal fills with its own small filler on `PasswordManagerDriver::FillField`, with the same origin checks as Chromium's actor login: the exact origin or a strongly affiliated one, never a PSL or grouped match, never a lookalike. The spike below explains why it doesn't drive `ActorLoginService`. The engine side is specified in the [engine guide](engine.md#the-vault).
 - **Spike, 2026-12-07** (Chromium 156.0.8078.88). `ActorLoginServiceImpl` itself is a plain component target with no visibility list (`components/password_manager/core/browser/actor_login/BUILD.gn:64`), and Chrome already builds it, constructing one per actor task (`chrome/browser/actor/execution_engine.cc:744`). But every call takes an `ActorLoginDelegateClient`, whose class lives in `internal:delegate`, visible only to Chrome's, the component's and iOS's targets (`actor_login/internal/BUILD.gn:29`). Chrome's only client CHECKs a `GlicKeyedService` and reads the acting `actor::ActorTask` from `ActorKeyedService` (`chrome/browser/password_manager/actor_login/chrome_actor_login_delegate_client.cc:162`, `:188`). Driving it from `//jaal` means a `BUILD.gn` visibility patch plus a client for a 14-method `internal/` interface added in 2026, so it would break on most Chromium bumps. What jaal needs from it is public: the origin and affiliation check (`actor_login_credential_filler.cc:162-209`), no PSL or grouped matches (`:366-412`), the frame check `IsValidFrameAndOriginToFill` in the public `actor_login:frame_util` target (`actor_login_frame_util.h:32`), and `PasswordManagerDriver::FillField` (`password_manager_driver.h:95`). Actor login never submits; its agent clicks the button, and `TriggerFormSubmission` (`:144`) is Android-only. jaal's filler clicks the form's submit button from Chrome's isolated world. So jaal writes the filler and Helium's `disable-ai` patch is taken ([section 10](#10-helium-patches-and-ublock-origin)).
 - **Permission** (option A). The account picker opens at the login field as jaal's own overlay that reaches past the page's edge, so a page can't fake it. The same request shows as a card in the thread. Approve asks for Windows Hello.
-- **Grant scopes.** Once. This thread, which ends with the thread or after 30 idle minutes. Always for this site, per agent, site and account, which lapses after 30 unused days.
-- **Per-login policy** in Settings › Passwords › Agent access: Ask (the default), Always allow, or Never. Payment cards always ask. Private windows get no fills.
+- **Grant scopes.** Once, for one use within 5 minutes. This thread, which ends with the thread, after 30 idle minutes or after 2 hours at most. Always for this site, per agent, site and account, which lapses after 30 unused days. An "Ask every time" login offers Once only. A payment card offers Once or This thread.
+- **Per-login policy** in Settings › Vault › Agent access: Use default, Always allow, Ask every time, or Never. See [agent access](#agent-access). Payment cards always ask. Private windows get no fills.
 - **What a grant is tied to.** The agent, the profile, the top-level origin, the frame and the account; Once and This thread grants also the thread. A Once grant covers one sign-in in one tab and ends when it signs in, the tab leaves the site or closes, the thread ends or the vault locks. A thread grant ends with the thread, after 30 idle minutes or when the vault locks. A site grant outlives both and ends only after 30 unused days, on Revoke or when the login is set to Never. While the vault is locked nothing fills, whatever the grant. Rules and site grants live in the profile's `jaal-vault.json`, the log in `jaal-vault-log.jsonl`.
 - **Sealing.** From the fill until the tab leaves the filled document, the tab is sealed. `read`, `find` and `screenshot` are refused, the snapshot masks every field that has ever been a password or code field, and a failed sign-in clears the fields before the agent's next read. A check proves the password appears in nothing the agent received.
 - **One-time codes.** When the vault has the seed, jaal fills the code under the same grant and returns `signed_in`. The code never enters a tool result. Email and SMS codes go to the user with Take over. Email codes never go to the agent: a prompt injection on Comet stole one that way.
 - **Passkeys** always go to the user. The agent pauses, the tab asks the user to take over, and Windows Hello shows its own dialog.
-- **New passwords.** `fill` on a password field is refused. Sign-up forms go to the user in this version. A `create_login` tool that generates and saves a password comes later.
-- **Log.** One JSON line per event with no secrets, kept 90 days, shown in Settings › Passwords › Agent activity and in the thread's receipt. Agents can't read it.
+- **New passwords.** `fill` on a password field is refused. A `secret()` handle or a one-use secret from the credential card fills one through `vault_fill_value` (section 5). Sign-up forms go to the user in this version. A `create_login` tool that generates and saves a password comes later.
+- **Log.** One JSON line per event with no secrets, kept 30 days, shown in Settings › Vault › Recent activity and in the thread's receipt. Agents can't read it.
+
+### Agent access
+
+Settings › Vault › Agent access, per profile. The defaults follow Aside, except where its research says Aside is unsafe.
+
+| Setting | Default | Notes |
+|---|---|---|
+| Agents may use the vault | On | Off refuses every agent fill with `denied` |
+| Logins | Allow in the Agent profile, Ask first in the user's own profiles | Allow fills a login on a site it is saved for, with no prompt. Ask first asks once per site, and the answer can be a grant |
+| Payment cards | Always ask | Locked |
+| Sites a login isn't saved for | Refused | Locked. The answer is `wrong_site`, and no approval can override it |
+| Only while unlocked | On | Locked on. The engine refuses every fill while the vault is locked, so jaal has no "fill while locked" to offer |
+
+Each login can override the Logins row: Use default, Always allow, Ask every time, or Never. Aside's fifth choice, While unlocked, is the same as Always allow in jaal, because nothing fills while the vault is locked.
+
+- **Approval.** A prompt runs Windows Hello (`vault_authenticate`) before it grants anything. A machine without Windows Hello refuses the fill. A run nobody can answer, such as a scheduled task, is refused.
+- **Outside callers.** A paired client's vault prompt shows on its session's thread with a "needs you" toast, and the call waits up to 120 s, then answers `needs_user`, as other approvals do.
+- **What a grant covers.** Section 6's binding, plus the login's password: when the user changes the password or the login's sites, its grants end.
+- **Recent activity.** Settings › Vault › Recent activity lists 30 days of the log: asked, approved, denied, filled, refused, grant ended, locked. Each line has the agent, site, login and grant used.
+
+### When the vault has no credential
+
+- **The credential card.** `request_credential(tab, {kind, reason})`, where `kind` is `login`, `card` or `api_key`, shows a card on the thread with jaal's own fields. The user can save the credential to the profile's vault, or use it once. A one-use credential is a sealed secret, as `jaal secret` makes, that lapses after one fill or 30 minutes. The agent gets a status and, for one-use, a handle. It never gets the value. This follows Aside's `secrets.request`.
+- **Handoff.** `request_takeover(tab, {reason})`, `handOff(tab, {reason})` in `repl`, takes `code`, `passkey`, `captcha`, `authentication` or `other`. jaal shows that exact tab, the agent bar says why, and a toast reads "<agent> needs you" and opens the tab. Give back resumes the agent with a diff (A4c). Aside has no Give back; its agent resumes when the user replies.
+
+| | Aside | jaal before this | jaal builds |
+|---|---|---|---|
+| Vault switch, login default | Agent access on, logins Allow | Per-login Ask by default | The table above |
+| Per-item override | Always allow, While unlocked, Ask every time, Never | Ask, Always allow, Never | Use default, Always allow, Ask every time, Never |
+| Grant scopes | Once (5 minutes), This task (2 hours), Always (30 days unused), Touch ID | Once, This thread (30 idle minutes), Always for this site (30 days unused), Windows Hello | Adds the 5-minute and 2-hour caps and Aside's scopes per item kind |
+| Log | Activity log | 90 days | 30 days, Recent activity |
+| Missing credential | `secrets.request` card | Take over | The credential card |
+| Handoff | `handOff(page, {reason})` | `request_takeover(tab)` | Reasons, the toast, `handOff` in `repl` |
+| API keys | Header injection and response scrubbing in `fetch` | None | The same, host-bound (section 5) |
+| Masking | Password, card and Luhn values in reads | Password and code fields after a vault fill | Always on, every snapshot (the 2026-12-11 engine build) |
+| 1Password | Drives its menu, types its stored master password | Extension menu, `op` | No change. The partner API hook is designed below and waits |
+| OS passwords | Apple Passwords returns plaintext to code | None | None |
+
+### Build order for agent parity
+
+Non-UI work merges as small PRs, each with tests that fail without it. UI waits for the developer's OK on mockups.
+
+| PR | Work | Side |
+|---|---|---|
+| 1 | This plan | docs |
+| 2 | `exec` flags and exit codes, `guide`, caller names, `session` commands | `jaal-cli`, the pipe handler |
+| 3 | `secret set\|list\|clear`, the in-memory store, handles and reply scrubbing | `jaal-cli`, the pipe handler |
+| 4 | MCP modes: default, `--memory`, `--fixed` | `jaal-cli` |
+| 5 | `repl` over the pipe with persistent bindings and Aside's helper names | `jaal-quickjs`, `jaal-ai`, the pipe handler |
+| 6 | Agent access policy: settings, per-login override, scope caps, password-change voiding, 30-day log | `crates/jaal-ui/src/vault` |
+| 7 | `fetch` with host-bound header injection and scrubbing | the pipe handler |
+| 8 | `vault_fill_value` wrapper and mock, with "Use sign_in" on older engines | `jaal-engine`, `jaal-ui` |
+| UI | Settings › Vault › Agent access, the Windows Hello prompt, the credential card, the handoff card, Recent activity | `jaal-ui`, after mockups |
 
 ### 1Password
 
@@ -413,9 +519,9 @@ The agent never sees a password, a one-time code, a passkey or a cookie. It asks
 | Fill with the 1Password extension | today | When jaal has no account for the site, the picker offers "Fill with 1Password". jaal opens the extension's own menu, the user picks and unlocks there, and the agent stays paused with the tab sealed. When the form submits, the thread resumes with `signed_in`. No secret passes through jaal. This works for any password manager extension. |
 | 1Password app through its CLI | today, with the 1Password desktop app and CLI integration on | jaal's browser process lists items with `op`, shows them in the picker beside jaal's own, and after approval reads the one login and its one-time code and fills them. 1Password's app asks for Windows Hello itself. The value passes through the browser process and never reaches the agent. |
 | Import | today | Settings › Passwords › Import takes 1Password's export, including one-time-code seeds when the export has them. It is a separate, explicit action. |
-| Partner Agentic Autofill API | later | Needs a 1Password Business account and 1Password's approval. Apply once the CLI path ships. |
+| Partner Agentic Autofill API | dormant until 1Password enables jaal | 1Password 8.12.48's extension has `api.agenticMode.v1` and `api.agenticAutofill.v1` behind its own flags. jaal's side is one engine call, `vault_onepassword(tab, epoch, method, json, reply)`, that runs only those five methods on the extension's service worker and returns status JSON, and a Rust `OnePassword` source in the picker that answers `unavailable` until the engine reports the API. Neither is built yet. The `appLink` it returns opens the 1Password app for approval, as Codex does. |
 
-jaal never stores the 1Password account password, never automates the extension's unlock screen, and never reads 1Password's local database. Aside does the second and third. Its own teardown advises against copying the unlock automation.
+jaal never stores the 1Password account password, never types it, never automates the extension's unlock screen, and never reads 1Password's local database. Aside does all but the last. jaal also never returns a password from Apple Passwords or the OS store to code, as Aside's `applePasswords.getPasswords()` does. Its own teardown advises against copying the unlock automation.
 
 ## 7. Tab cleanup and grouping
 

@@ -146,10 +146,12 @@ impl Catalog {
             .pages
             .iter()
             .filter(|page| page.source == Source::History && !page.url.is_empty())
-            .map(|page| crate::library_view::Visit {
-                url: page.url.clone(),
-                title: page.title.clone(),
-                at: page.last_visit,
+            .filter_map(|page| {
+                Some(crate::library_view::Visit {
+                    url: page.url.clone(),
+                    title: crate::library_view::visits::shown_title(&page.url, &page.title)?,
+                    at: page.last_visit,
+                })
             })
             .collect();
         visits.sort_by_key(|visit| std::cmp::Reverse(visit.at));

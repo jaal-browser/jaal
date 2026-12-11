@@ -697,7 +697,9 @@ typedef struct jaal_engine_api {
   // dialog (accept, text; no ref) to answer the open JavaScript dialog. A
   // batch stops with `stopped: "dialog"` and a `dialog` {type, message} when
   // one opens. Each action settles once the requests it started finish, up
-  // to 2 s. Link nodes carry their `url`.
+  // to 2 s. Link nodes carry their `url`. When a thread's batch leads to
+  // another site, the batch stops with `stopped: "left_site"` and the lease
+  // ends; lease the tab again to act on the new site.
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.

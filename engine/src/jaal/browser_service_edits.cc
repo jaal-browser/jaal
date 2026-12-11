@@ -299,6 +299,11 @@ void BrowserService::DidFinishNavigation(
   }
   if (navigation_ == navigation->GetNavigationId()) {
     navigation_ = 0;
+    // A navigation that never commits (a download, a 204) leaves the page
+    // where it was.
+    if (!navigation->HasCommitted()) {
+      leaving_ = false;
+    }
   }
   if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
     opening_navigation_ = 0;

@@ -207,6 +207,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   std::optional<int> recheck_;
   // In-flight requests by DevTools request ID, with when each started.
   std::map<std::string, base::TimeTicks, std::less<>> requests_;
+  // A main-frame navigation to another site is under way. A thread's lease
+  // ends when it commits, and the running batch stops with "left_site".
+  bool leaving_ = false;
   // The open JavaScript dialog: {type, message}.
   std::optional<base::DictValue> dialog_;
   std::unique_ptr<JaalAgentOverlay> overlay_;

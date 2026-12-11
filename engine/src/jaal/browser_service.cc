@@ -436,6 +436,10 @@ void BrowserService::EndLease(jaal_status status) {
     return;
   }
   const uint64_t epoch = epoch_;
+  if (leaving_ && !actions_.empty()) {
+    FinishBatch("left_site");
+  }
+  leaving_ = false;
   while (!approvals_.empty()) {
     ResolveApproval(epoch, approvals_.begin()->first, false);
   }
@@ -503,8 +507,11 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
 
 void BrowserService::DidRedirectNavigation(
     content::NavigationHandle* navigation) {
-  if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
-      Allows(navigation->GetURL()) || approval_event_) {
+  if (!epoch_ || !navigation->IsInPrimaryMainFrame()) {
+    return;
+  }
+  leaving_ = !Allows(navigation->GetURL());
+  if (!leaving_ || approval_event_) {
     return;
   }
   if (!actions_.empty()) {

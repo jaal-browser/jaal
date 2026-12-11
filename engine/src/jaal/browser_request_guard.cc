@@ -21,6 +21,7 @@
 #include "jaal/fetch_detach_policy.h"
 #include "net/base/schemeful_site.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -150,10 +151,22 @@ void BrowserRequestGuard::DevToolsAgentHostCreated(
   ObserveWorker(host);
 }
 
+bool AgentMayAttachToURL(const GURL& url, bool is_webui) {
+  if (is_webui) {
+    return false;
+  }
+  if (url.is_empty() || url.IsAboutBlank() || url.SchemeIs(url::kDataScheme)) {
+    return true;
+  }
+  // A blob: URL belongs to the origin that made it.
+  const GURL site = url.SchemeIsBlob() ? url::Origin::Create(url).GetURL() : url;
+  return site.SchemeIsHTTPOrHTTPS() &&
+         !site.DomainIs("chromewebstore.google.com") &&
+         !site.DomainIs("chrome.google.com") && site.host() != "jaal";
+}
+
 bool BrowserRequestGuard::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui &&
-         (url.IsAboutBlank() || url.is_empty() ||
-          (url.SchemeIsHTTPOrHTTPS() && url::Origin::Create(url) == origin_));
+  return AgentMayAttachToURL(url, is_webui);
 }
 
 bool BrowserRequestGuard::IsTrusted() {

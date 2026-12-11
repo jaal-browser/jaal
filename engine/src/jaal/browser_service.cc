@@ -409,8 +409,7 @@ bool BrowserService::Allows(const GURL& url) const {
 }
 
 bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui && (Allows(url) ||
-                      (initial_url_.is_valid() && (url.IsAboutBlank() || url.is_empty())));
+  return AgentMayAttachToURL(url, is_webui);
 }
 
 bool BrowserService::IsTrusted() {

@@ -399,3 +399,99 @@ fn a_dropped_tab_flies_in_from_the_card_and_is_clickable_at_once(cx: &mut TestAp
     let landed = drawn_row(window, bottom, cx);
     assert_eq!(landed.origin, place.origin);
 }
+
+/// One fresh frame's sidebar rows, top to bottom, as they are drawn; a row
+/// the card is still carrying in is the card's, so it is left out.
+fn drawn_rows(
+    window: gpui::WindowHandle<Shell>,
+    cx: &mut TestAppContext,
+) -> Vec<(Dragged, gpui::Bounds<gpui::Pixels>)> {
+    use crate::shell::drag_view::Mark;
+    window
+        .update(cx, |_, window, _| window.refresh())
+        .expect("the window is open");
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            let space = shell.layout.active();
+            let rows: Vec<Dragged> = crate::sidebar::visible(&space.pinned)
+                .into_iter()
+                .map(|(_, node)| Dragged::Node(node.id()))
+                .chain(shell.today_tabs(space.id).into_iter().map(Dragged::Tab))
+                .collect();
+            let motion = shell.drag.motion.borrow();
+            let mut drawn: Vec<_> = rows
+                .into_iter()
+                .filter(|row| !motion.in_card(Mark::Row(*row)))
+                .filter_map(|row| Some((row, motion.drawn(Mark::Row(row))?)))
+                .collect();
+            drawn.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+            drawn
+        })
+        .expect("the window is open")
+}
+
+#[gpui::test]
+fn a_folder_opens_its_room_as_it_lands_without_rows_overlapping(cx: &mut TestAppContext) {
+    if crate::motion::reduced() {
+        return;
+    }
+    let (_mock, window) = browser(cx);
+    let [top_tab, bottom_tab] = window
+        .update(cx, |shell, _, _| {
+            shell.today_tabs(shell.layout.active_space)
+        })
+        .unwrap()[..]
+    else {
+        panic!("expected two Today tabs");
+    };
+    let (top, bottom) = (Dragged::Tab(top_tab), Dragged::Tab(bottom_tab));
+    drawn_row(window, top, cx);
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let held_on = drawn_row(window, top, cx);
+    let press = drawn_row(window, bottom, cx).center();
+    let left = Some(gpui::MouseButton::Left);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_down(press, gpui::MouseButton::Left, Default::default());
+    visual.simulate_mouse_move(
+        press - gpui::point(gpui::px(0.), gpui::px(10.)),
+        left,
+        Default::default(),
+    );
+    drawn_row(window, top, cx);
+    // The carried row's middle on the top tab's middle, held past the hold.
+    let rest = gpui::point(press.x, held_on.center().y);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_move(rest, left, Default::default());
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drawn_rows(window, cx);
+    }
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_up(rest, gpui::MouseButton::Left, Default::default());
+
+    let folder = window
+        .update(cx, |shell, _, _| {
+            match shell.layout.active().pinned.last() {
+                Some(Node::Folder { children, .. }) => children.len(),
+                _ => 0,
+            }
+        })
+        .unwrap();
+    assert_eq!(folder, 2, "the drop made a folder holding both tabs");
+    for frame in 0..20 {
+        let rows = drawn_rows(window, cx);
+        for pair in rows.windows(2) {
+            let (above, below) = (&pair[0], &pair[1]);
+            assert!(
+                f32::from(below.1.top()) >= f32::from(above.1.bottom()) - 0.5,
+                "frame {frame}: {:?} at {:?} is drawn over {:?} at {:?}",
+                below.0,
+                below.1,
+                above.0,
+                above.1
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+}

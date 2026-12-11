@@ -129,10 +129,14 @@ impl Shell {
             Dragged::Node(id) | Dragged::Favorite(id) => ("node-in", id as usize).into(),
         };
         let from = 14. * self.space_shift;
-        let (landing, in_card) = {
+        let (landing, in_card, opened) = {
             let motion = self.drag.motion.borrow();
             let mark = Mark::Row(dragged);
-            (motion.landing(mark), motion.in_card(mark))
+            (
+                motion.landing(mark),
+                motion.in_card(mark),
+                motion.opened(mark),
+            )
         };
         row.with_animation(key, motion::arrive_row(index), move |row, t| {
             let t = if landing {
@@ -142,6 +146,11 @@ impl Shell {
             };
             // While the card flies it into place, the card is the row.
             let shown = if in_card { 0. } else { t.clamp(0., 1.) };
+            // A new folder's rows open their own room, clipped meanwhile.
+            let row = match opened {
+                Some(open) => row.h(px(ROW * open)).overflow_hidden(),
+                None => row,
+            };
             row.opacity(shown)
                 .relative()
                 .left(px(motion::mix(from, 0., t)))

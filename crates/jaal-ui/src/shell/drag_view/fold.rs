@@ -9,9 +9,7 @@ use crate::drag::{self, Dragged, Target};
 use crate::log;
 use crate::motion::{self, Preset};
 use crate::sidebar::Spot;
-use gpui::{
-    AnyElement, Bounds, Context, Div, Pixels, Point, Stateful, Window, div, point, prelude::*, px,
-};
+use gpui::{AnyElement, Context, Div, Pixels, Point, Stateful, Window, div, point, prelude::*, px};
 use std::time::Instant;
 
 /// The armed row's ring, as the mockup's inset 1.5 px outline.
@@ -267,14 +265,13 @@ impl Shell {
 
     /// The drop on an armed row: a new folder where it was, or at the end of
     /// the pinned list for a Today tab, holding it and then the carried rows.
-    /// The row becomes the folder and the first row in it, both springing
-    /// from where the row was drawn, `held_on`. Its name is ready to type
-    /// over, as after New folder. Returns the carried rows' new rows.
+    /// The folder and its rows open their room as they land, so the list
+    /// below slides down instead of being drawn over. Its name is ready to
+    /// type over, as after New folder. Returns the carried rows' new rows.
     pub(super) fn drop_fold(
         &mut self,
         with: Dragged,
         rows: &[Dragged],
-        held_on: Option<Bounds<Pixels>>,
         cx: &mut Context<Self>,
     ) -> Vec<Dragged> {
         let spot = match with {
@@ -284,18 +281,19 @@ impl Shell {
         let (id, folder) = self.new_folder();
         self.layout.put_node(self.layout.active_space, folder, spot);
         let first = self.drop_on(Target::Into(id), with, cx);
-        let landed = rows
+        let landed: Vec<Dragged> = rows
             .iter()
             .filter_map(|row| self.drop_on(Target::Into(id), *row, cx))
             .collect();
-        if let Some(bounds) = held_on {
-            let mut motion = self.drag.motion.borrow_mut();
-            motion.seed(Mark::Row(Dragged::Node(id)), bounds.origin);
-            if let Some(first) = first {
-                let indent = point(px(drag::INDENT), px(0.));
-                motion.seed(Mark::Row(first), bounds.origin + indent);
-            }
+        let mut motion = self.drag.motion.borrow_mut();
+        // A pinned page held on keeps its row, which only steps in.
+        let new_rows = std::iter::once(Dragged::Node(id))
+            .chain(first.filter(|_| !matches!(with, Dragged::Node(_))))
+            .chain(landed.iter().copied());
+        for row in new_rows {
+            motion.open(Mark::Row(row));
         }
+        drop(motion);
         log(&format!(
             "ui: dropped {} rows into a new folder with {with:?}",
             rows.len()

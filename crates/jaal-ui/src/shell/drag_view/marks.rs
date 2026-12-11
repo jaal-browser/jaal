@@ -79,6 +79,10 @@ pub(in crate::shell) struct Motion {
     /// Where each of those is drawn on its flight, in window DIPs, as last
     /// prepainted: the card reads it while the frame's marks are empty.
     flights: HashMap<Mark, Point<Pixels>>,
+    /// Rows that open their own room as they land, a new folder's, and
+    /// since when: they grow from nothing on the row spring, so the rows
+    /// below are pushed down rather than drawn over.
+    opening: HashMap<Mark, Instant>,
 }
 
 struct Seed {
@@ -127,7 +131,10 @@ impl Motion {
             self.seeded.clear();
             self.carried.clear();
             self.flights.clear();
+            self.opening.clear();
         }
+        let open = crate::motion::duration(crate::motion::REORDER.duration);
+        self.opening.retain(|_, since| since.elapsed() < open);
         let frame = self.frame;
         self.seeds.retain(|_, seed| seed.frame + 3 > frame);
         self.marks.clear();
@@ -169,10 +176,17 @@ impl Motion {
                 self.carried.insert(mark);
             }
         }
+        // While rows open their room, the others follow the layout as it
+        // grows: a spring lagging behind it would draw them over the
+        // opening rows.
+        let follow = !self.opening.is_empty() && !self.carried.contains(&mark);
         let slid = self
             .springs
             .entry(mark)
             .or_insert_with(|| Slid::at(natural, frame));
+        if follow {
+            *slid = Slid::at(natural, frame);
+        }
         let gap = matches!(mark, Mark::Gap | Mark::TileGap);
         if slid.seen + 1 < frame || (gap && (slid.y.position - natural.y).abs() > GAP_SLIDE_LIMIT) {
             // Not drawn last frame: it arrives where it is.
@@ -229,6 +243,25 @@ impl Motion {
         self.carried.remove(&mark);
         self.flights.remove(&mark);
         self.seeded.insert(mark);
+    }
+
+    /// A dropped row that opens its room as it lands (`opened`).
+    pub(super) fn open(&mut self, mark: Mark) {
+        self.land(mark);
+        self.opening.insert(mark, Instant::now());
+    }
+
+    /// How much of its height an opening row has, 0 to 1, while it opens.
+    pub(in crate::shell) fn opened(&self, mark: Mark) -> Option<f32> {
+        let since = self.opening.get(&mark)?;
+        let length = crate::motion::duration(crate::motion::REORDER.duration);
+        let t = since.elapsed().as_secs_f32() / length.as_secs_f32();
+        (t < 1.).then(|| crate::motion::REORDER.ease(t).clamp(0., 1.))
+    }
+
+    /// Whether rows are opening, so frames must keep coming.
+    pub(super) fn opening(&self) -> bool {
+        !self.opening.is_empty()
     }
 
     /// Whether `mark` is a dropped row, landed or about to be.

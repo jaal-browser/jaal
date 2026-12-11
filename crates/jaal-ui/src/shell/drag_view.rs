@@ -233,7 +233,10 @@ impl Shell {
         {
             self.drag.leaving = None;
         }
-        if !self.drag.settling.is_empty() || self.drag.leaving.is_some() {
+        if !self.drag.settling.is_empty()
+            || self.drag.leaving.is_some()
+            || self.drag.motion.borrow().opening()
+        {
             window.request_animation_frame();
         }
         // The sidebar checks read that the favorites stay put while the
@@ -602,11 +605,10 @@ impl Shell {
             .lifted
             .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
             .map(|t| self.card_origin(&lift, t));
-        let held_on = fold.and_then(|with| self.drag.motion.borrow().drawn(Mark::Row(with)));
         self.settle_fold(lift.fold.as_ref(), fold.is_some());
         let landed: Vec<Dragged> = match (fold, target) {
             (Some(with), _) => {
-                let landed = self.drop_fold(with, &lift.rows, held_on, cx);
+                let landed = self.drop_fold(with, &lift.rows, cx);
                 self.save_layout();
                 landed
             }

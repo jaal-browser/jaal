@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_short_window_keeps_the_whole_picker_in_view() {
-        let client = (900, 546);
+        let client = (900, 500);
         let placed = placement(field(236.), 2, 244, client);
         assert_eq!(card_top(&placed) + picker_height(2), client.1 - PAGE_FRAME);
         assert!(placed.left.unwrap() + WIDTH + 2 * MARGIN <= client.0);

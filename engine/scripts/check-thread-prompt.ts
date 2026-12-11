@@ -71,7 +71,7 @@ async function start(theme: "light" | "dark") {
   rmSync(appSettings, { force: true });
   browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
-      ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
+      ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_FAKE: "slow-claude", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_URL: page, JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
     },
     stdout: "ignore", stderr: "ignore",
@@ -200,7 +200,44 @@ async function run(theme: "light" | "dark") {
     settings.provider === "codex" && settings.models?.codex === "gpt-6.2-astra" && settings.effort === "high",
     `provider ${settings.provider}, models ${JSON.stringify(settings.models)}, effort ${settings.effort}`);
   await capture(window, `${theme}-thread`);
+
+  // `/` lists jaal's commands, then the agent's and its skills.
+  before = current().length;
+  await thread.type("/");
+  await marker("ui: thread target slash-row-0 ", before);
+  await capture(window, `${theme}-slash`);
+  const rows = current().slice(before).match(/ui: thread target slash-row-\d+ /g) ?? [];
+  record(`thread prompt (${theme}): / lists jaal's commands, then the agent's and its skills`,
+    new Set(rows).size >= 6, `${new Set(rows).size} rows`);
+  await thread.key("esc");
+  await thread.key("backspace");
+
+  await queued(window, theme);
   await close(window.main.hwnd);
+}
+
+/** A Claude thread queues a follow-up typed while its turn runs. */
+async function queued(window: Window, theme: string) {
+  await newThread(window);
+  const thread = threadPage(window);
+  let before = current().length;
+  await thread.click("thread-model-chip");
+  await marker("ui: thread model picker opened", before);
+  // Left to the labs, down to Claude, right to its models, Enter on the
+  // first, Enter on its effort.
+  for (const name of ["left", "down", "right", "enter", "enter"]) await thread.key(name);
+  await marker("ui: thread model claude", before);
+  before = current().length;
+  await thread.type("Compare index funds and bonds over 30 years");
+  await thread.key("enter");
+  await waitFor("the Claude turn running", 15_000, () => current().slice(before).includes("ui: AI thread rendered running"));
+  before = current().length;
+  await thread.type("Also add a 5% row for a balanced fund");
+  await thread.key("enter");
+  await marker("ui: follow-up queued", before);
+  await marker("ui: thread target queued-0 ", before);
+  await capture(window, `${theme}-queued`);
+  record(`thread prompt (${theme}): a follow-up typed during a Claude turn waits above the box`, true, screenshots);
 }
 
 try {

@@ -384,6 +384,7 @@ impl Shell {
     ) {
         let queued = self.ai.queued.entry(id.to_owned()).or_default();
         queued.texts.push(text);
+        log("ui: follow-up queued");
         for attachment in attachments {
             if !queued
                 .attachments

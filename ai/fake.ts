@@ -332,6 +332,9 @@ export function fakeDrivers(root: string): Drivers {
   });
   return {
     codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, logged(root, fakeCodex())),
-    claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS, logged(root, replayClaude(claudeFixture))),
+    // slow-claude: a reply that takes half a minute, so a check can queue a
+    // follow-up while it runs.
+    claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS,
+      logged(root, replayClaude(claudeFixture, process.env.JAAL_AI_FAKE === "slow-claude" ? 1500 : 85))),
   };
 }

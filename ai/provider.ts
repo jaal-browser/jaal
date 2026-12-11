@@ -12,6 +12,23 @@ export type ProviderEvent =
   | { kind: "tool"; itemId: string; title: string; url?: string; status: "running" | "completed" | "failed" }
   | { kind: "terminal"; status: Terminal; error?: string; errorKind?: ErrorKind; resetsAt?: number };
 
+/** A quota failure, in the same words for every provider. `resetsAt` is in milliseconds. */
+export function usageLimit(name: string, resetsAt?: number): Extract<ProviderEvent, { kind: "terminal" }> {
+  return {
+    kind: "terminal", status: "failed", errorKind: "usage_limit", error: `You've reached your ${name} usage limit.`,
+    ...(resetsAt !== undefined && Number.isFinite(resetsAt) && resetsAt > 0 ? { resetsAt } : {}),
+  };
+}
+
+/** The failure a thread shows: a limit also says when it ends, with the day when that isn't soon. */
+export function failureText({ error, resetsAt }: Extract<ProviderEvent, { kind: "terminal" }>, now = Date.now()) {
+  if (!error || resetsAt === undefined || resetsAt <= now) return error;
+  const when = new Intl.DateTimeFormat(undefined, {
+    ...(resetsAt - now > 20 * 3_600_000 ? { weekday: "long" } : {}), hour: "numeric", minute: "2-digit",
+  }).format(resetsAt);
+  return `${error} It resets ${when}.`;
+}
+
 export interface ProviderTurn {
   steer(text: string): Promise<void>;
   interrupt(): Promise<void>;

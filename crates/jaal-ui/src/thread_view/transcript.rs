@@ -68,7 +68,7 @@ impl ThreadView {
     fn prompt_caption(&self, turn: &Turn) -> Option<AnyElement> {
         let theme = &self.theme;
         let sent = turn.sent.as_ref()?;
-        let model = self.model_name(&self.thread.provider, &sent.model);
+        let model = self.sent_model(sent);
         let when = (turn.started > 0)
             .then(|| crate::library::clock_12(turn.started / 1000, crate::library::local_offset()));
         Some(
@@ -159,7 +159,7 @@ impl ThreadView {
         let sent = turn.sent.as_ref()?;
         let theme = &self.theme;
         let ink_2 = theme.ink_2;
-        let model = self.model_name(&self.thread.provider, &sent.model);
+        let model = self.sent_model(sent);
         let open = self.sent_open.as_ref() == Some(&turn.run);
         let run = turn.run.clone();
         let text: SharedString = sent.text.clone().into();

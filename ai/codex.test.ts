@@ -71,7 +71,8 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
       store.record("local", "run-1", { kind: "delta", text, itemId: "reply" });
     }
     store.record("local", "run-1", { kind: "terminal", status: "completed" });
-    expect(store.begin("local", 2, "run-2", "Continue", "fake").native_id).toBe("native");
+    expect(store.continuation("local", "fake").nativeId).toBe("native");
+    store.begin("local", 2, "run-2", "Continue", "fake");
     store.shelve("local", true);
     expect(store.db.query("SELECT space,closed FROM threads").get()).toEqual({ space: 2, closed: 1 });
     expect(store.db.query("SELECT text FROM messages ORDER BY rowid").all()).toEqual([
@@ -115,7 +116,7 @@ test("the store keeps each step and the exact text a run sent", () => {
   const store = new Store(":memory:");
   try {
     const pages = [{ title: "Pricing", url: "https://vercel.com/pricing" }];
-    store.begin("local", 2, "run-1", "Compare", "codex", { model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+    store.begin("local", 2, "run-1", "Compare", "codex", { provider: "codex", model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
     store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searching the web", status: "running" });
     store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searched for \u201cx\u201d", status: "completed" });
     store.record("local", "run-1", { kind: "tool", itemId: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "running" });
@@ -125,7 +126,7 @@ test("the store keeps each step and the exact text a run sent", () => {
       { item_id: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "failed" },
     ]);
     expect(JSON.parse(store.db.query<{ sent: string }, []>("SELECT sent FROM runs").get()!.sent))
-      .toEqual({ model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+      .toEqual({ provider: "codex", model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
     expect(store.db.query("SELECT model FROM threads").get()).toEqual({ model: "gpt-6.2-sol" });
   } finally {
     store.db.close();
@@ -223,12 +224,12 @@ test("turn/start carries the chosen effort, low when none was sent, the fast tie
         instructions.set(id, params.developerInstructions);
         result({ thread: { id } });
       } else if (method === "turn/start") {
-        const { threadId, effort, serviceTier } = params;
+        const { threadId, effort, serviceTier, model } = params;
         const turn = { id: "turn-" + threadId, status: "completed" };
         result({ turn });
         send({ method: "turn/started", params: { threadId, turn } });
         send({ method: "item/agentMessage/delta", params: { threadId, turnId: turn.id, itemId: "reply",
-          delta: JSON.stringify({ effort: effort ?? null, tier: serviceTier ?? null, instructions: instructions.get(threadId) }) } });
+          delta: JSON.stringify({ effort: effort ?? null, tier: serviceTier ?? null, instructions: instructions.get(threadId), model }) } });
         send({ method: "turn/completed", params: { threadId, turn } });
       } else if (method !== "initialized") throw new Error("Unexpected request " + method);
     }
@@ -236,8 +237,8 @@ test("turn/start carries the chosen effort, low when none was sent, the fast tie
   const codex = createCodex((_args, cwd, env) => Bun.spawn([process.execPath, "-e", server], {
     cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
   }));
-  const ask = (input: { effort?: string; fast?: boolean; smallJob?: boolean; instructions?: string }) =>
-    new Promise<{ effort: string | null; tier: string | null; instructions: string }>((resolve, reject) => {
+  const ask = (input: { nativeId?: string; model?: string; effort?: string; fast?: boolean; smallJob?: boolean; instructions?: string }) =>
+    new Promise<{ effort: string | null; tier: string | null; instructions: string; model?: string }>((resolve, reject) => {
       let text = "";
       const turn = codex.driver.start({
         cwd: ".", prompt: "A question", nativeId: null, ...input, emit(event) {
@@ -253,6 +254,7 @@ test("turn/start carries the chosen effort, low when none was sent, the fast tie
   try {
     expect((await ask({ effort: "high" })).effort).toBe("high");
     expect((await ask({})).effort).toBe("low");
+    expect((await ask({ nativeId: "thread-1", model: "gpt-6-luna" })).model).toBe("gpt-6-luna");
     expect((await ask({})).tier).toBeNull();
     expect((await ask({ fast: true })).tier).toBe("fast");
     expect(await ask({ smallJob: true, instructions: "Name this thread." }))
@@ -260,6 +262,29 @@ test("turn/start carries the chosen effort, low when none was sent, the fast tie
   } finally {
     codex.close();
   }
+});
+
+test("a spent ChatGPT quota is a usage limit that names the window's reset", async () => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 3_600;
+  const fail = (codexErrorInfo: unknown, limits?: Frame) => new Promise<ProviderEvent>((done) => {
+    const protocol = codexProtocol((frame) => {
+      if (frame.method === "account/rateLimits/read") {
+        protocol.ingestFrame(limits ? { id: frame.id, result: limits } : { id: frame.id, error: { message: "Offline" } });
+      }
+    }, (event) => { if (event.kind === "terminal") done(event); });
+    protocol.session("t");
+    protocol.ingestFrame({ method: "turn/started", params: { threadId: "t", turn: { id: "1" } } });
+    protocol.ingestFrame({ method: "turn/completed", params: { threadId: "t", turn: {
+      id: "1", status: "failed", error: { message: "Codex said no", codexErrorInfo } } } });
+  });
+  const limits = { rateLimits: {
+    primary: { usedPercent: 100, resetsAt }, secondary: { usedPercent: 40, resetsAt: resetsAt + 500_000 } } };
+  expect(await fail("usageLimitExceeded", limits)).toMatchObject({ errorKind: "usage_limit", resetsAt: resetsAt * 1000 });
+  expect(await fail({ responseTooManyFailedAttempts: { httpStatusCode: 429 } })).toEqual({
+    kind: "terminal", status: "failed", errorKind: "usage_limit", error: "You've reached your ChatGPT usage limit." });
+  expect(await fail("unauthorized")).toMatchObject({ errorKind: "auth" });
+  expect(await fail({ responseTooManyFailedAttempts: { httpStatusCode: 502 } }))
+    .toEqual({ kind: "terminal", status: "failed", error: "Codex said no" });
 });
 
 test("Codex models list their efforts lowest first, without none, and their default", () => {

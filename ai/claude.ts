@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EffortLevel, Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
+import { type Model, type ProbeResult, type ProviderDriver, type ProviderEvent, usageLimit } from "./provider";
 
 /** The SDK spawns a real executable: it can't run the npm `.cmd` launcher. */
 function claudeExecutable(): string {
@@ -92,11 +92,7 @@ export function claudeProtocol(emit: (event: ProviderEvent) => void, onTurnStart
   const failure = (error: string): Terminal => {
     if (!limit && !LIMIT_TEXT.test(error)) return { kind: "terminal", status: "failed", error };
     const stamp = limit?.resetsAt ?? Number(/\|(\d{9,})/.exec(error)?.[1]);
-    return {
-      kind: "terminal", status: "failed", errorKind: "usage_limit",
-      error: "You've reached your Claude usage limit.",
-      ...(Number.isFinite(stamp) && stamp > 0 ? { resetsAt: millis(stamp) } : {}),
-    };
+    return usageLimit("Claude", millis(stamp));
   };
   return {
     finish,

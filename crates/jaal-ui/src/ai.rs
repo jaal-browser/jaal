@@ -144,6 +144,9 @@ pub(crate) struct Step {
 /// The exact text that left the device for one run, and the pages in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub(crate) struct Sent {
+    /// The lab it ran on, since a thread can switch. Empty in older stores.
+    #[serde(default)]
+    pub provider: String,
     pub model: String,
     pub text: String,
     pub pages: Vec<SentPage>,

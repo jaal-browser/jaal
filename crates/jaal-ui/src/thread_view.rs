@@ -261,16 +261,6 @@ impl ThreadView {
         cx.notify();
     }
 
-    fn sync_instances(&mut self) {
-        self.instances = self
-            .context
-            .instances
-            .iter()
-            .filter(|instance| !self.started || instance.id == self.thread.provider)
-            .cloned()
-            .collect();
-    }
-
     pub fn error(&mut self, error: String, cx: &mut Context<Self>) {
         self.request_error = Some(error);
         cx.notify();
@@ -285,10 +275,14 @@ impl ThreadView {
         self.thread.provider == "outside"
     }
 
-    /// Nothing to run a prompt on: the accounts are known and none is
-    /// signed in.
+    /// Nothing to run a prompt on: the accounts are known and the picked
+    /// model's isn't signed in. Picking another lab's model also answers it.
     fn needs_account(&self) -> bool {
-        self.context.accounts_known && self.instances.is_empty()
+        self.context.accounts_known
+            && !self
+                .instances
+                .iter()
+                .any(|instance| instance.id == self.pick.choice.provider)
     }
 
     fn can_compose(&self) -> bool {

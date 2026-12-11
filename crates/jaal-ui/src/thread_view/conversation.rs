@@ -149,6 +149,16 @@ impl ThreadView {
             })
     }
 
+    /// The model one run went to, which may not be the thread's current one.
+    pub(super) fn sent_model(&self, sent: &crate::ai::Sent) -> String {
+        let provider = if sent.provider.is_empty() {
+            &self.thread.provider
+        } else {
+            &sent.provider
+        };
+        self.model_name(provider, &sent.model)
+    }
+
     /// The scroll's children, each one lane of the reading column.
     fn lanes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme.clone();

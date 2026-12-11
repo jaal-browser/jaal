@@ -84,6 +84,7 @@ fn step(title: &str, url: Option<&str>, status: &str) -> Step {
 
 fn sent(model: &str, text: &str, pages: &[(&str, &str)]) -> Option<Sent> {
     Some(Sent {
+        provider: String::new(),
         model: model.into(),
         text: text.into(),
         pages: pages

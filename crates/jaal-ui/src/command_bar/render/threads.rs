@@ -16,7 +16,7 @@ const BADGE: f32 = 32.;
 impl CommandBar {
     pub(super) fn render_thread(&self, thread: &ThreadRow, selected: bool) -> gpui::Div {
         let theme = &self.theme;
-        let logo = crate::ai::model_menu::logo(&thread.provider, theme.dark, size::ICON);
+        let logo = crate::ai::model_menu::logo(&thread.provider, theme, size::ICON);
         let lead = if thread.top {
             // As a top hit the mark sits on a plate the size of New thread's.
             div()

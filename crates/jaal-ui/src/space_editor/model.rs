@@ -141,7 +141,7 @@ impl SpaceEditor {
                         .text_color(theme.ink)
                         .children(
                             own.as_ref()
-                                .map(|choice| logo(&choice.provider, theme.dark, 12.)),
+                                .map(|choice| logo(&choice.provider, theme, 12.)),
                         )
                         .child(div().max_w(px(150.)).truncate().child(name))
                         .child(

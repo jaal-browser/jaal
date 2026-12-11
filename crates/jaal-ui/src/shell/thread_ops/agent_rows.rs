@@ -255,7 +255,7 @@ impl Shell {
             .when(!selected, |row| row.hover(move |row| row.bg(hover)))
             .children(fixture_target("thread"))
             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-            .child(thread_mark(&thread.provider, theme))
+            .child(ai::model_menu::logo(&thread.provider, theme, size::ICON))
             .child(
                 div()
                     .flex_1()
@@ -651,20 +651,6 @@ fn spinner(theme: &Theme) -> AnyElement {
         (now % SPIN_TURN_MS) as f32 / SPIN_TURN_MS as f32
     };
     ring(theme.line, theme.ink_2, turn).into_any_element()
-}
-
-/// The lab's logo for Codex and Claude. An outside agent or a test provider
-/// has no lab jaal knows, and wears the AI mark.
-fn thread_mark(provider: &str, theme: &Theme) -> AnyElement {
-    match provider {
-        "claude" | "codex" => ai::model_menu::logo(provider, theme.dark, size::ICON),
-        _ => svg()
-            .path(icons::SPARKLE)
-            .size(px(size::ICON))
-            .flex_none()
-            .text_color(theme.ink_2)
-            .into_any_element(),
-    }
 }
 
 fn ring(track: Rgba, arc: Rgba, turn: f32) -> impl IntoElement {

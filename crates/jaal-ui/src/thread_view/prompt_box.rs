@@ -590,7 +590,7 @@ impl ThreadView {
         });
         chip.child(crate::ai::model_menu::logo(
             &self.pick.choice.provider,
-            theme.dark,
+            theme,
             size::ICON - 1.,
         ))
         .child(div().strong().text_color(theme.ink).child(name))

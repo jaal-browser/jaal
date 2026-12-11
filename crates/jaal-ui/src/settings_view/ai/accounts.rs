@@ -231,7 +231,7 @@ impl SettingsView {
             .rounded(px(radius::MEDIUM))
             .bg(theme.fill)
             .when(!enabled || !ai_on, |tile| tile.opacity(0.5))
-            .child(logo(provider, theme.dark, 18.))
+            .child(logo(provider, theme, 18.))
             .into_any_element();
         let state = match status {
             Some(Status::SignedIn) => "signedIn",

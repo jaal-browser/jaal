@@ -411,7 +411,7 @@ impl<V: 'static> Panel<'_, V> {
                     })
                     .when(focused, |lab| lab.border_1().border_color(theme.accent))
                     .hover(|lab| lab.bg(theme.fill_hover))
-                    .child(logo(&instance.id, theme.dark, size::ICON + 2.))
+                    .child(logo(&instance.id, theme, size::ICON + 2.))
                     .children((self.trace)(format!("picker-lab-{}", instance.id)))
                     .when(on, |lab| {
                         lab.child(
@@ -565,7 +565,7 @@ impl<V: 'static> Panel<'_, V> {
             .cursor_pointer()
             .when(focused, |row| row.bg(theme.selected))
             .hover(|row| row.bg(theme.fill_hover))
-            .child(logo(&instance.id, theme.dark, size::ICON))
+            .child(logo(&instance.id, theme, size::ICON))
             .children((self.trace)(format!(
                 "picker-model-{}-{}",
                 instance.id, model.id

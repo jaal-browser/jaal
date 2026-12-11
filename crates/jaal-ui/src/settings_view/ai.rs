@@ -407,7 +407,7 @@ impl SettingsView {
                 .hover(|style| style.bg(theme.fill_hover))
                 .cursor_pointer()
                 .body()
-                .child(logo(&choice.provider, theme.dark, 14.))
+                .child(logo(&choice.provider, theme, 14.))
                 .child(
                     div()
                         .max_w(px(180.))

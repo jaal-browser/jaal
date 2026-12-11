@@ -81,7 +81,7 @@ impl ThreadView {
                 .text_color(theme.ink_3)
                 .child(crate::ai::model_menu::logo(
                     self.sent_provider(sent),
-                    theme.dark,
+                    theme,
                     size::ICON - 4.,
                 ))
                 .child(match when {

@@ -10,14 +10,14 @@ use super::providers::{Choice, Instance};
 use crate::{
     icons,
     space_icon::colored_svg,
-    theme::{Theme, TypeScale, oklch, radius, size, space},
+    theme::{Theme, TypeScale, radius, size, space},
 };
 
 /// The provider's own mark, from T3 Code (third_party/t3code). Codex's is
 /// one color, drawn for each theme; Claude's keeps its color in both. Any
 /// other provider wears the AI mark.
-pub(crate) fn logo(provider: &str, dark: bool, size: f32) -> AnyElement {
-    let svg: &str = match (provider, dark) {
+pub(crate) fn logo(provider: &str, theme: &Theme, size: f32) -> AnyElement {
+    let svg: &str = match (provider, theme.dark) {
         ("claude", _) => include_str!("logos/claude.svg"),
         ("codex", true) => include_str!("logos/codex-dark.svg"),
         ("codex", false) => include_str!("logos/codex-light.svg"),
@@ -26,7 +26,7 @@ pub(crate) fn logo(provider: &str, dark: bool, size: f32) -> AnyElement {
                 .path(icons::SPARKLE)
                 .size(px(size))
                 .flex_none()
-                .text_color(oklch(if dark { 0.8 } else { 0.38 }, 0., 0., 1.))
+                .text_color(theme.ink_2)
                 .into_any_element();
         }
     };
@@ -150,7 +150,7 @@ impl Menu<'_> {
                     .caption()
                     .strong()
                     .text_color(theme.ink_3)
-                    .child(logo(&provider, theme.dark, 12.))
+                    .child(logo(&provider, theme, 12.))
                     .child(instance.name.clone())
                     .into_any_element(),
             );

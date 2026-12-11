@@ -79,7 +79,7 @@ impl SettingsView {
                 .body()
                 .child(logo(
                     &self.current_choice().provider,
-                    theme.dark,
+                    theme,
                     size::ICON - 2.,
                 ))
                 .child(div().max_w(px(180.)).truncate().child(name))

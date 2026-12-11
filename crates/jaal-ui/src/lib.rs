@@ -31,6 +31,8 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+#[cfg(target_os = "windows")]
+mod agent_guard_check;
 mod ai;
 mod bar_model;
 #[cfg(target_os = "windows")]
@@ -67,6 +69,8 @@ pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
+#[cfg(target_os = "windows")]
+mod sub_profile_check;
 mod swipe;
 #[cfg(windows)]
 mod taskbar;

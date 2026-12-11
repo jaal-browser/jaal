@@ -124,4 +124,9 @@ jaal_status Engine::HistoryDeleteUrl(jaal_handle handle, const char* raw_url) {
   return JAAL_OK;
 }
 
+jaal_status ApiHistoryDeleteUrl(jaal_handle window, const char* url) {
+  ScopedApiCall call;
+  return Engine::Get().HistoryDeleteUrl(window, url);
+}
+
 }  // namespace jaal

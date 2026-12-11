@@ -59,6 +59,10 @@
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
+#   win-input.ps1 childat <hwnd> <x> <y>   -> "hwnd class" of the direct child a real
+#                                          click at that client pixel reaches: the
+#                                          topmost visible one there that doesn't
+#                                          answer WM_NCHITTEST with HTTRANSPARENT
 #   win-input.ps1 keyboardfocus <hwnd>     -> the window with keyboard focus in
 #                                          that window's thread, or 0
 #   win-input.ps1 activatebehind <hwnd>    makes the window its thread's active

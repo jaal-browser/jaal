@@ -2,6 +2,7 @@
 //! Only runs with setup skipped and the named loopback fixture open.
 
 use crate::log;
+use crate::sub_profile_check::SubProfileCheck;
 use jaal_engine::{
     AgentOverlay, BrowserActionPhase, BrowserLease, Engine, Error, Event, Tab, Window,
 };
@@ -24,6 +25,7 @@ pub(crate) struct Check {
     held_id: Option<String>,
     restart_approval: bool,
     initial: Option<(Window, BrowserLease, bool)>,
+    sub_profile: Option<SubProfileCheck>,
 }
 
 impl Check {
@@ -47,10 +49,14 @@ impl Check {
                 held_id: None,
                 restart_approval: false,
                 initial: None,
+                sub_profile: None,
             })
     }
 
     pub(crate) fn on_event(&mut self, event: &Event) {
+        if let Some(jars) = &mut self.sub_profile {
+            check(jars.on_event(event));
+        }
         match event {
             Event::TabState(state) | Event::TabInserted(state) if !state.loading => {
                 self.on_page(state);
@@ -147,6 +153,11 @@ impl Check {
             check(self.start(state.tab));
             if let Some(window) = state.window {
                 check(self.start_initial(window, true));
+                let base = self.approval_url.trim_end_matches("/approval");
+                check(
+                    SubProfileCheck::start(self.engine, base, window)
+                        .map(|jars| self.sub_profile = Some(jars)),
+                );
             }
         } else if state.url == self.next && state.title == "New fixture document" {
             let pending = self.navigating.borrow_mut().take();

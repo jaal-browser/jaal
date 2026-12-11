@@ -20,6 +20,8 @@ let agentDown = false;
 let takeoverReady = false;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
+// The cookies each `/jar?who=` visit sent.
+const jars = new Map<string, string>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
   "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write",
   "/worker-before-write", "/worker-after-write"]);
@@ -37,6 +39,13 @@ const fixture = Bun.serve({
       bodies.push(await request.text());
       received.set(path, bodies);
       return new Response(null, { status: 204 });
+    }
+    if (path === "/jar") {
+      const who = new URL(request.url).searchParams.get("who") ?? "";
+      jars.set(who, request.headers.get("cookie") ?? "");
+      return new Response(`<!doctype html><title>Jar ${who}</title>`, {
+        headers: { "content-type": "text/html", "set-cookie": `jar-${who}=1; Path=/; Max-Age=3600` },
+      });
     }
     if (path === "/approval-next") {
       if (step === "register-worker") workerRegistrationAt ??= performance.now();
@@ -252,6 +261,16 @@ try {
       !!button && !!newButton && button.ref !== newButton.ref && stale.stopped === "stale_ref" &&
       stale.diffs.length === 0 && after.nodes.some((node) => node.ref === newButton.ref && node.name === "Mark ready"),
       JSON.stringify({ old: button?.ref, next: newButton?.ref, stale }));
+
+    await waitFor("the sub-profile visits", 30_000, () => line("sub-profile done "));
+    record("sub-profile: its tabs share cookies and can be leased",
+      jars.get("first") === "" && jars.get("again") === "jar-first=1" &&
+      line("sub-profile leased ") === "true", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: the user's windows and the next sub-profile see none of its cookies",
+      jars.get("user") === "" && jars.get("after") === "", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: closing one refuses a regular window",
+      line("sub-profile close of a regular window ") === "Err(Denied)",
+      line("sub-profile close of a regular window ") ?? "missing reply");
 
     const firstForm = await json("initial auto-form");
     const firstFetch = await json("initial auto-fetch");

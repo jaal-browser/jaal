@@ -82,3 +82,12 @@
   jaal_status (*vault_fill_value)(jaal_handle tab, uint64_t epoch,
                                   const char* ref, const char* value,
                                   jaal_browser_reply reply, void* user_data);
+
+  // 1.30. Opens an unfocused window in a new sub-profile of `window`'s
+  // profile: cookies and storage of its own, apart from the user's and every
+  // other sub-profile's, with the profile's saved passwords. Leases and vault
+  // fills work in its tabs. JAAL_ERR_DENIED from a private window.
+  // sub_profile_close closes every window of `window`'s sub-profile without
+  // asking its pages and deletes its data, as closing its last window does.
+  jaal_status (*sub_profile_open)(jaal_handle window, jaal_handle* out_window);
+  jaal_status (*sub_profile_close)(jaal_handle window);

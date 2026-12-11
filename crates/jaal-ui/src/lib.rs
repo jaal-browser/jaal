@@ -67,6 +67,8 @@ pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
+#[cfg(target_os = "windows")]
+mod sub_profile_check;
 mod swipe;
 #[cfg(windows)]
 mod taskbar;

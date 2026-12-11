@@ -27,6 +27,7 @@
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "jaal/agent_overlay.h"
+#include "jaal/sub_profile.h"
 #include "jaal/vault.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
@@ -84,7 +85,7 @@ jaal_status BrowserService::Start(uint64_t epoch,
                        LeasableUrl(*initial_url) &&
                        (frame->GetLastCommittedURL().IsAboutBlank() ||
                         frame->GetLastCommittedURL().is_empty());
-  if (web_contents()->GetBrowserContext()->IsOffTheRecord() ||
+  if (IsPrivateProfile(web_contents()->GetBrowserContext()) ||
       (!opening && (!LeasableUrl(frame->GetLastCommittedURL()) ||
                     frame->GetLastCommittedOrigin().opaque()))) {
     return JAAL_ERR_DENIED;

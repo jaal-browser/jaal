@@ -175,7 +175,9 @@ export async function checkServer(secrets: SecretStore, name: string, config: Mc
         ? { ...base, state: "error", detail: "The server turned down its Authorization header." }
         : { ...base, state: "needsSignIn", detail: signedIn ? "The sign-in expired. Sign in again." : "Sign in so threads can use it." };
     }
-    if (message === "timeout" || /ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|ENOENT/i.test(message)) {
+    // Windows starts a command through cmd.exe, which exits when there is no such command.
+    const exited = !isHttp(config) && /connection closed/i.test(message);
+    if (exited || message === "timeout" || /ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|ENOENT/i.test(message)) {
       return { ...base, state: "unreachable", detail: isHttp(config) ? "Couldn't reach it." : `Couldn't start ${config.command}.` };
     }
     return { ...base, state: "error", detail: message.slice(0, 200) };

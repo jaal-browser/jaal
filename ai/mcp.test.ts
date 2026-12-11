@@ -129,8 +129,10 @@ test("a server that answers 401 needs a sign-in, unless it was sent a header", a
   }
 });
 
-test("a server that isn't listening is unreachable", async () => {
+test("a server that isn't listening or can't start is unreachable", async () => {
   expect(await checkServer(memoryStore(), "gone", { type: "http", url: "http://127.0.0.1:9/mcp" })).toMatchObject({ state: "unreachable" });
+  expect(await checkServer(memoryStore(), "gone", { command: "jaal-check-no-such-server" }))
+    .toMatchObject({ state: "unreachable", detail: "Couldn't start jaal-check-no-such-server." });
 });
 
 test("a renamed server's secrets move, dropped ones go, and a bad key changes nothing", () => {

@@ -1,8 +1,10 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_live_view;
 mod browser_service;
 mod site_data;
+mod tab_close;
 mod vault;
 use super::*;
 use std::cell::RefCell;
@@ -909,8 +911,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
         kind: sys::jaal_event_kind(77),
         ..Default::default()
     };
-    // SAFETY: the events and their strings are valid for each call, as the
-    // engine guarantees.
+    // SAFETY: the engine keeps the events and their strings valid for each call.
     unsafe {
         sink(user_data, &state);
         sink(user_data, &removed);
@@ -942,6 +943,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 muted: false,
                 zoom_percent: 100,
                 crash: Crash::None,
+                opener_lease: None,
             }),
             Event::TabRemoved {
                 tab: Tab(sys::jaal_handle {
@@ -1698,8 +1700,6 @@ fn inserted_and_moved_tabs_carry_their_index_and_an_older_engine_none() {
     );
     assert!(matches!(&seen[2], Event::TabInserted(state) if state.index.is_none()));
 }
-
-mod tab_close;
 
 #[test]
 fn tab_command_passes_chromes_command_and_reports_one_turned_off() {

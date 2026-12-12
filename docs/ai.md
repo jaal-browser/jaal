@@ -322,7 +322,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event, a user-edit event during a pause, and calls to style the overlay, list the person's changes and resume the lease. The [A4c spec](design/2026-12-08/a4c-live-view.md) names them. They take the first free ABI minor on main when the work starts.
+- **Engine addition.** ABI 1.27 adds action and user-edit events, the agent overlay, the paused change list and lease resume. Action events carry the tab, lease epoch, action kind, phase and viewport rectangle. Resume gives the tab a new lease epoch.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets

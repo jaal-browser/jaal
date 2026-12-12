@@ -22,8 +22,9 @@ class DevToolsAgentHostImpl;
 CONTENT_EXPORT void SetFailClosedFetchDetach(DevToolsAgentHostClient* client,
                                             bool enabled);
 
-// One guarded lease per profile and origin. Worker subresource factories
-// consult this while their fail-closed Fetch session is being installed.
+// One guard per profile and origin, which every guarded tab on that site
+// shares (jaal::SiteWorkerGuard). Worker subresource factories consult this
+// while their fail-closed Fetch session is being installed.
 CONTENT_EXPORT bool BeginGuardingServiceWorkers(const BrowserContext* context,
                                                 const url::Origin& origin);
 CONTENT_EXPORT void EndGuardingServiceWorkers(const BrowserContext* context,

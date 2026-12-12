@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/upgrade_detector/upgrade_detector_impl.cc b/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
+index 2805ed52e2e0c8c4cf7772609e4b4df0fe2fed2c..cb58b6f7aef45be71f418b0c4c254574a96dd528 100644
+--- a/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
++++ b/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
+@@ -222,7 +222,7 @@ void UpgradeDetectorImpl::DoCalculateThresholds() {
+ 
+ void UpgradeDetectorImpl::StartOutdatedBuildDetector() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  static BASE_FEATURE(kOutdatedBuildDetector, base::FEATURE_ENABLED_BY_DEFAULT);
++  static BASE_FEATURE(kOutdatedBuildDetector, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+   if (!base::FeatureList::IsEnabled(kOutdatedBuildDetector))
+     return;

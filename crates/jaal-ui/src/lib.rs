@@ -34,6 +34,8 @@
 //!   UI settings used by `engine/scripts/bench.ts`.
 
 mod agent_bar;
+#[cfg(target_os = "windows")]
+mod agent_guard_check;
 mod ai;
 mod ask;
 mod bar_model;
@@ -73,6 +75,8 @@ pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
+#[cfg(target_os = "windows")]
+mod sub_profile_check;
 mod swipe;
 mod tab_ask;
 #[cfg(windows)]

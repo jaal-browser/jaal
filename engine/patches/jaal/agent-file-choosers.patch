@@ -1,0 +1,66 @@
+diff --git a/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc b/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
+--- a/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
++++ b/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
+@@ -58,6 +58,7 @@
+ #include "components/permissions/permission_decision_auto_blocker.h"
+ #include "components/permissions/permission_uma_util.h"
+ #include "components/permissions/permission_util.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "components/safe_browsing/buildflags.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -2606,9 +2607,14 @@ void ChromeFileSystemAccessPermissionContext::PerformAfterWriteChecks(
+ #endif
+ }
+ 
++JaalRefuseFilePickerHook g_jaal_refuse_file_picker = nullptr;
++
+ base::expected<void, std::string>
+ ChromeFileSystemAccessPermissionContext::CanShowFilePicker(
+     content::RenderFrameHost* rfh) {
++  if (g_jaal_refuse_file_picker && g_jaal_refuse_file_picker(rfh)) {
++    return base::unexpected(kDefaultNotAllowedMessage);
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE) && BUILDFLAG(ENABLE_GUEST_VIEW)
+   // Because permission is scoped to profile, <webview> and <controlledframe>,
+   // despite having isolated StoragePartition, will share File System Access
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -188,6 +188,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/widget_type.h"
+ #include "ipc/constants.mojom.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "media/base/media_switches.h"
+ #include "net/base/url_util.h"
+ #include "net/http/http_util.h"
+@@ -9969,6 +9970,12 @@ void WebContentsImpl::RunBeforeUnloadConfirm(
+   }
+ }
+ 
++}  // namespace content
++
++JaalRunFileChooserHook g_jaal_run_file_chooser = nullptr;
++
++namespace content {
++
+ void WebContentsImpl::RunFileChooser(
+     base::WeakPtr<FileChooserImpl> file_chooser,
+     RenderFrameHostImpl* render_frame_host,
+@@ -9980,6 +9987,15 @@ void WebContentsImpl::RunFileChooser(
+   absl::Cleanup cancel_chooser = [&listener] {
+     listener->FileSelectionCanceled();
+   };
++  // jaal: an agent's page asks jaal for its files and never opens a dialog.
++  // Agents work in background tabs, which the checks below turn away.
++  if (g_jaal_run_file_chooser && render_frame_host) {
++    scoped_refptr<FileSelectListener> taken = listener;
++    if (g_jaal_run_file_chooser(render_frame_host, taken, params)) {
++      std::move(cancel_chooser).Cancel();
++      return;
++    }
++  }
+   if (visibility_ == Visibility::HIDDEN) {
+     // Do not allow background tab to open file chooser.
+     return;

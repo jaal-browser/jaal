@@ -4,6 +4,7 @@ pub(crate) mod demo;
 pub(crate) mod model_menu;
 pub(crate) mod picker;
 pub(crate) mod providers;
+pub(crate) mod tools;
 #[cfg(windows)]
 mod windows;
 

@@ -8,7 +8,8 @@
 #   win-input.ps1 key <chord>              one key or chord to the focused window:
 #                                          esc, enter, f11, a, ctrl+t, alt+f4, win+up
 #   win-input.ps1 type <text>              types the text into the focused window
-#   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
+#   win-input.ps1 place <hwnd> <x> <y> <w> <h> [any]   moves and resizes the window;
+#                                          any: to a size larger than the screen too
 #   win-input.ps1 show <hwnd> <minimize|maximize|restore|minimizeinactive|showinactive>
 #                                          the inactive two minimize and restore
 #                                          without activating any window
@@ -431,8 +432,11 @@ public static class JaalMonitor {
     foreach ($unit in $A.ToCharArray()) { [JaalWin]::TypeUnit($unit); Start-Sleep -Milliseconds 12 }
   }
   "place" {
-    # SWP_NOZORDER | SWP_NOACTIVATE
-    [void][JaalWin]::SetWindowPos([IntPtr][long]$A, [IntPtr]::Zero, [int]$B, [int]$C, [int]$D, [int]$E, 0x0004 -bor 0x0010)
+    # SWP_NOZORDER | SWP_NOACTIVATE, and SWP_NOSENDCHANGING keeps Windows
+    # from holding the window to the screen's size.
+    $flags = 0x0004 -bor 0x0010
+    if ($F -eq "any") { $flags = $flags -bor 0x0400 }
+    [void][JaalWin]::SetWindowPos([IntPtr][long]$A, [IntPtr]::Zero, [int]$B, [int]$C, [int]$D, [int]$E, $flags)
   }
   "show" {
     $cmd = @{ minimize = 6; maximize = 3; restore = 9; showinactive = 4; minimizeinactive = 7 }[$B]

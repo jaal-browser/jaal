@@ -2,9 +2,7 @@
 //! with the thread page's picker, and whether a pick in a thread replaces
 //! them.
 
-use gpui::{
-    AnyElement, Context, Corner, FocusHandle, Window, anchored, deferred, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, FocusHandle, Window, div, prelude::*, px};
 
 use super::super::{SettingsView, trace};
 use crate::{
@@ -58,7 +56,7 @@ impl SettingsView {
             "New threads start on it. A space can pick its own in its editor."
         };
         let control = if instances.is_empty() {
-            self.caption_text("Sign in to an account first")
+            self.caption_line("Sign in to an account first")
         } else {
             let (name, effort) = self.default_pick().label(&instances);
             let button = div()
@@ -113,36 +111,25 @@ impl SettingsView {
                 ),
                 _ => None,
             };
-            div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .child(button)
-                .children(panel.map(|panel| {
-                    deferred(
-                        anchored()
-                            .anchor(Corner::TopRight)
-                            .snap_to_window_with_margin(px(space::S2))
-                            .child(
-                                div()
-                                    .mt(px(space::S1))
-                                    .occlude()
-                                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                        this.model_menu = None;
-                                        cx.notify();
-                                    }))
-                                    .child(panel),
-                            ),
-                    )
-                    .with_priority(1)
-                }))
-                .into_any_element()
+            let panel = panel.map(|panel| {
+                div()
+                    .mt(px(space::S1))
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.model_menu = None;
+                        cx.notify();
+                    }))
+                    .child(panel)
+                    .into_any_element()
+            });
+            self.dropdown(button, panel)
         };
         self.ai_row(
             Setting::DefaultModel,
             None,
-            div().body().child("Default model").into_any_element(),
-            self.caption_text(detail),
+            self.plain_name("Default model"),
+            self.caption_line(detail),
+            None,
             vec![control],
         )
     }
@@ -201,13 +188,11 @@ impl SettingsView {
         self.ai_row(
             Setting::AiLastPick,
             None,
-            div()
-                .body()
-                .child("Use the last model and reasoning I picked")
-                .into_any_element(),
-            self.caption_text(
+            self.plain_name("Use the last model and reasoning I picked"),
+            self.caption_line(
                 "A pick in a thread's model chip becomes the default for the next one.",
             ),
+            None,
             vec![
                 self.switch(Setting::AiLastPick, on, true, cx)
                     .children(trace(format!("ai-last-pick-{on}")))

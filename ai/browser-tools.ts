@@ -1,5 +1,5 @@
 import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-tools";
-import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
+import type { BrowserSandbox, HostCall, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import outsideBrowserTools from "./browser-tools.json";
 import {
@@ -300,6 +300,7 @@ export function browserToolHandler(
   sandbox?: BrowserSandbox,
   lifetime = new AbortController().signal,
   memory: ScriptMemory = {},
+  outside = false,
 ) {
   const pages = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
@@ -500,7 +501,7 @@ export function browserToolHandler(
 
   async function fixed(name: unknown, input: unknown): Promise<BrowserToolResult> {
     try {
-      const call = parseBrowserTool(name, input);
+      const call = parseBrowserTool(name, input, outside);
       if (!("tab" in call) || call.method === "request_takeover" || call.method === "sign_in") {
         return await present(call);
       }
@@ -535,31 +536,7 @@ export function browserToolHandler(
         throw new Error("Expected a script of up to 32 KiB");
       }
       const signal = AbortSignal.any([lifetime, AbortSignal.timeout(60_000)]);
-      let calls = 0;
-      const result = await sandbox(args.script, signal, async (method, input, active) => {
-        if (++calls > 64) return { error: "Browser script reached its 64-call limit" };
-        const args = record(input);
-        if (method === "wait") {
-          exact(args, ["milliseconds"]);
-          const ms = args.milliseconds;
-          if (typeof ms !== "number" || !Number.isInteger(ms) || ms < 0 || ms > 2000) {
-            return { error: "Use a wait between 0 and 2000 milliseconds" };
-          }
-          await Bun.sleep(ms);
-          return { text: "" };
-        }
-        if (method === "request_takeover") {
-          if (typeof args.reason !== "string" || args.reason.length > 128) return { error: "Invalid takeover reason" };
-          delete args.reason;
-        }
-        active.throwIfAborted();
-        const reply = await fixed(method, { ...args, title: step });
-        const text = reply.content[0]?.text;
-        if (!text || reply.isError || text.startsWith("Browser action blocked (")) {
-          return { error: text ?? "Browser call returned no text" };
-        }
-        return { text };
-      }, memory);
+      const result = await sandbox(args.script, signal, scriptHost(fixed, step, 64), memory);
       const value: unknown = JSON.parse(result);
       const text = typeof value === "string" ? value : result;
       return textResult(tokens(text) <= 1000 ? text : "[? browser script output exceeded 1000 tokens]");
@@ -568,6 +545,37 @@ export function browserToolHandler(
     } finally {
       running = false;
     }
+  };
+}
+
+/** A script's browser calls, each shown to the user as `step`. */
+export function scriptHost(
+  tool: (name: unknown, input: unknown) => Promise<BrowserToolResult>, step: string, limit: number,
+): HostCall {
+  let calls = 0;
+  return async (method, input, active) => {
+    if (++calls > limit) return { error: `Browser script reached its ${limit}-call limit` };
+    const args = record(input);
+    if (method === "wait") {
+      exact(args, ["milliseconds"]);
+      const ms = args.milliseconds;
+      if (typeof ms !== "number" || !Number.isInteger(ms) || ms < 0 || ms > 2000) {
+        return { error: "Use a wait between 0 and 2000 milliseconds" };
+      }
+      await Bun.sleep(ms);
+      return { text: "" };
+    }
+    if (method === "request_takeover") {
+      if (typeof args.reason !== "string" || args.reason.length > 128) return { error: "Invalid takeover reason" };
+      delete args.reason;
+    }
+    active.throwIfAborted();
+    const reply = await tool(method, { ...args, title: step });
+    const text = reply.content[0]?.text;
+    if (!text || reply.isError || text.startsWith("Browser action blocked (")) {
+      return { error: text ?? "Browser call returned no text" };
+    }
+    return { text };
   };
 }
 

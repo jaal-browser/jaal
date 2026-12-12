@@ -1,6 +1,12 @@
 pub(crate) mod agents;
 mod ai;
+mod ai_pages;
+mod ai_skills;
+mod ai_tools;
 mod controls;
+mod nav;
+mod parts;
+mod server_form;
 mod vault_page;
 
 use gpui::{
@@ -70,6 +76,12 @@ pub(crate) struct AiSnapshot {
     /// A provider being signed in or out, and what its row says meanwhile.
     pub busy: Option<(String, String)>,
     pub checking: bool,
+    pub tools: Option<crate::ai::tools::ToolsReport>,
+    pub skills: Option<crate::ai::tools::SkillsReport>,
+    pub tools_checking: bool,
+    /// A server or skill being changed, and what its row says meanwhile.
+    pub tools_busy: Option<(String, String)>,
+    pub spaces: Vec<crate::ai::tools::SpaceChoice>,
 }
 
 pub(crate) struct SettingsView {
@@ -86,6 +98,7 @@ pub(crate) struct SettingsView {
     /// Focus rings show once Tab moves focus, not after a click.
     keyboard: bool,
     vault_page: Option<VaultPage>,
+    pages: ai_pages::AiPages,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscription: Subscription,
@@ -135,6 +148,7 @@ impl SettingsView {
             confirm: None,
             keyboard: false,
             vault_page: None,
+            pages: ai_pages::AiPages::default(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             _subscription: subscription,
@@ -170,6 +184,7 @@ impl SettingsView {
         self.model_menu = None;
         self.confirm = None;
         self.vault_page = None;
+        self.pages = ai_pages::AiPages::default();
         self.search.update(cx, |input, cx| input.set_text("", cx));
         self.scroll.set_offset(point(px(0.), px(0.)));
         crate::log(&format!("ui: settings section {section:?}"));
@@ -524,44 +539,7 @@ impl Render for SettingsView {
             .map(|row| format!("{:?}", row.id))
             .collect::<Vec<_>>()
             .join(",");
-        let nav = div()
-            .flex()
-            .gap(px(2.))
-            .flex_none()
-            .when(narrow, |region| region.flex_wrap())
-            .when(!narrow, |region| region.flex_col().w(px(160.)))
-            .children(Section::ALL.map(|section| {
-                let current = !searching && self.section == section;
-                div()
-                    .id(section.label())
-                    .relative()
-                    .tab_index(0)
-                    .when(self.keyboard, |button| {
-                        button.focus(|style| style.border_1().border_color(theme.accent))
-                    })
-                    .px(px(space::S2))
-                    .h(px(size::CONTROL))
-                    .flex()
-                    .gap(px(space::S2))
-                    .items_center()
-                    .rounded(px(radius::MEDIUM))
-                    .cursor_pointer()
-                    .body()
-                    .text_color(if current { theme.ink } else { theme.ink_2 })
-                    .when(current, |button| button.bg(theme.selected))
-                    .when(!current, |button| {
-                        button.hover(|style| style.bg(theme.fill_hover))
-                    })
-                    .child(
-                        svg()
-                            .path(section.icon())
-                            .size(px(size::ICON))
-                            .text_color(if current { theme.ink_2 } else { theme.ink_3 }),
-                    )
-                    .child(section.label())
-                    .children(trace(format!("section-{section:?}")))
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_section(section, cx)))
-            }));
+        let nav = self.nav(searching, narrow, cx);
         let sections = Section::ALL
             .into_iter()
             .filter_map(|section| {
@@ -605,13 +583,14 @@ impl Render for SettingsView {
                 Some(
                     div()
                         .pb(px(space::S6))
-                        .child(div().pb(px(space::S2)).title().child(section.label()))
-                        .children(rows)
-                        .children(
-                            (section == Section::Ai && self.data.ai.settings.enabled)
-                                .then(|| self.connected_agents(cx))
-                                .flatten(),
+                        // The AI switch's row is that section's own heading.
+                        .when(
+                            !ai_rows.iter().any(|row| row.id == Setting::AiEnabled),
+                            |body| {
+                                body.child(div().pb(px(space::S2)).title().child(section.label()))
+                            },
                         )
+                        .children(rows)
                         .when(section.chrome_advanced(), |section_body| {
                             section_body.child(
                                 div()
@@ -639,12 +618,16 @@ impl Render for SettingsView {
         let vault_page = (self.vault_page)
             .filter(|_| !searching)
             .map(|page| self.render_vault(page, width, narrow, cx));
-        let sections = if vault_page.is_some() {
+        let ai_page = (self.pages.page)
+            .filter(|_| !searching && self.section == Section::Ai)
+            .map(|page| self.render_ai_page(page, cx));
+        let sections = if vault_page.is_some() || ai_page.is_some() {
             Vec::new()
         } else {
             sections
         };
-        let empty = sections.is_empty() && vault_page.is_none();
+        let empty = sections.is_empty() && vault_page.is_none() && ai_page.is_none();
+        let dialog = self.server_dialog(window, cx);
         div()
             .id("settings")
             .key_context("Settings")
@@ -703,11 +686,10 @@ impl Render for SettingsView {
                     .track_scroll(&self.scroll)
                     .child(
                         div()
-                            .mx_auto()
-                            .max_w(px(850.))
                             .w_full()
                             .px(px(space::S6))
-                            .py(px(space::S5))
+                            .pt(px(26.))
+                            .pb(px(space::S5))
                             .flex()
                             .flex_col()
                             .gap(px(space::S4))
@@ -767,6 +749,7 @@ impl Render for SettingsView {
                             )
                             .child(
                                 div()
+                                    .pt(px(space::S1))
                                     .flex()
                                     .gap(px(space::S6))
                                     .when(narrow, |layout| layout.flex_col())
@@ -775,7 +758,9 @@ impl Render for SettingsView {
                                         div()
                                             .flex_1()
                                             .min_w_0()
+                                            .max_w(px(680.))
                                             .children(vault_page)
+                                            .children(ai_page)
                                             .children(sections)
                                             .when(empty, |body| {
                                                 body.text_color(theme.ink_3)
@@ -785,5 +770,6 @@ impl Render for SettingsView {
                             ),
                     ),
             )
+            .children(dialog)
     }
 }

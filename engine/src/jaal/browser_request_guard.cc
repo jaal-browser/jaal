@@ -14,7 +14,9 @@
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/time/time.h"
 #include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/common/constants.h"
 #include "jaal/browser_approval_navigation.h"
@@ -29,6 +31,9 @@ namespace jaal {
 namespace {
 
 constexpr size_t kMaxBody = 64 * 1024;
+// How long after a page leaves a site its own late writes still need asking.
+constexpr auto kLeftSite = base::Seconds(10);
+constexpr auto kMoveRetry = base::Milliseconds(20);
 
 bool TraceBrowserFetchForTesting() {
   const auto* command_line = base::CommandLine::ForCurrentProcess();
@@ -210,22 +215,32 @@ void FetchGuard::RequestPaused(content::DevToolsAgentHost* host,
   if (target == targets_.end() || !id) {
     return;
   }
-  if (!target->second.held.emplace(*id).second) {
-    return;
-  }
   const auto* request = params.FindDict("request");
   const auto* method = request ? request->FindString("method") : nullptr;
   const auto* url_text = request ? request->FindString("url") : nullptr;
   const auto* type = params.FindString("resourceType");
+  const GURL url(url_text ? *url_text : std::string());
+  const bool writes =
+      method && *method != "GET" && *method != "HEAD" && *method != "OPTIONS";
+  // A new page's first writes can get here before its commit does.
+  if (controlled && writes && MovingTo(url)) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&FetchGuard::RequestPaused, weak_factory_.GetWeakPtr(),
+                       base::RetainedRef(host), controlled, std::move(params)),
+        kMoveRetry);
+    return;
+  }
+  if (!target->second.held.emplace(*id).second) {
+    return;
+  }
   if (!method || !url_text || !type) {
     Resolve(host, *id, false);
     return;
   }
-  const GURL url(*url_text);
-  if (!controlled || *method == "GET" || *method == "HEAD" ||
-      *method == "OPTIONS" ||
-      (*type != "Fetch" && *type != "XHR" && *type != "Other") ||
-      !net::SchemefulSite::IsSameSite(url::Origin::Create(url), origin_)) {
+  const auto site = SiteOf(url);
+  if (!controlled || !writes ||
+      (*type != "Fetch" && *type != "XHR" && *type != "Other") || !site) {
     Resolve(host, *id, true);
     return;
   }
@@ -245,11 +260,22 @@ void FetchGuard::RequestPaused(content::DevToolsAgentHost* host,
     }
   }
   auto summary =
-      bytes ? SummarizeApproval(*method, url, origin_, *bytes, content_type)
+      bytes ? SummarizeApproval(*method, url, *site, *bytes, content_type)
             : std::nullopt;
   if (!summary || !Ask(host, *id, std::move(*summary))) {
     Resolve(host, *id, false);
   }
+}
+
+std::optional<url::Origin> FetchGuard::SiteOf(const GURL& url) const {
+  if (net::SchemefulSite::IsSameSite(url::Origin::Create(url), origin_)) {
+    return origin_;
+  }
+  return std::nullopt;
+}
+
+bool FetchGuard::MovingTo(const GURL& url) const {
+  return false;
 }
 
 void FetchGuard::Resolve(content::DevToolsAgentHost* host,
@@ -310,6 +336,33 @@ void BrowserRequestGuard::Start() {
   }
 }
 
+void BrowserRequestGuard::MoveTo(const url::Origin& origin) {
+  left_ = std::exchange(origin_, origin);
+  left_at_ = base::TimeTicks::Now();
+  if (workers_) {
+    workers_.ExtractAsDangling()->Leave(this);
+  }
+  workers_ = SiteWorkerGuard::Join(this, context_, origin_);
+  if (workers_->Failed() || !Attached(page_.get())) {
+    Fail();
+  }
+}
+
+std::optional<url::Origin> BrowserRequestGuard::SiteOf(const GURL& url) const {
+  if (auto site = FetchGuard::SiteOf(url)) {
+    return site;
+  }
+  if (!left_at_.is_null() && base::TimeTicks::Now() - left_at_ < kLeftSite &&
+      net::SchemefulSite::IsSameSite(url::Origin::Create(url), left_)) {
+    return left_;
+  }
+  return std::nullopt;
+}
+
+bool BrowserRequestGuard::MovingTo(const GURL& url) const {
+  return service_->LeavingFor(url);
+}
+
 bool BrowserRequestGuard::Ready() const {
   return !failed_ && Attached(page_.get()) && TargetsReady() && workers_ &&
          workers_->Ready();
@@ -330,7 +383,8 @@ bool BrowserRequestGuard::Ask(content::DevToolsAgentHost* host,
   return service_->HoldApproval(
       std::move(summary),
       base::BindOnce(&BrowserRequestGuard::Resolve, weak_factory_.GetWeakPtr(),
-                     base::RetainedRef(host), id));
+                     base::RetainedRef(host), id),
+      service_->web_contents()->GetPrimaryMainFrame()->GetWeakDocumentPtr());
 }
 
 }  // namespace jaal

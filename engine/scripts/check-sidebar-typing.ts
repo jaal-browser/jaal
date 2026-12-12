@@ -22,7 +22,7 @@ import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: () => new Response("<!doctype html><title>Fixture notes</title><main>Fixture notes</main>", {
+  fetch: () => new Response("<!doctype html><title>Fixture notes</title><style>html{background:lime}</style><main>Fixture notes</main>", {
     headers: { "content-type": "text/html" },
   }),
 });
@@ -175,7 +175,17 @@ try {
     record("the space editor extends over Settings", front?.hwnd === sidebar.hwnd
       && !!back && front.rect.right > back.rect.left,
       `front ${front?.hwnd}, sidebar ${sidebar.hwnd}, Settings starts at ${back?.rect.left}`);
-    ps("print", main.hwnd, join(root, "space-editor-over-settings.png"));
+    const shot = join(root, "space-editor-over-settings.png");
+    ps("print", main.hwnd, shot);
+    if (front?.hwnd === sidebar.hwnd && back) {
+      // Windows can cut out the whole sidebar rectangle, exposing the
+      // fixture through the empty margin between the editor and Settings.
+      const [left, top] = ps("rect", main.hwnd).trim().split(/\s+/).map(Number);
+      const x = front.rect.right - left - px(6);
+      const y = Math.round((back.rect.top + back.rect.bottom) / 2) - top;
+      const [r, g, b] = ps("pngpixel", shot, x, y).trim().split(/\s+/).map(Number);
+      record("Settings covers the web page beside the editor", g - Math.max(r, b) < 100, `margin ${r} ${g} ${b}`);
+    }
   }
 } catch (error) {
   record("sidebar typing", false, String(error instanceof Error ? error.message : error));

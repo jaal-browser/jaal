@@ -180,7 +180,7 @@ impl CommandBar {
         let theme = &self.theme;
         div()
             .h(px(24.))
-            .flex_none()
+            .min_w_0()
             .px(px(space::S3 - 2.))
             .flex()
             .items_center()
@@ -196,7 +196,7 @@ impl CommandBar {
             } else {
                 gpui::transparent_black().into()
             })
-            .child(chip.text.clone())
+            .child(div().min_w_0().truncate().child(chip.text.clone()))
     }
 
     fn input_lead(&self) -> AnyElement {

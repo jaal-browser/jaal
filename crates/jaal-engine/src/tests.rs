@@ -4,6 +4,7 @@
 mod browser_live_view;
 mod browser_service;
 mod site_data;
+mod tab_close;
 mod vault;
 use super::*;
 use std::cell::RefCell;
@@ -1699,8 +1700,6 @@ fn inserted_and_moved_tabs_carry_their_index_and_an_older_engine_none() {
     );
     assert!(matches!(&seen[2], Event::TabInserted(state) if state.index.is_none()));
 }
-
-mod tab_close;
 
 #[test]
 fn tab_command_passes_chromes_command_and_reports_one_turned_off() {

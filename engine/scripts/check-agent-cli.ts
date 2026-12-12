@@ -5,8 +5,9 @@
 // `jaal status`, lists and calls each MCP mode's tools through `jaal mcp`,
 // the way `claude mcp add jaal -- jaal mcp` runs it, fills a page field with a
 // `jaal secret` the replies never show, and takes one `jaal exec` task through
-// every `jaal session` command.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+// every `jaal session` command. A second, read-only client's script waits on
+// the approval card, which is saved before the check refuses it.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
@@ -331,6 +332,52 @@ async function sessions() {
   record("jaal session archive", true, "the archived session is out of reach");
 }
 
+type Window = { hwnd: string };
+
+/**
+ * A client paired read-only asks before each script, and the card shows the
+ * script whole. jaal knows a client by its executable's path, so a copy of
+ * the command is a second client.
+ */
+async function scriptCard(main: Window, sidebar: Window, scale: number) {
+  const reader = join(profile, "..", "reader", "jaal.exe");
+  mkdirSync(dirname(reader), { recursive: true });
+  copyFileSync(cli, reader);
+  const call = async (...args: string[]) => {
+    const child = Bun.spawn([reader, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    return { code, stderr };
+  };
+  const target = async (name: string, after: number) => {
+    const found = await waitFor(name, 15_000, () => [...readLog(log).slice(after).matchAll(
+      new RegExp(`^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm"))].at(-1));
+    return () => ps("postclick", sidebar.hwnd, Math.round(Number(found[1]) * scale), Math.round(Number(found[2]) * scale));
+  };
+  let before = readLog(log).length;
+  const paired = call("status");
+  (await target("pair-read", before))();
+  const pairing = await paired;
+  if (pairing.code) throw new Error(`The reader could not pair: ${pairing.stderr}`);
+  const script = [
+    "const page = openTab(\"https://example.com/\");",
+    "const rows = page.snapshot().split(\"\n\").filter((row) => row.includes(\"link\"));",
+    "for (const row of rows.slice(0, 3)) {",
+    "\tconsole.log(row.trim());",
+    "}",
+    "rows.length",
+  ].join("\n");
+  before = readLog(log).length;
+  const asked = call("repl", script);
+  const refuse = await target("task-refuse", before);
+  await Bun.sleep(300);
+  const shot = join(profile, "..", "repl-card.png");
+  ps("print", main.hwnd, shot);
+  refuse();
+  const refused = await asked;
+  if (refused.code === 0) throw new Error("A refused script ran");
+  record("jaal repl asks a read-only client first", true, shot);
+}
+
 async function main() {
   checkInstall();
   if (!existsSync(cli) || !existsSync(sidecar)) throw new Error(`Build jaal-cli and jaal-ai first (${cli}, ${sidecar})`);
@@ -385,6 +432,7 @@ async function main() {
     await separate();
     await secrets();
     await repl();
+    await scriptCard(main, sidebar, scale);
     await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

@@ -42,7 +42,11 @@ fn a_lease_that_ends_answers_the_call_waiting_for_approval() {
     tab.result = Some(json!({"stopped": "approval_required"}));
     tab.approvals.push(json!({"id": "held"}));
     tab.queue.push_back(next.clone());
-    assert_eq!(tab.lose_lease(), (vec![json!({"id": "held"})], Some(act)));
+    let reply = Err(leases::MOVED_ON.to_owned());
+    assert_eq!(
+        tab.lose_lease(),
+        (vec![json!({"id": "held"})], Some((act, reply)))
+    );
     assert_eq!(tab.lease, None);
     assert_eq!(tab.next_call(), Some(next));
 }
@@ -56,6 +60,61 @@ fn a_lease_that_ends_during_a_takeover_leaves_the_call_for_give_back() {
     tab.paused = true;
     assert_eq!(tab.lose_lease(), (vec![], None));
     assert_eq!(tab.active, Some(act));
+}
+
+#[test]
+fn an_approved_request_is_reported_whatever_became_of_the_other_one() {
+    let act = json!({"id": "1", "call": {"method": "act"}});
+    let mut tab = leased();
+    let held = |tab: &mut AgentTab| {
+        tab.active = Some(act.clone());
+        tab.result = Some(json!({"stopped": "approval_required"}));
+        tab.approvals = vec![json!({"id": "telemetry"})];
+    };
+    for approved_first in [true, false] {
+        held(&mut tab);
+        let answers = [Ok(()), Err("The user denied the browser request")];
+        let [first, last] = if approved_first {
+            answers
+        } else {
+            [answers[1], answers[0]]
+        };
+        assert_eq!(tab.request_over(first), None);
+        tab.approvals.clear();
+        let (frame, reply) = tab.request_over(last).expect("the act's reply");
+        assert_eq!(frame, act);
+        let reply = reply.expect("the approved request went out");
+        assert_eq!(reply["approval"], "approved");
+        assert_eq!(reply["withheld"], "The user denied the browser request");
+    }
+    held(&mut tab);
+    assert_eq!(tab.request_over(Ok(())), None);
+    let (_, reply) = tab.lose_lease().1.expect("the act's reply");
+    assert_eq!(reply.expect("it went out")["approval"], "approved");
+    held(&mut tab);
+    tab.approvals.clear();
+    let (_, reply) = tab.request_over(Err("no")).expect("the act's reply");
+    assert_eq!(reply, Err("no".into()));
+}
+
+#[test]
+fn a_read_the_question_cut_off_runs_after_the_answer() {
+    let read = json!({"id": "1", "call": {"method": "snapshot"}});
+    let mut tab = leased();
+    tab.active = Some(read.clone());
+    // Nothing is held, so the refusal stands.
+    assert!(!tab.read_again());
+    tab.approvals.push(json!({"id": "held"}));
+    assert!(tab.read_again());
+    assert_eq!(tab.next_call(), None);
+    tab.approvals.clear();
+    tab.mark_waited();
+    let next = tab.next_call().expect("the read runs again");
+    assert_eq!((&next["id"], &next["waited"]), (&read["id"], &json!(true)));
+    // An act may have done part of its work.
+    tab.active = Some(json!({"id": "2", "call": {"method": "act"}}));
+    tab.approvals.push(json!({"id": "held"}));
+    assert!(!tab.read_again());
 }
 
 #[test]
@@ -118,28 +177,74 @@ fn a_refused_file_goes_on_the_receipt_with_why() {
     );
 }
 
+#[test]
+fn only_an_address_that_is_a_download_says_so() {
+    let mut tab = leased();
+    // The page is open, so a file it offers isn't the address.
+    tab.opened_a_download(Err("jaal refused it."));
+    assert_eq!(tab.download, None);
+    tab.opening = true;
+    tab.opened_a_download(Err("jaal refused it."));
+    assert_eq!(
+        tab.download,
+        Some(Err(
+            "The address is a download, not a page. jaal refused it.".into()
+        ))
+    );
+}
+
+/// Gives the first tab of a mock browser to an agent.
+#[cfg(feature = "mock-test")]
+fn give_tab(shell: &mut Shell) -> BrowserLease {
+    let tab = shell.tabs()[0].tab;
+    let lease = BrowserLease { tab, epoch: 1 };
+    let run = Run {
+        thread: "thread".into(),
+        space: 1,
+        browser: true,
+        rewind: false,
+        pages: Vec::new(),
+        effects: Vec::new(),
+        step: None,
+        outside: None,
+    };
+    shell.thread_browser.runs.insert("run".into(), run);
+    let mut owned = AgentTab::new("run".into(), "thread".into());
+    owned.lease = Some(lease);
+    shell.thread_browser.tabs.insert(tab, owned);
+    lease
+}
+
+#[cfg(feature = "mock-test")]
+#[gpui::test]
+fn picking_too_many_files_keeps_the_question_and_says_why(cx: &mut gpui::TestAppContext) {
+    let (_mock, window) = crate::shell::mock::tests::browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            let lease = give_tab(shell);
+            let json =
+                json!({"id": "held", "kind": "upload", "method": "Upload", "choosing": true})
+                    .to_string();
+            shell.on_thread_browser_event(&Event::BrowserApproval { lease, json }, cx);
+            let files = vec![r"C:\photo.jpg".to_owned(); 101];
+            shell.supply_upload(lease.tab, "held".into(), files, cx);
+            let held = &shell.thread_browser.tabs[&lease.tab].approvals;
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0]["problem"], "too_many");
+            // The card's button opens the picker again.
+            assert_eq!(held[0]["choosing"], false);
+        })
+        .unwrap();
+}
+
 #[cfg(feature = "mock-test")]
 #[gpui::test]
 fn a_question_goes_away_when_the_browser_ends_its_request(cx: &mut gpui::TestAppContext) {
     let (_mock, window) = crate::shell::mock::tests::browser(cx);
     window
         .update(cx, |shell, _, cx| {
-            let tab = shell.tabs()[0].tab;
-            let lease = BrowserLease { tab, epoch: 1 };
-            let run = Run {
-                thread: "thread".into(),
-                space: 1,
-                browser: true,
-                rewind: false,
-                pages: Vec::new(),
-                effects: Vec::new(),
-                step: None,
-                outside: None,
-            };
-            shell.thread_browser.runs.insert("run".into(), run);
-            let mut owned = AgentTab::new("run".into(), "thread".into());
-            owned.lease = Some(lease);
-            shell.thread_browser.tabs.insert(tab, owned);
+            let lease = give_tab(shell);
+            let tab = lease.tab;
             let mut say = |shell: &mut Shell, event: Value| {
                 let json = event.to_string();
                 shell.on_thread_browser_event(&Event::BrowserApproval { lease, json }, cx);

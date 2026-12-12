@@ -5,6 +5,9 @@ use jaal_engine::UploadOutcome;
 
 use super::*;
 
+/// The most files the engine takes for one upload.
+const MAX_FILES: usize = 100;
+
 impl Shell {
     pub(crate) fn decide_browser_request(
         &mut self,
@@ -90,7 +93,13 @@ impl Shell {
         cx.notify();
     }
 
-    fn supply_upload(&mut self, tab: Tab, id: String, files: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn supply_upload(
+        &mut self,
+        tab: Tab,
+        id: String,
+        files: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         // The request can end while the picker is open.
         let Some((lease, request)) = self.thread_browser.tabs.get_mut(&tab).and_then(|owned| {
             let request = owned.approvals.iter_mut().find(|item| item["id"] == id)?;
@@ -98,10 +107,15 @@ impl Shell {
         }) else {
             return;
         };
+        let too_many = files.len() > MAX_FILES;
+        if too_many {
+            request["problem"] = json!("too_many");
+        }
         // Until the engine has taken the files, a second picker would only
         // collect ones it drops.
-        request["choosing"] = json!(!files.is_empty());
-        if !files.is_empty() {
+        let supply = !files.is_empty() && !too_many;
+        request["choosing"] = json!(supply);
+        if supply {
             let (send, receive) = futures::channel::oneshot::channel();
             let sent = self
                 .engine
@@ -139,7 +153,7 @@ impl Shell {
                 if let Some(owned) = self.thread_browser.tabs.get_mut(&tab)
                     && let Some(request) = owned.approvals.iter_mut().find(|item| item["id"] == id)
                 {
-                    request["missing"] = json!(true);
+                    request["problem"] = json!("missing");
                     request["choosing"] = json!(false);
                 }
                 self.update_thread(cx);
@@ -179,7 +193,13 @@ impl Shell {
             return;
         };
         let request = owned.approvals.remove(index);
-        let opened_download = owned.opening && request["kind"] == "download";
+        if request["kind"] == "download" {
+            owned.opened_a_download(if approved && resolution.is_ok() {
+                Ok("The user approved it, so it's going to their Downloads folder.")
+            } else {
+                Err("The user denied it.")
+            });
+        }
         if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
             let url = request["url"].as_str().unwrap_or("");
             let method = request["method"].as_str().unwrap_or("");
@@ -192,30 +212,15 @@ impl Shell {
             };
             run.effects.push(format!("{method} {url} · {outcome}"));
         }
-        if opened_download {
-            let outcome = if approved && resolution.is_ok() {
-                Ok("The user approved it, so it's going to their Downloads folder.")
-            } else {
-                Err("The user denied it.")
-            };
-            self.opened_a_download(tab, outcome);
-        } else if owned.approvals.is_empty()
-            && owned.result.is_some()
-            && let Some(frame) = owned.active.take()
-        {
-            let mut result = owned.result.take().unwrap_or_default();
-            let outcome = if let Err(error) = resolution {
-                Err(error.to_string())
-            } else if approved {
-                if !result.is_object() {
-                    result = json!({});
-                }
-                result["approval"] = json!("approved");
-                Ok(result)
-            } else {
-                Err("The user denied the browser request".into())
-            };
-            self.browser_reply(&frame, outcome);
+        owned.mark_waited();
+        let failed = resolution.err().map(|error| error.to_string());
+        let ended = match &failed {
+            Some(error) => Err(error.as_str()),
+            None if approved => Ok(()),
+            None => Err("The user denied the browser request"),
+        };
+        if let Some((frame, reply)) = owned.request_over(ended) {
+            self.browser_reply(&frame, reply);
         }
         self.pump_browser_tab(tab, cx);
         self.update_thread(cx);

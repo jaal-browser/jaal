@@ -93,6 +93,9 @@ pub(super) struct AgentTab {
     /// The engine is taking the picture for this tab's question. It refuses
     /// the agent's calls meanwhile, so they wait.
     pub(super) picturing: Cell<bool>,
+    /// What became of a file the tab's first page offered. It is the answer
+    /// to the `open` if the lease ends before a page loads.
+    pub(super) download: Option<Result<Value, String>>,
     /// The page's address and title. An outside agent's tab lives in the
     /// Agent window, which has no sidebar rows to read them from.
     pub(super) page: Option<(String, String)>,
@@ -116,6 +119,7 @@ impl AgentTab {
             approvals: Vec::new(),
             result: None,
             picturing: Cell::new(false),
+            download: None,
             page: None,
             announced: true,
         }
@@ -461,6 +465,9 @@ impl Shell {
         else {
             return;
         };
+        if result == Err(Error::Denied) && owned.read_again() {
+            return self.pump_browser_tab(tab, cx);
+        }
         let stopped = result
             .as_ref()
             .map_or("", |value| value["stopped"].as_str().unwrap_or(""))
@@ -504,6 +511,9 @@ impl Shell {
         let run = owned.run.clone();
         if let Some(frame) = owned.active.take() {
             let result = result.map(|mut raw| {
+                if frame["waited"] == true && raw.is_object() {
+                    raw["waited"] = json!(true);
+                }
                 self.announce_opened(&run, &mut raw);
                 if method == "list_accounts" {
                     super::vault_ops::accounts_for_agent(raw)
@@ -546,8 +556,10 @@ impl Shell {
             if let Some(lease) = owned.lease {
                 let _ = self.engine.browser_lease_end(lease);
             }
+            let mut download = owned.download.filter(|_| owned.opening);
             for frame in owned.active.into_iter().chain(owned.queue) {
-                self.browser_reply(&frame, Err("Browser tab closed or its lease ended".into()));
+                let closed = || Err("Browser tab closed or its lease ended".into());
+                self.browser_reply(&frame, download.take().unwrap_or_else(closed));
             }
         }
     }

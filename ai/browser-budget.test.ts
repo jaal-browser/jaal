@@ -176,11 +176,14 @@ test("a wait for text that never shows stops the batch", async () => {
   expect(sent).toEqual([]);
 }, 10_000);
 
-test("a wait behind the user's question still reads the page after the answer", async () => {
-  let reads = 0;
+test.each([1, 2])("a wait outlasts a question the user answers during read %i", async asked => {
+  let reads = -1;
   const call = browserToolHandler(async () => {
-    if (reads++) await Bun.sleep(5_300);
-    return { nodes: [{ ref: "e1", role: "StaticText", name: reads > 1 ? "Not saved" : "Saving" }] };
+    const waited = ++reads === asked;
+    if (waited) await Bun.sleep(5_300);
+    // The page shows the answer a moment after the user gave it.
+    return { nodes: [{ ref: "e1", role: "StaticText", name: reads > asked ? "Not saved" : "Saving" }],
+      ...(waited && { waited }) };
   });
   await call("snapshot", { title, tab });
   const result = await call("act", { title, tab, actions: [{ type: "wait", text: "Not saved" }] });

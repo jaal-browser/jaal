@@ -351,12 +351,15 @@ impl Waiting {
         match &self.ask {
             Ask::Held { request, .. } => match facts::kind(request) {
                 Kind::Download => "Nothing has been saved yet. It goes to your Downloads.".into(),
-                Kind::Upload { .. } if request["missing"] == true => {
-                    "That file isn\u{2019}t there any more. Choose another.".into()
-                }
-                Kind::Upload { .. } => {
-                    format!("The site gets only what you choose. {who} can\u{2019}t pick for you.")
-                }
+                Kind::Upload { .. } => match request["problem"].as_str() {
+                    Some("missing") => {
+                        "That file isn\u{2019}t there any more. Choose another.".into()
+                    }
+                    Some("too_many") => "That\u{2019}s more than 100 files. Choose fewer.".into(),
+                    _ => format!(
+                        "The site gets only what you choose. {who} can\u{2019}t pick for you."
+                    ),
+                },
                 Kind::Write => match facts::path(request) {
                     Some(path) => format!("Nothing has been sent yet. It goes to {path}"),
                     None => "Nothing has been sent yet.".into(),

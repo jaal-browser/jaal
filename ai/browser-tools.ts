@@ -313,36 +313,36 @@ export function browserToolHandler(
 
   /// Samples the tab through its guarded queue until `done` accepts a sample
   /// or `limit` passes. Without `done`, waits for two samples within 1%.
-  /// The browser queues a sample behind a question the user hasn't answered,
-  /// so with `done` the limit starts when the first one comes back.
+  /// The browser holds a sample back while the user answers a question. A
+  /// `patient` call waits for it, and its limit starts over after the answer.
   async function sampleTab(call: { tab: string; title: string }, previous: Page | undefined,
-      limit: number, done?: (page: Page) => boolean, seen?: (value: unknown) => void) {
-    let start = performance.now();
+      limit: number, done?: (page: Page) => boolean, seen?: (value: unknown) => void, patient = !!done) {
+    let start: number | undefined;
     let after: Page | undefined;
     let settled = false;
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const { promise: deadline, resolve: expire } = Promise.withResolvers<undefined>();
-    const startLimit = () => {
+    const deadline = patient ? undefined : new Promise<undefined>(resolve => {
       start = performance.now();
-      timer = setTimeout(() => { timedOut = true; expire(undefined); }, limit);
-    };
-    if (!done) startLimit();
+      timer = setTimeout(() => { timedOut = true; resolve(undefined); }, limit);
+    });
     try {
       while (!timedOut) {
-        const next = await Promise.race([deadline,
-          dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(value => {
-            seen?.(value);
-            // An open dialog blocks the page; the caller reports it.
-            return dialogOf(value) ? undefined : tree(value);
-          }, () => undefined),
-        ]);
+        let waited = false;
+        const sample = dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(value => {
+          seen?.(value);
+          waited = !!value && typeof value === "object" && "waited" in value;
+          // An open dialog blocks the page; the caller reports it.
+          return dialogOf(value) ? undefined : tree(value);
+        }, () => undefined);
+        const next = await (deadline ? Promise.race([deadline, sample]) : sample);
         if (!next) break;
+        if (start === undefined || (patient && waited)) start = performance.now();
         settled = done ? done(next) : !!previous && changes(previous, next) <= 0.01;
         previous = after = next;
-        if (settled) break;
-        if (!timer) startLimit();
-        await Bun.sleep(Math.min(100, Math.max(0, limit - (performance.now() - start))));
+        const left = limit - (performance.now() - start);
+        if (settled || (patient && left <= 0)) break;
+        await Bun.sleep(Math.min(100, Math.max(0, left)));
       }
     } finally {
       clearTimeout(timer);
@@ -418,6 +418,7 @@ export function browserToolHandler(
       if (stop) outcomes.push(stop === "timed_out" ? "stopped: timed_out. The page may be showing a dialog. Ask the user to close it."
         : `stopped: ${stop}`);
       if (approved) outcomes.push("approval: approved");
+      if (approved && "withheld" in result) outcomes.push(`another request: ${String(result.withheld).slice(0, 160)}`);
       if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
         const blocked = result.navigation_blocked;
         outcomes.push(Object.hasOwn(BLOCKED, blocked) ? BLOCKED[blocked] : `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
@@ -436,7 +437,7 @@ export function browserToolHandler(
       // it (left_site: older engines, where the browser leases the tab
       // again). Either way the reply shows the new page.
       } else if (!stop || ["stale_ref", "site_changed", "left_site"].includes(stop) || approved) {
-        ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
+        ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen, approved));
       } else {
         after = undefined;
       }

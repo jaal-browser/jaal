@@ -80,6 +80,60 @@ impl AgentTab {
         self.ready().then(|| self.queue.pop_front())?
     }
 
+    /// The engine refuses a read that is still running when the browser asks
+    /// the user. Puts the read back in front, to run after the answer.
+    pub(super) fn read_again(&mut self) -> bool {
+        let asking = !self.approvals.is_empty() || self.picturing.get();
+        if self.paused || !asking {
+            return false;
+        }
+        let Some(read) = self.active.take_if(|frame| {
+            matches!(
+                frame["call"]["method"].as_str(),
+                Some("open" | "snapshot" | "read" | "find" | "screenshot")
+            )
+        }) else {
+            return false;
+        };
+        self.queue.push_front(read);
+        true
+    }
+
+    /// Marks the calls that waited for the user, whose time the agent's own
+    /// limits shouldn't count.
+    pub(in crate::shell) fn mark_waited(&mut self) {
+        for frame in &mut self.queue {
+            frame["waited"] = json!(true);
+        }
+    }
+
+    /// Notes how one of the act's held requests ended, Err for one that
+    /// didn't go. Once none is left, returns the act with its reply. An
+    /// approved request went out, so the reply says so whatever became of the
+    /// others, or the agent would send it again.
+    pub(super) fn request_over(
+        &mut self,
+        ended: Result<(), &str>,
+    ) -> Option<(Value, Result<Value, String>)> {
+        let result = self.result.as_mut()?;
+        if !result.is_object() {
+            *result = json!({});
+        }
+        match ended {
+            Ok(()) => result["approval"] = json!("approved"),
+            Err(why) => result["withheld"] = json!(why),
+        }
+        if !self.approvals.is_empty() {
+            return None;
+        }
+        let result = self.result.take()?;
+        let reply = match result["withheld"].as_str() {
+            Some(why) if result["approval"] != "approved" => Err(why.to_owned()),
+            _ => Ok(result),
+        };
+        Some((self.active.take()?, reply))
+    }
+
     /// No call is using the lease or waiting for the user.
     pub(super) fn idle(&self) -> bool {
         self.lease.is_some()
@@ -96,16 +150,30 @@ impl AgentTab {
         self.lease.is_some() || self.active.is_some()
     }
 
+    /// The page that is opening offered a file. When the address itself is the
+    /// download no page comes, and the lease ends once the file is settled.
+    /// A page that offers one while it loads opens as usual.
+    pub(super) fn opened_a_download(&mut self, what_happened: Result<&str, &str>) {
+        if self.opening {
+            let answer = |what: &str| format!("The address is a download, not a page. {what}");
+            self.download = Some(
+                what_happened
+                    .map(|saved| json!({"download": answer(saved)}))
+                    .map_err(answer),
+            );
+        }
+    }
+
     /// Drops an ended lease with the writes the engine held for approval,
-    /// which it denied. Returns them and the call whose reply waited for
-    /// them. During a takeover that call waits for Give back instead.
-    pub(super) fn lose_lease(&mut self) -> (Vec<Value>, Option<Value>) {
+    /// which it denied. Returns them and the call that waited for them, with
+    /// its reply. During a takeover that call waits for Give back instead.
+    pub(super) fn lose_lease(&mut self) -> (Vec<Value>, Option<(Value, Result<Value, String>)>) {
         self.lease = None;
         let denied = std::mem::take(&mut self.approvals);
         let held = if self.paused {
             None
         } else {
-            self.result.take().and_then(|_| self.active.take())
+            self.request_over(Err(MOVED_ON))
         };
         (denied, held)
     }
@@ -245,8 +313,8 @@ impl Shell {
             run.effects
                 .push(format!("{method} {url} · denied (the page moved on)"));
         }
-        if let Some(frame) = held {
-            self.browser_reply(&frame, Err(MOVED_ON.into()));
+        if let Some((frame, reply)) = held {
+            self.browser_reply(&frame, reply);
         }
         self.pump_browser_tab(tab, cx);
     }
@@ -262,33 +330,14 @@ impl Shell {
                 return self.approval_withdrawn(tab, &approval["id"], ended, cx);
             }
         }
-        if let Some(owned) = self.thread_browser.tabs.get(&tab)
+        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab)
             && let Some(run) = self.thread_browser.runs.get_mut(&owned.run)
         {
             run.effects.push(refused_line(approval));
-            if owned.opening && approval["kind"] == "download" {
-                self.opened_a_download(tab, Err("jaal refused it."));
+            if approval["kind"] == "download" {
+                owned.opened_a_download(Err("jaal refused it."));
             }
         }
-    }
-
-    /// The address an agent opened is a download, so no page comes. Its lease
-    /// ends next, which would tell the agent only that the tab closed, so the
-    /// call that opened it hears what happened to the file first.
-    pub(super) fn opened_a_download(&mut self, tab: Tab, what_happened: Result<&str, &str>) {
-        let Some(frame) = self
-            .thread_browser
-            .tabs
-            .get_mut(&tab)
-            .and_then(|owned| owned.queue.pop_front())
-        else {
-            return;
-        };
-        let answer = |what: &str| format!("The address is a download, not a page. {what}");
-        let reply = what_happened
-            .map(|saved| json!({"download": answer(saved)}))
-            .map_err(answer);
-        self.browser_reply(&frame, reply);
     }
 
     /// Takes back a question the browser no longer waits on.
@@ -296,10 +345,11 @@ impl Shell {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
-        let mut opened_download = false;
         if let Some(index) = owned.approvals.iter().position(|item| item["id"] == *id) {
             let request = owned.approvals.remove(index);
-            opened_download = owned.opening && request["kind"] == "download";
+            if request["kind"] == "download" {
+                owned.opened_a_download(Err(ended.opened));
+            }
             if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
                 let url = request["url"].as_str().unwrap_or("");
                 let method = request["method"].as_str().unwrap_or("");
@@ -307,14 +357,9 @@ impl Shell {
                     .push(format!("{method} {url} · {}", ended.receipt));
             }
         }
-        if owned.approvals.is_empty()
-            && owned.result.take().is_some()
-            && let Some(frame) = owned.active.take()
-        {
-            self.browser_reply(&frame, Err(ended.act.into()));
-        }
-        if opened_download {
-            self.opened_a_download(tab, Err(ended.opened));
+        owned.mark_waited();
+        if let Some((frame, reply)) = owned.request_over(Err(ended.act)) {
+            self.browser_reply(&frame, reply);
         }
         self.pump_browser_tab(tab, cx);
     }

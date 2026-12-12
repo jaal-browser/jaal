@@ -269,7 +269,9 @@ fn accounts_found_after_a_new_thread_opens_set_its_model(cx: &mut TestAppContext
     assert_eq!(ask["model"], "opus");
 }
 
-fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
+pub(in crate::shell) fn browser(
+    cx: &mut TestAppContext,
+) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {
         crate::bind_keys(cx);

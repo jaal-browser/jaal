@@ -99,7 +99,8 @@ export function tree(value: unknown): Tree | undefined {
   }
 }
 
-function pageLines({ nodes, url }: Tree, full: boolean, within?: string) {
+/// `text`: show every text line, or only those with these refs.
+function pageLines({ nodes, url }: Tree, text: boolean | Set<string>, within?: string) {
   const byRef = new Map(nodes.map(node => [node.ref, node]));
   const children = new Set(nodes.flatMap(node => node.children ?? []));
   const visited = new Set<string>();
@@ -111,7 +112,7 @@ function pageLines({ nodes, url }: Tree, full: boolean, within?: string) {
     const role = (node.role || "").toLowerCase();
     const explicit = ref === within || controls.has(role) || !role ||
       role === "iframe" || role === "iframepresentational" ||
-      ((tableText.has(role) || full && textRoles.has(role)) && !!node.name);
+      ((tableText.has(role) || textRoles.has(role) && (text === true || text && text.has(ref))) && !!node.name);
     const container = containers.has(role);
     const nested = editable.has(role) || node.password || role.startsWith("iframe") ? [] :
       (node.children ?? []).flatMap(child => visit(child, depth + Number(explicit || container)));
@@ -298,7 +299,8 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   if (!after) return bounded([], 500, header);
   const id = nonce();
   // The diff includes text, so a status message an action shows ("Saved")
-  // reaches the model. A whole-page reply stays interactive.
+  // reaches the model. A whole-page reply keeps that text and is otherwise
+  // interactive.
   const lines = pageLines(after, true);
   const prior = before && pageLines(before, true);
   const previous = new Map(prior?.map(line => [line.ref, line.text]));
@@ -307,16 +309,21 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   const currentOrder = lines.filter(line => previous.has(line.ref)).map(line => line.ref);
   const reordered = priorOrder?.some((ref, index) => ref !== currentOrder[index]);
   const diff: string[] = [];
+  const changed = new Set<string>();
   for (const line of lines) {
     const old = previous.get(line.ref);
-    if (old !== line.text) diff.push(`${old === undefined ? "+" : "~"} ${line.text}`);
+    if (old !== line.text) {
+      diff.push(`${old === undefined ? "+" : "~"} ${line.text}`);
+      changed.add(line.ref);
+    }
     previous.delete(line.ref);
   }
   for (const ref of previous.keys()) diff.push("- " + ref);
   const title = JSON.stringify(clip(clean(root(after)?.name ?? ""), 80));
   const url = after.url ? " " + JSON.stringify(clip(clean(after.url), 160)) : "";
-  const full = [`page ${title}${url}`, ...pageLines(after, false).map(line => line.text)];
   const navigated = before && root(before)?.ref !== root(after)?.ref;
+  const full = [`page ${title}${url}`,
+    ...pageLines(after, !!before && !navigated && changed).map(line => line.text)];
   const replace = !before || navigated || reordered || tokens(diff.join("\n")) > tokens(full.join("\n"));
   const label = replace ? `\nsnapshot${navigated ? " · navigated" : ""}` : "";
   return bounded(replace ? full : diff, 500, header + label + `\n<page ${id}>`, `</page ${id}>`,

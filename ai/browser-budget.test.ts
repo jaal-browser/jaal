@@ -176,6 +176,17 @@ test("a wait for text that never shows stops the batch", async () => {
   expect(sent).toEqual([]);
 }, 10_000);
 
+test("a wait behind the user's question still reads the page after the answer", async () => {
+  let reads = 0;
+  const call = browserToolHandler(async () => {
+    if (reads++) await Bun.sleep(5_300);
+    return { nodes: [{ ref: "e1", role: "StaticText", name: reads > 1 ? "Not saved" : "Saving" }] };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [{ type: "wait", text: "Not saved" }] });
+  expect(result.content[0]?.text).toContain('ok wait "Not saved"');
+}, 10_000);
+
 test("acts return only the settled change across the batch", async () => {
   const button = { ref: "e1", role: "button", name: "Run" };
   const status = { ref: "e2", role: "heading", name: "Starting" };
@@ -219,7 +230,9 @@ test("a dialog the click opens stops the batch and shows its message as page tex
         dialog: { type: "confirm", message: "Delete this draft?", origin: "https://drafts.example" } };
     }
     return open ? { nodes: [], dialog: { type: "confirm", message: "Delete this draft?" } }
-      : { nodes: [{ ref: "e1", role: "button", name: "Delete draft" }] };
+      : { nodes: [{ ref: "e1", role: "button", name: "Delete draft" },
+        sent.length < 2 ? { ref: "e2", role: "StaticText", name: "One draft" }
+          : { ref: "e3", role: "StaticText", name: "Draft deleted" }] };
   });
   await call("snapshot", { title, tab });
   const clicked = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
@@ -230,6 +243,29 @@ test("a dialog the click opens stops the batch and shows its message as page tex
   const answered = (await call("act", { title, tab, actions: [{ type: "dialog", accept: true }] })).content[0]?.text;
   expect(sent.at(-1)).toEqual([{ type: "dialog", ref: "", accept: true }]);
   expect(answered).toContain("ok dialog accepted");
+  expect(answered).toContain('StaticText "Draft deleted"');
+});
+
+// Closing a list of options removes more lines than the page has left, so the
+// reply is the whole page. It must still say what the click did.
+test("a whole-page reply keeps the text the action changed", async () => {
+  const country = { ref: "e1", role: "combobox", name: "Country" };
+  const intro = { ref: "e2", role: "StaticText", name: "Where should we ship?" };
+  const options = Array.from({ length: 20 }, (_, i) => ({ ref: `e${i + 10}`, role: "option", name: `Country ${i}` }));
+  let picked = false;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      picked = true;
+      return { diffs: [{}] };
+    }
+    return { nodes: picked ? [country, intro, { ref: "e3", role: "StaticText", name: "Shipping to Canada" }]
+      : [country, intro, ...options] };
+  });
+  await call("snapshot", { title, tab });
+  const reply = (await call("act", { title, tab, actions: [{ type: "click", ref: "e10" }] })).content[0]?.text;
+  expect(reply).toContain("\nsnapshot\n");
+  expect(reply).toContain('StaticText "Shipping to Canada"');
+  expect(reply).not.toContain("Where should we ship?");
 });
 
 test("a dialog answer needs accept, and only threads' act offers it", async () => {

@@ -13,7 +13,7 @@ import {
   EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
-import { ASKING_ABI, engineAbiMinor } from "../../ai/browser-tasks-fixture";
+import { ASKING_ABI, UNSUPPORTED, engineAbiMinor } from "../../ai/browser-tasks-fixture";
 import { startTaskSites } from "./browser-task-site";
 import { REPO } from "./lib";
 
@@ -145,7 +145,9 @@ async function main(sidecar: string) {
     let dialogs = 0;
     const answer = cardClicker(log, (x, y) => {
       const thread = shared ? sharedRegion(main.hwnd, log, "ai-thread") :
-        views().find(view => view.hwnd !== sidebar.hwnd && view.rect.right - view.rect.left > 300 * scale);
+        // The widest view: a finished download opens a toast in its own.
+        views().filter(view => view.hwnd !== sidebar.hwnd)
+          .sort((a, b) => (b.rect.right - b.rect.left) - (a.rect.right - a.rect.left))[0];
       if (thread) ps("postclick", thread.hwnd, Math.round(x * scale), Math.round(y * scale));
     });
     // Tasks still running at the deadline fail, but the rounds that finished
@@ -178,6 +180,7 @@ async function main(sidecar: string) {
     for (const line of readLog(log).split("\n").filter(line => /browser|thread|lease|ai:/i.test(line)).slice(-60)) console.log("  " + line);
   }
   if (!rows.length) throw new Error("The task fixtures logged nothing");
+  for (const [task, why] of Object.entries(UNSUPPORTED)) console.log(`skipped browser task ${task} (${why})`);
   report(rows);
 }
 

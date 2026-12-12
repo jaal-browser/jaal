@@ -10,6 +10,7 @@ mod rewind_tools;
 #[cfg(windows)]
 mod secret_fill;
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -89,6 +90,9 @@ pub(super) struct AgentTab {
     dispatch_serial: u64,
     pub(super) approvals: Vec<Value>,
     result: Option<Value>,
+    /// The engine is taking the picture for this tab's question. It refuses
+    /// the agent's calls meanwhile, so they wait.
+    pub(super) picturing: Cell<bool>,
     /// The page's address and title. An outside agent's tab lives in the
     /// Agent window, which has no sidebar rows to read them from.
     pub(super) page: Option<(String, String)>,
@@ -111,6 +115,7 @@ impl AgentTab {
             dispatch_serial: 0,
             approvals: Vec::new(),
             result: None,
+            picturing: Cell::new(false),
             page: None,
             announced: true,
         }

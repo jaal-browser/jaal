@@ -313,16 +313,21 @@ export function browserToolHandler(
 
   /// Samples the tab through its guarded queue until `done` accepts a sample
   /// or `limit` passes. Without `done`, waits for two samples within 1%.
+  /// The browser queues a sample behind a question the user hasn't answered,
+  /// so with `done` the limit starts when the first one comes back.
   async function sampleTab(call: { tab: string; title: string }, previous: Page | undefined,
       limit: number, done?: (page: Page) => boolean, seen?: (value: unknown) => void) {
-    const start = performance.now();
+    let start = performance.now();
     let after: Page | undefined;
     let settled = false;
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<undefined>(resolve => {
-      timer = setTimeout(() => { timedOut = true; resolve(undefined); }, limit);
-    });
+    const { promise: deadline, resolve: expire } = Promise.withResolvers<undefined>();
+    const startLimit = () => {
+      start = performance.now();
+      timer = setTimeout(() => { timedOut = true; expire(undefined); }, limit);
+    };
+    if (!done) startLimit();
     try {
       while (!timedOut) {
         const next = await Promise.race([deadline,
@@ -336,6 +341,7 @@ export function browserToolHandler(
         settled = done ? done(next) : !!previous && changes(previous, next) <= 0.01;
         previous = after = next;
         if (settled) break;
+        if (!timer) startLimit();
         await Bun.sleep(Math.min(100, Math.max(0, limit - (performance.now() - start))));
       }
     } finally {
@@ -436,18 +442,18 @@ export function browserToolHandler(
       }
       if (stop) break;
     }
-    if (after) {
+    if (after && !dialog) {
       pages.set(call.tab, after);
       samples.set(call.tab, after);
     } else {
-      pages.delete(call.tab);
       samples.delete(call.tab);
+      // The page behind a dialog is the one the model last read, so the
+      // answer's reply can show what the answer changed.
+      if (!dialog) pages.delete(call.tab);
     }
     outcomes.push(...Array.from(opened, id => `opened tab ${id}`));
     const elapsed = Math.round(performance.now() - start);
     if (dialog) {
-      pages.delete(call.tab);
-      samples.delete(call.tab);
       return textResult(dialogResult([...outcomes, `settled: false · ${elapsed} ms`].join("\n"), dialog));
     }
     return textResult(actResult(before, after, outcomes, elapsed, settled));

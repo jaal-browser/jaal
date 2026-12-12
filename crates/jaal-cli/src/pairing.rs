@@ -116,6 +116,7 @@ fn read_only(request: &Request) -> bool {
         Request::SessionSteer { .. }
         | Request::SessionQueue { .. }
         | Request::Exec { .. }
+        | Request::Repl { .. }
         | Request::SecretSet { .. } => false,
     }
 }

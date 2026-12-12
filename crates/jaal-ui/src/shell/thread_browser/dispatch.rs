@@ -116,7 +116,10 @@ impl Shell {
             .tabs
             .values()
             .filter(|tab| tab.run == run)
-            .map(|tab| json!({"tab":tab.id}))
+            .map(|tab| {
+                let (url, title) = tab.page.clone().unwrap_or_default();
+                json!({"tab":tab.id, "title":title, "url":url})
+            })
             .collect();
         Ok(json!(tabs))
     }

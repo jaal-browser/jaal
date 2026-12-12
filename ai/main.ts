@@ -3,7 +3,8 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
-import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
+import { type BrowserRequest, normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
+import { parse as parseRepl, replSession } from "./repl";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { OutsideSteps } from "./outside-steps";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
@@ -70,6 +71,7 @@ const socket = createConnection(pipe);
 let idle: ReturnType<typeof setTimeout> | undefined;
 type Run = {
   outside?: OutsideSteps;
+  repl?: ReturnType<typeof replSession>;
   runId: string;
   turn?: ProviderTurn;
   /** Its MCP servers and skills, resolved before the turn starts. */
@@ -86,6 +88,7 @@ const attachedHosts = new Map<string, string[]>();
 const closeRun = (run: Run) => {
   for (const call of run.browserCalls.values()) call.reject(new Error("Browser run ended"));
   run.browserCalls.clear();
+  run.repl?.close();
   void run.browser?.close();
   run.tools?.close();
   run.turn?.close();
@@ -258,26 +261,43 @@ const ingest = jsonLines((request) => {
       scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
       const steps = current.outside;
-      const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
-      const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" }, true);
-      const call = { ...parsed, title: steps.title(parsed) };
-      if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {
         throw new Error("Invalid browser call ID");
       }
-      store.browserReceipt(threadId, runId, call.title, `outside-call-${callId}`);
-      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
-      current.browserCalls.set(callId, { resolve, reject });
-      send({ kind: "browser-request", id: callId, threadId, runId, call });
-      void promise.then((value) => {
-        // Step names are cosmetic; a result the engine already acted on
-        // must still reach the agent, so an odd result only loses a name.
-        try {
-          steps.learn(call, value);
-        } catch {}
-        return normalizeBrowserToolResult(call, value);
-      }).then(
+      const ask = (call: BrowserRequest, id: string = crypto.randomUUID()) => {
+        if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
+        const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+        current.browserCalls.set(id, { resolve, reject });
+        send({ kind: "browser-request", id, threadId, runId, call });
+        return promise;
+      };
+      let answer: Promise<unknown>;
+      let title: string;
+      if (request.name === "repl") {
+        if (!sandbox) throw new Error("This build has no script sandbox");
+        // Like every outside step, the script gets a name jaal wrote: the
+        // agent's own title is free text the user never wrote.
+        const script = { ...(request.arguments && typeof request.arguments === "object" ? request.arguments : {}), title: "Ran a script" };
+        ({ title } = parseRepl(script));
+        current.repl ??= replSession(async (call) => ask(call), sandbox);
+        answer = current.repl.run(script);
+      } else {
+        const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
+        const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" }, true);
+        const call = { ...parsed, title: steps.title(parsed) };
+        title = call.title;
+        answer = ask(call, callId).then((value) => {
+          // Step names are cosmetic; a result the engine already acted on
+          // must still reach the agent, so an odd result only loses a name.
+          try {
+            steps.learn(call, value);
+          } catch {}
+          return normalizeBrowserToolResult(call, value);
+        });
+      }
+      store.browserReceipt(threadId, runId, title, `outside-call-${callId}`);
+      void answer.then(
         (value) => send({ kind: "outside-result", id: callId, threadId, runId, value }),
         (error) => send({ kind: "outside-result", id: callId, threadId, runId, error: String(error.message) }),
       );

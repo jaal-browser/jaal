@@ -288,14 +288,19 @@ fn a_tab_grabbed_again_while_it_lands_is_carried_under_the_pointer(cx: &mut Test
     let (_mock, window, rows) = today(3, cx);
     let place = drawn(window, rows[0], cx);
     let press = drawn(window, rows[2], cx).center();
+    // Carried by its middle to between two rows, the card rests on no row's
+    // middle, so holding it there never arms a folder that would pull it in
+    // under a row.
+    let between = (drawn(window, rows[1], cx).bottom() + drawn(window, rows[2], cx).top()) * 0.5;
     let over = point(press.x + px(300.), place.center().y - px(4.));
     carry(window, press, over, cx);
     release(window, over, cx);
     draw(window, cx);
     // Still flying in, and pressed at its place.
-    let to = place.center() + point(px(0.), px(40.));
+    let to = point(place.center().x, between);
     carry(window, place.center(), to, cx);
-    for _ in 0..4 {
+    // Held longer than a rest takes to arm a folder (`FOLD_HOLD_SECS`).
+    for _ in 0..6 {
         sleep(60);
         draw(window, cx);
         let card = card(window, cx).expect("the card is drawn");

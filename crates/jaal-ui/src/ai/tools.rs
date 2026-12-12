@@ -158,7 +158,12 @@ impl ServerConfig {
     /// server.
     pub fn variables(&self) -> Vec<String> {
         let mut names = Vec::new();
-        for value in self.url.iter().chain(self.values().values()).chain(&self.args) {
+        for value in self
+            .url
+            .iter()
+            .chain(self.values().values())
+            .chain(&self.args)
+        {
             let mut rest = value.as_str();
             while let Some(start) = rest.find("${") {
                 let Some(end) = rest[start..].find('}') else {

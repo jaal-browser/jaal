@@ -12,7 +12,7 @@ namespace jaal {
 
 namespace {
 
-bool SetGlassAccent(HWND hwnd, bool glass, bool dark) {
+bool SetGlassAccent(HWND hwnd, WindowGlass glass) {
   // The accent policy keeps the desktop blur when an owned window is inactive.
   // Windows does not expose this attribute in the SDK.
   struct AccentPolicy {
@@ -37,34 +37,55 @@ bool SetGlassAccent(HWND hwnd, bool glass, bool dark) {
   }
   constexpr int kAccentPolicy = 19;
   constexpr int kDisabled = 0;
+  constexpr int kTransparentGradient = 2;
+  constexpr DWORD kUseGradientColor = 2;
   constexpr int kBlurBehind = 3;
   constexpr int kAcrylicBlurBehind = 4;
   const int blur_state = build >= 22000 ? kAcrylicBlurBehind : kBlurBehind;
-  AccentPolicy policy{glass ? blur_state : kDisabled, 0,
-                      glass ? (dark ? 0x6B000000u : 0x73FFFFFFu) : 0u, 0};
+  AccentPolicy policy{kDisabled, 0, 0, 0};
+  if (glass == WindowGlass::kClear) {
+    // Acrylic can turn into a solid system color even with no paint on
+    // top. At zero opacity let the desktop through without that material.
+    policy = {kTransparentGradient, kUseGradientColor, 0, 0};
+  } else if (glass != WindowGlass::kSolid) {
+    policy = {blur_state, 0,
+              glass == WindowGlass::kDarkBlur ? 0x6B000000u : 0x73FFFFFFu, 0};
+  }
   CompositionData data{kAccentPolicy, &policy, sizeof(policy)};
   return set_attribute(hwnd, &data) != FALSE;
 }
 
 }  // namespace
 
-void ApplyGlass(HWND hwnd, bool glass, bool dark) {
+WindowGlass GlassForPaint(bool blur, float opacity, bool dark) {
+  if (!blur || opacity >= 1.f) {
+    return WindowGlass::kSolid;
+  }
+  // Match the dial, which rounds to the nearest percent.
+  if (opacity < 0.005f) {
+    return WindowGlass::kClear;
+  }
+  return dark ? WindowGlass::kDarkBlur : WindowGlass::kLightBlur;
+}
+
+void ApplyGlass(HWND hwnd, WindowGlass glass) {
   // The system backdrop is drawn in the window's frame. Spread over the
   // whole client area, it shows wherever the paint lets it: Chrome draws
   // this window's contents with alpha (the native frame needs it).
   // Spread up from the bottom edge, not as a "sheet of glass" (-1): a
   // frame spread from the top brings Windows' own caption buttons with
   // it, and they showed through the clear sidebar at the top right.
-  if (!glass) {
-    SetGlassAccent(hwnd, false, dark);
+  const bool solid = glass == WindowGlass::kSolid;
+  if (solid) {
+    SetGlassAccent(hwnd, glass);
   }
-  MARGINS margins = glass ? MARGINS{0, 0, 0, 32767} : MARGINS{0, 0, 0, 0};
+  MARGINS margins = solid ? MARGINS{0, 0, 0, 0} : MARGINS{0, 0, 0, 32767};
   ::DwmExtendFrameIntoClientArea(hwnd, &margins);
   DWM_SYSTEMBACKDROP_TYPE backdrop =
-      glass ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
+      solid ? DWMSBT_MAINWINDOW : DWMSBT_NONE;
   ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
                           sizeof(backdrop));
-  if (glass && !SetGlassAccent(hwnd, true, dark)) {
+  if (!solid && !SetGlassAccent(hwnd, glass)) {
     LOG(WARNING) << "jaal: accent policy unavailable";
     backdrop = DWMSBT_TRANSIENTWINDOW;
     ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,

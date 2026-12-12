@@ -404,6 +404,10 @@ impl Render for Shell {
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.shared_overlay && !self.engine.is_mock() {
+            #[cfg(windows)]
+            if self.space_editor.is_some() && !self.native_modal {
+                self.raise_space_editor();
+            }
             return self.render_sidebar(window, cx);
         }
         let sidebar = if self.engine.is_mock() {

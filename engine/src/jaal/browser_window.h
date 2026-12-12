@@ -26,6 +26,7 @@
 #include "ui/views/widget/widget_observer.h"
 
 #if BUILDFLAG(IS_WIN)
+#include "jaal/glass_accent_win.h"
 #include "ui/base/win/hwnd_subclass.h"
 #endif
 
@@ -343,9 +344,9 @@ class JaalBrowserWindow : public BrowserWindow,
   bool frameless_ = false;
   // True while a wheel message is being handed to one of the app's views.
   bool forwarding_wheel_ = false;
-  // True while Windows blurs what is behind the window (SetPaint).
-  bool blurs_behind_ = false;
-  std::optional<bool> glass_dark_;
+#if BUILDFLAG(IS_WIN)
+  std::optional<WindowGlass> glass_;
+#endif
   // Chrome's question "close anyway?" while the app decides
   // (ConfirmBrowserCloseWithPendingDownloads).
   base::OnceCallback<void(bool)> close_with_downloads_callback_;

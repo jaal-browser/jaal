@@ -37,6 +37,30 @@ thread_local! {
 }
 
 impl Shell {
+    /// Settings, Library and thread pages attach after the sidebar. The engine
+    /// restores that order on layout, even when the editor extends over a page.
+    pub(super) fn raise_space_editor(&self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GW_HWNDPREV, GetWindow, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+        };
+        let sidebar = self.view.as_ptr() as HWND;
+        // SAFETY: this is the live sidebar child, on its own UI thread. Only
+        // its sibling order changes. Leave keyboard focus in the name field.
+        unsafe {
+            if !GetWindow(sidebar, GW_HWNDPREV).is_null() {
+                SetWindowPos(
+                    sidebar,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+        }
+    }
+
     pub(super) fn watch_page_input_window(&mut self, cx: &mut Context<Self>) {
         let (sender, mut shown) = mpsc::unbounded();
         SHELLS.with_borrow_mut(|shells| {

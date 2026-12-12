@@ -481,11 +481,22 @@ impl Theme {
         Self::from_look(&space.look, system_dark)
     }
 
-    /// The command bar's fill. Light glass reads well over any page; dark
-    /// glass over a white page turns mid-grey and dims every line on it,
-    /// so in dark the bar takes the menus' nearly opaque fill.
-    pub fn bar_fill(&self) -> Rgba {
-        if self.dark { self.menu } else { self.glass }
+    /// The page can be white under dark glass. Start close to black and
+    /// lift the secondary text so shortcuts stay legible on that backdrop.
+    pub(crate) fn for_composer(mut self) -> Self {
+        self.glass_edge = self.line;
+        if self.dark {
+            self.glass = oklch(0.135, 0.008, self.hue, 0.80);
+            self.ink_3 = oklch(0.76, 0.012, self.hue, 1.);
+        } else {
+            self.glass.a = 0.72;
+            self.ink_3 = self.ink_2;
+        }
+        self.menu = Rgba {
+            a: 0.95,
+            ..self.glass
+        };
+        self
     }
 }
 

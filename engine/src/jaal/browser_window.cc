@@ -1037,12 +1037,11 @@ void JaalBrowserWindow::SetPaint(const jaal_window_paint& paint) {
   page_area_->SetPaint(paint);
 #if BUILDFLAG(IS_WIN)
   const HWND hwnd = views::HWNDForWidget(widget_.get());
-  const bool glass = paint.blur_behind && paint.opacity < 1.f;
-  if (!glass_dark_ || glass != blurs_behind_ ||
-      (glass && *glass_dark_ != !!paint.dark)) {
-    blurs_behind_ = glass;
-    glass_dark_ = !!paint.dark;
-    ApplyGlass(hwnd, glass, paint.dark);
+  const WindowGlass glass =
+      GlassForPaint(paint.blur_behind, paint.opacity, paint.dark);
+  if (glass != glass_) {
+    glass_ = glass;
+    ApplyGlass(hwnd, glass);
   }
   // The blur takes a light or dark tint of its own.
   BOOL dark = paint.dark ? TRUE : FALSE;

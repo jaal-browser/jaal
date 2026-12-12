@@ -1,0 +1,321 @@
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index 0949431008f6921d01c9cc2f0d399aa85a959e54..772254b21ab78a12605f7cea20d8d0bd0cc9c816 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -17,3 +17,15 @@
+      "Keep old history",
+      "Keep history older than 3 months. ungoogled-chromium flag",
+      kOsAll, SINGLE_VALUE_TYPE("keep-old-history")},
++    {"remove-referrers",
++     "Remove Referrers",
++     "Removes all referrers. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(features::kNoReferrers)},
++    {"remove-cross-origin-referrers",
++     "Remove Cross-Origin Referrers",
++     "Removes all cross-origin referrers. Has lower precedence than remove-referrers. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(network::features::kNoCrossOriginReferrers)},
++    {"minimal-referrers",
++     "Minimal Referrers",
++     "Removes all cross-origin referrers and strips same-origin referrers down to the origin. Has lower precedence than remove-cross-origin-referrers. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(network::features::kMinimalReferrers)},
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index 6baf465bd2106a85fbc045e2489746e69efc2d5f..5ce2ea734222408cc3ac1d86a603ef03fa4f4434 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -194,6 +194,7 @@
+ #include "services/network/public/cpp/permissions_policy/fenced_frame_permissions_policies.h"
+ #include "services/network/public/cpp/permissions_policy/permissions_policy_declaration.h"
+ #include "services/network/public/cpp/permissions_policy/permissions_policy_features.h"
++#include "services/network/public/cpp/referrer_sanitizer.h"
+ #include "services/network/public/cpp/resource_request_body.h"
+ #include "services/network/public/cpp/supports_loading_mode/supports_loading_mode_parser.h"
+ #include "services/network/public/cpp/url_loader_completion_status.h"
+@@ -419,10 +420,10 @@ void AddAdditionalRequestHeaders(
+       net::HttpRequestHeaders::kUserAgent,
+       ComputeUserAgentValue(user_agent_override));
+ 
+-  if (!render_prefs.enable_referrers) {
+-    *referrer =
+-        blink::mojom::Referrer(GURL(), network::mojom::ReferrerPolicy::kNever);
+-  }
++  auto sanitized_referrer = referrer_sanitizer::sanitize_referrer(
++      referrer->url, url, referrer->policy, render_prefs.enable_referrers);
++  *referrer = blink::mojom::Referrer(std::move(sanitized_referrer.first),
++                                     std::move(sanitized_referrer.second));
+ 
+   // Next, set the HTTP Origin if needed.
+   std::optional<std::string> existing_origin =
+diff --git a/content/renderer/render_frame_impl.cc b/content/renderer/render_frame_impl.cc
+index 8d7c579bafe1b0a9dfd9a7496246228c8bbf8730..74c20ecf70a1d77100205427db02a9b42637771b 100644
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -137,6 +137,7 @@
+ #include "services/network/public/cpp/content_decoding_interceptor.h"
+ #include "services/network/public/cpp/features.h"
+ #include "services/network/public/cpp/not_implemented_url_loader_factory.h"
++#include "services/network/public/cpp/referrer_sanitizer.h"
+ #include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
+ #include "services/network/public/cpp/web_sandbox_flags.h"
+ #include "services/network/public/mojom/fetch_api.mojom.h"
+@@ -4735,10 +4736,13 @@ void RenderFrameImpl::FinalizeRequestInternal(
+ 
+   request.SetHasUserGesture(frame_->HasTransientUserActivation());
+ 
+-  if (!GetWebView()->GetRendererPreferences().enable_referrers) {
+-    request.SetReferrerString(WebString());
+-    request.SetReferrerPolicy(network::mojom::ReferrerPolicy::kNever);
+-  }
++  auto sanitized_referrer = referrer_sanitizer::sanitize_referrer(
++      WebStringToGURL(request.ReferrerString()),
++      WebStringToGURL(request.Url().GetString()), request.GetReferrerPolicy(),
++      GetWebView()->GetRendererPreferences().enable_referrers);
++  request.SetReferrerString(
++      WebString::FromUtf8(sanitized_referrer.first.spec()));
++  request.SetReferrerPolicy(std::move(sanitized_referrer.second));
+ }
+ 
+ void RenderFrameImpl::DidLoadResourceFromMemoryCache(
+diff --git a/services/network/network_service_network_delegate.cc b/services/network/network_service_network_delegate.cc
+index 7420f19f602c68b2ddc36a80be20caf06c3d1943..7b69d98f7676ea9c62711513a230d70b3720bb92 100644
+--- a/services/network/network_service_network_delegate.cc
++++ b/services/network/network_service_network_delegate.cc
+@@ -32,6 +32,7 @@
+ #include "services/network/network_service_proxy_delegate.h"
+ #include "services/network/pending_callback_chain.h"
+ #include "services/network/public/cpp/features.h"
++#include "services/network/public/cpp/referrer_sanitizer.h"
+ #include "services/network/url_loader.h"
+ #include "services/network/url_loader_util.h"
+ #include "url/gurl.h"
+@@ -77,9 +78,14 @@ void NetworkServiceNetworkDelegate::
+ void NetworkServiceNetworkDelegate::MaybeTruncateReferrer(
+     net::URLRequest* const request,
+     const GURL& effective_url) {
+-  if (!enable_referrers_) {
+-    request->SetReferrer(std::string());
+-    request->set_referrer_policy(net::ReferrerPolicy::NO_REFERRER);
++
++  auto sanitized_referrer = referrer_sanitizer::sanitize_referrer(
++      GURL(request->referrer()), effective_url,
++      request->referrer_policy(), enable_referrers_);
++  if (sanitized_referrer.first != effective_url.spec() ||
++      sanitized_referrer.second != request->referrer_policy()) {
++    request->SetReferrer(sanitized_referrer.first.spec());
++    request->set_referrer_policy(std::move(sanitized_referrer.second));
+     return;
+   }
+ }
+diff --git a/services/network/public/cpp/BUILD.gn b/services/network/public/cpp/BUILD.gn
+index 5810434e1b65df27cead7c2cf33046cac8edfa39..a370e8927435e40a7d6c53067b3b530c6da45d22 100644
+--- a/services/network/public/cpp/BUILD.gn
++++ b/services/network/public/cpp/BUILD.gn
+@@ -139,6 +139,8 @@ component("cpp") {
+     "parsed_headers.cc",
+     "parsed_headers.h",
+     "record_ontransfersizeupdate_utils.h",
++    "referrer_sanitizer.cc",
++    "referrer_sanitizer.h",
+     "request_destination.cc",
+     "request_destination.h",
+     "request_header_to_enum.cc",
+diff --git a/services/network/public/cpp/features.cc b/services/network/public/cpp/features.cc
+index fbdd973c66d6a576489e8b300c1939cda267d49f..15d7146970df50b52f055457f9de9f614fb0cc95 100644
+--- a/services/network/public/cpp/features.cc
++++ b/services/network/public/cpp/features.cc
+@@ -15,6 +15,14 @@
+ #include "net/base/mime_sniffer.h"
+ 
+ namespace network::features {
++BASE_FEATURE(kMinimalReferrers,
++             "MinimalReferrers",
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
++BASE_FEATURE(kNoCrossOriginReferrers,
++             "NoCrossOriginReferrers",
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
+ 
+ BASE_FEATURE(kNetworkErrorLogging, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+diff --git a/services/network/public/cpp/features.h b/services/network/public/cpp/features.h
+index 05b9e418a6d6f832769730b2b0de8b46371fedc0..31abb6cbab86ca66e6f2c7e1084ed2f057fea4ac 100644
+--- a/services/network/public/cpp/features.h
++++ b/services/network/public/cpp/features.h
+@@ -13,6 +13,10 @@
+ #include "base/time/time.h"
+ 
+ namespace network::features {
++COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES) BASE_DECLARE_FEATURE(kMinimalReferrers);
++
++COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES) BASE_DECLARE_FEATURE(kNoCrossOriginReferrers);
++
+ 
+ COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES)
+ BASE_DECLARE_FEATURE(kNetworkErrorLogging);
+diff --git a/services/network/public/cpp/referrer_sanitizer.cc b/services/network/public/cpp/referrer_sanitizer.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..c146c0fed7664642232db4db12cc7c59185648fc
+--- /dev/null
++++ b/services/network/public/cpp/referrer_sanitizer.cc
+@@ -0,0 +1,49 @@
++// Copyright 2023 The ungoogled-chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#include "services/network/public/cpp/referrer_sanitizer.h"
++
++#include "base/feature_list.h"
++#include "services/network/public/cpp/features.h"
++#include "url/origin.h"
++
++namespace referrer_sanitizer {
++
++static GURL sanitize_referrer_internal(const GURL& origin,
++                                       const GURL& destination) {
++  if ((base::FeatureList::IsEnabled(network::features::kNoCrossOriginReferrers) ||
++       base::FeatureList::IsEnabled(network::features::kMinimalReferrers)) &&
++      !url::IsSameOriginWith(origin, destination)) {
++    return GURL();
++  } else if (base::FeatureList::IsEnabled(network::features::kMinimalReferrers)) {
++    return url::Origin::Create(origin).GetURL();
++  }
++  return origin;
++}
++
++std::pair<GURL, net::ReferrerPolicy> sanitize_referrer(
++    const GURL& origin,
++    const GURL& destination,
++    const net::ReferrerPolicy& referrer_policy,
++    bool enable_referrers) {
++  if (!enable_referrers) {
++    return {GURL(), net::ReferrerPolicy::NO_REFERRER};
++  }
++  return {sanitize_referrer_internal(std::move(origin), std::move(destination)),
++          referrer_policy};
++}
++
++std::pair<GURL, network::mojom::ReferrerPolicy> sanitize_referrer(
++    const GURL& origin,
++    const GURL& destination,
++    const network::mojom::ReferrerPolicy& referrer_policy,
++    bool enable_referrers) {
++  if (!enable_referrers) {
++    return {GURL(), network::mojom::ReferrerPolicy::kNever};
++  }
++  return {sanitize_referrer_internal(std::move(origin), std::move(destination)),
++          referrer_policy};
++}
++
++}  // namespace referrer_sanitizer
+diff --git a/services/network/public/cpp/referrer_sanitizer.h b/services/network/public/cpp/referrer_sanitizer.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9fc1f25aec4ca30fdeeba70501ca21b8014f1e16
+--- /dev/null
++++ b/services/network/public/cpp/referrer_sanitizer.h
+@@ -0,0 +1,32 @@
++// Copyright 2023 The ungoogled-chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef SERVICES_NETWORK_PUBLIC_CPP_REFERRER_SANITIZER_H_
++#define SERVICES_NETWORK_PUBLIC_CPP_REFERRER_SANITIZER_H_
++
++#include <string>
++#include <utility>
++#include "net/url_request/referrer_policy.h"
++#include "services/network/public/mojom/referrer_policy.mojom-shared.h"
++#include "url/gurl.h"
++
++namespace referrer_sanitizer {
++
++COMPONENT_EXPORT(NETWORK_CPP)
++std::pair<GURL, net::ReferrerPolicy> sanitize_referrer(
++    const GURL& origin,
++    const GURL& destination,
++    const net::ReferrerPolicy& referrer_policy,
++    bool enable_referrers);
++
++COMPONENT_EXPORT(NETWORK_CPP)
++std::pair<GURL, network::mojom::ReferrerPolicy> sanitize_referrer(
++    const GURL& origin,
++    const GURL& destination,
++    const network::mojom::ReferrerPolicy& referrer_policy,
++    bool enable_referrers);
++
++}  // namespace referrer_sanitizer
++
++#endif  // SERVICES_NETWORK_PUBLIC_CPP_REFERRER_SANITIZER_H_
+diff --git a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
+index 08d0b52bf53a7189b54b258286c7fd4b8d2d3dc4..3bf5b57f3977cc996984589ffe42185b6875e068 100644
+--- a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
++++ b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
+@@ -12,11 +12,13 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "net/cookies/site_for_cookies.h"
++#include "services/network/public/cpp/referrer_sanitizer.h"
+ #include "services/network/public/cpp/wrapper_shared_url_loader_factory.h"
+ #include "services/network/public/mojom/fetch_api.mojom-shared.h"
+ #include "third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h"
+ #include "third_party/blink/public/common/loader/loader_constants.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
++#include "third_party/blink/public/platform/url_conversion.h"
+ #include "third_party/blink/public/platform/url_loader_throttle_provider.h"
+ #include "third_party/blink/public/platform/web_url_request_extra_data.h"
+ #include "third_party/blink/public/platform/websocket_handshake_throttle_provider.h"
+@@ -162,10 +164,13 @@ void WebServiceWorkerFetchContextImpl::FinalizeRequest(WebURLRequest& request) {
+ 
+   request.SetURLRequestExtraData(std::move(url_request_extra_data));
+ 
+-  if (!renderer_preferences_.enable_referrers) {
+-    request.SetReferrerString(WebString());
+-    request.SetReferrerPolicy(network::mojom::ReferrerPolicy::kNever);
+-  }
++  auto sanitized_referrer = referrer_sanitizer::sanitize_referrer(
++      WebStringToGURL(request.ReferrerString()),
++      WebStringToGURL(request.Url().GetString()), request.GetReferrerPolicy(),
++      renderer_preferences_.enable_referrers);
++  request.SetReferrerString(
++      WebString::FromUtf8(sanitized_referrer.first.spec()));
++  request.SetReferrerPolicy(std::move(sanitized_referrer.second));
+ }
+ 
+ std::vector<std::unique_ptr<URLLoaderThrottle>>
+diff --git a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
+index 5457b119b32f5e6b1b49babad71bc7b492a009cb..8b4b06f1ebe71528f3b224e7ef5d96150091b6d3 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
+@@ -13,6 +13,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/thread_pool.h"
++#include "services/network/public/cpp/referrer_sanitizer.h"
+ #include "services/network/public/cpp/resource_request.h"
+ #include "services/network/public/cpp/wrapper_shared_url_loader_factory.h"
+ #include "third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h"
+@@ -25,6 +26,7 @@
+ #include "third_party/blink/public/platform/modules/service_worker/web_service_worker_provider_context.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/public/platform/resource_load_info_notifier_wrapper.h"
++#include "third_party/blink/public/platform/url_conversion.h"
+ #include "third_party/blink/public/platform/url_loader_throttle_provider.h"
+ #include "third_party/blink/public/platform/weak_wrapper_resource_load_info_notifier.h"
+ #include "third_party/blink/public/platform/web_security_origin.h"
+@@ -388,10 +390,13 @@ void DedicatedOrSharedWorkerGlobalScopeContextImpl::FinalizeRequest(
+   auto url_request_extra_data = base::MakeRefCounted<WebURLRequestExtraData>();
+   request.SetURLRequestExtraData(std::move(url_request_extra_data));
+ 
+-  if (!renderer_preferences_.enable_referrers) {
+-    request.SetReferrerString(WebString());
+-    request.SetReferrerPolicy(network::mojom::ReferrerPolicy::kNever);
+-  }
++  auto sanitized_referrer = referrer_sanitizer::sanitize_referrer(
++      WebStringToGURL(request.ReferrerString()),
++      WebStringToGURL(request.Url().GetString()), request.GetReferrerPolicy(),
++      renderer_preferences_.enable_referrers);
++  request.SetReferrerString(
++      WebString::FromUtf8(sanitized_referrer.first.spec()));
++  request.SetReferrerPolicy(std::move(sanitized_referrer.second));
+ }
+ 
+ std::vector<std::unique_ptr<URLLoaderThrottle>>

@@ -46,6 +46,8 @@ class VaultTab : public content::WebContentsUserData<VaultTab>,
   jaal_status ListAccounts(std::string& json);
   jaal_status Fill(std::string_view account_id, bool submit, Reply reply);
   jaal_status Clear();
+  // Seals the tab for a value the caller fills itself (vault_fill_value).
+  void SealForValue() { Seal(true); }
   bool sealed() const { return sealed_; }
 
  private:
@@ -100,10 +102,14 @@ jaal_status VaultAuthenticate(Profile* profile,
                               std::u16string reason,
                               base::OnceCallback<void(bool)> reply);
 
-// A snapshot node that may hold a password or a one-time code: masked
-// bullets in its value, or a name that says so. The UI masks the same fields
-// again (crates/jaal-ui/src/vault/seal.rs).
+// A snapshot node that may hold a password, a one-time code or a card
+// number: masked bullets in its value, a name with one of those words, or a
+// value that passes the card check. Every snapshot masks these; the UI masks
+// the vault's fields again while sealed (crates/jaal-ui/src/vault/seal.rs).
 bool IsSecretField(const base::DictValue& node);
+// The roles a one-time code or password can take: an <input> is a textbox,
+// a searchbox, a spinbutton (type=number) or a combobox (list=).
+bool IsTextFieldRole(std::string_view role);
 
 // The call table's vault entries (engine_vault.cc).
 jaal_status ApiVaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,
@@ -114,6 +120,9 @@ jaal_status ApiVaultFill(jaal_handle tab, uint64_t epoch,
                          const char* account_id, uint8_t submit,
                          jaal_browser_reply reply, void* user_data);
 jaal_status ApiVaultClear(jaal_handle tab, uint64_t epoch);
+jaal_status ApiVaultFillValue(jaal_handle tab, uint64_t epoch, const char* ref,
+                              const char* value, jaal_browser_reply reply,
+                              void* user_data);
 jaal_status ApiVaultSealState(jaal_handle tab, uint8_t* out_sealed);
 jaal_status ApiVaultAuthenticate(jaal_handle window, const char* reason,
                                  jaal_browser_reply reply, void* user_data);

@@ -230,7 +230,7 @@ Nine fixed tools, plus `run` and `task`. Built-in threads and outside agents get
 | `tabs` | lists the thread's tabs, and titles and addresses in its space | 60 | 25 per tab, 1,200 |
 | `open` | opens a tab under the thread, or navigates one; returns a snapshot | 60 | 1,500, 4,000 |
 | `snapshot` | the page as lines with refs; `mode`, `within`, `max_bytes` | 150 | 1,500, 4,000 |
-| `act` | a batch of up to 20 actions: click, fill, press, select, scroll, wait | 220 | 500, 1,500 |
+| `act` | a batch of up to 20 actions: click, hover, fill, press, select, scroll, wait, back, forward, and a dialog answer | 220 | 500, 1,500 |
 | `read` | the main content as Markdown, paged with `from` | 80 | 2,000, 4,000 |
 | `find` | text search; up to 10 matches with refs and context | 60 | 300, 600 |
 | `screenshot` | one image, at most 1,024 px on the long edge, only when asked | 60 | one image |
@@ -322,7 +322,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event, a user-edit event during a pause, and calls to style the overlay, list the person's changes and resume the lease. The [A4c spec](design/2026-12-08/a4c-live-view.md) names them. They take the first free ABI minor on main when the work starts.
+- **Engine addition.** ABI 1.27 adds action and user-edit events, the agent overlay, the paused change list and lease resume. Action events carry the tab, lease epoch, action kind, phase and viewport rectangle. Resume gives the tab a new lease epoch.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets

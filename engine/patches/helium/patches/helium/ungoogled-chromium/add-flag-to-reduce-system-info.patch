@@ -1,0 +1,71 @@
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index 772254b21ab78a12605f7cea20d8d0bd0cc9c816..344772e0ed9a322f9fe28228bca539cbd92ff95a 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -29,3 +29,7 @@
+      "Minimal Referrers",
+      "Removes all cross-origin referrers and strips same-origin referrers down to the origin. Has lower precedence than remove-cross-origin-referrers. ungoogled-chromium flag.",
+      kOsAll, FEATURE_VALUE_TYPE(network::features::kMinimalReferrers)},
++    {"reduced-system-info",
++     "Reduced System Info",
++     "Reduces the amount of system information obatainable through headers and javascript, also causes hardwareConcurrency to respond with two cores. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(blink::features::kReducedSystemInfo)},
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index e699a6a394fd7a41b441ff6edeb1a17bfe51bc85..f4b34544532cca70a727465b0447987fceca8571 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -195,6 +195,8 @@ const blink::UserAgentBrandList GetUserAgentBrandMajorVersionListInternal(
+ // It helps us avoid introducing individual enterprise policy controls for
+ // sending unified platform for the user agent string.
+ bool ShouldSendUserAgentUnifiedPlatform() {
++  if (base::FeatureList::IsEnabled(blink::features::kReducedSystemInfo))
++    return true;
+   return base::FeatureList::IsEnabled(
+       blink::features::kReduceUserAgentMinorVersion);
+ }
+@@ -661,6 +663,8 @@ std::string GetPlatformForUAMetadata() {
+ }
+ 
+ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
++  if (base::FeatureList::IsEnabled(blink::features::kReducedSystemInfo))
++    only_low_entropy_ch = true;
+   blink::UserAgentMetadata metadata;
+ 
+   // Low entropy client hints.
+diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
+index b4d62dbec52ee0f9dfa0a905b9c780209e3c02dc..5b6b2b92c13a6b095415071e9a7844652c0744be 100644
+--- a/third_party/blink/common/features.cc
++++ b/third_party/blink/common/features.cc
+@@ -20,6 +20,7 @@
+ namespace blink::features {
+ 
+ // -----------------------------------------------------------------------------
++BASE_FEATURE(kReducedSystemInfo, "ReducedSystemInfo", base::FEATURE_DISABLED_BY_DEFAULT);
+ // Feature definitions and associated constants (feature params, et cetera)
+ //
+ // When adding new features or constants for features, please keep the features
+diff --git a/third_party/blink/public/common/features.h b/third_party/blink/public/common/features.h
+index 8c7ae2a27b0ec7a21c35df4927d77c456baa458a..008fd5a6fbd3acbdd9cfad93f8d5169b1ac89a89 100644
+--- a/third_party/blink/public/common/features.h
++++ b/third_party/blink/public/common/features.h
+@@ -21,6 +21,7 @@ namespace blink {
+ namespace features {
+ 
+ // -----------------------------------------------------------------------------
++BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kReducedSystemInfo);
+ // Feature declarations and associated constants (feature params, et cetera)
+ //
+ // When adding new features or constants for features, please keep the features
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..d1f2628218ce387e01af0a71693973ba84c08199 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -85,6 +85,8 @@ void NavigatorBase::Trace(Visitor* visitor) const {
+ }
+ 
+ unsigned int NavigatorBase::hardwareConcurrency() const {
++  if (base::FeatureList::IsEnabled(blink::features::kReducedSystemInfo))
++    return 2;
+   unsigned int hardware_concurrency =
+       NavigatorConcurrentHardware::hardwareConcurrency();
+ 

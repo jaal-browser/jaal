@@ -1,0 +1,185 @@
+diff --git a/chrome/browser/helium_flag_choices.h b/chrome/browser/helium_flag_choices.h
+index b2fe4eddd2b4ab9c9b6982a8aa3476e7a7ea16a1..74a38102608ec14a0dec79e6523a8aa3037b33b1 100644
+--- a/chrome/browser/helium_flag_choices.h
++++ b/chrome/browser/helium_flag_choices.h
+@@ -14,6 +14,8 @@ using namespace ::helium;
+ constexpr const char kHeliumNoiseCommandLine[] = "helium-noise";
+ constexpr const char kHeliumNoiseCanvasCommandLine[] = "helium-noise-canvas";
+ constexpr const char kHeliumNoiseAudioCommandLine[] = "helium-noise-audio";
++constexpr const char kHeliumNoiseCpuCoresCommandLine[] =
++    "helium-noise-hw-concurrency";
+ 
+ }  // namespace helium
+ 
+diff --git a/chrome/browser/helium_flag_entries.h b/chrome/browser/helium_flag_entries.h
+index f77db3b774c775d21889d8c88afed836c8cac87f..07f517ae48ef19c4025aeb368661a66b19070417 100644
+--- a/chrome/browser/helium_flag_entries.h
++++ b/chrome/browser/helium_flag_entries.h
+@@ -27,3 +27,8 @@
+      "Adds insignificant jitter to audio data to deceive AudioContext-based "
+      "fingerprinting. Helium flag.",
+      kOsAll, FEATURE_VALUE_TYPE(blink::features::kHeliumNoiseAudio)},
++    {helium::kHeliumNoiseCpuCoresCommandLine,
++     "[Helium Noise] Randomize number of CPU cores",
++     "Randomizes the number of cores returned by "
++     "`navigator.hardwareConcurrency` in a reasonable range. Helium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(blink::features::kHeliumNoiseCpuCores)},
+diff --git a/content/browser/helium_noise/noise_token_data.cc b/content/browser/helium_noise/noise_token_data.cc
+index 2877a302e55e8e67b7331db1068e598e4e9f37e1..c7a1c91c5acdb8063320620d0beeefea1822b945 100644
+--- a/content/browser/helium_noise/noise_token_data.cc
++++ b/content/browser/helium_noise/noise_token_data.cc
+@@ -59,6 +59,8 @@ HeliumNoiseTokenData::HeliumNoiseTokenData() {
+       blink::HeliumNoiseToken(base::RandUint64());
+   session_tokens_[blink::HeliumNoiseFeature::kAudio] =
+       blink::HeliumNoiseToken(base::RandUint64());
++  session_tokens_[blink::HeliumNoiseFeature::kHardware] =
++      blink::HeliumNoiseToken(base::RandUint64());
+ }
+ 
+ // static
+diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
+index 337eee81ec2e75d4bcb65a72ffc574d8e1bb4b1a..ea0bb7af0e3e8950a98f9b3f57e1e2d3008772ca 100644
+--- a/third_party/blink/common/features.cc
++++ b/third_party/blink/common/features.cc
+@@ -49,6 +49,9 @@ BASE_FEATURE(kHeliumNoiseCanvas,
+ BASE_FEATURE(kHeliumNoiseAudio,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++// navigator.hardwareConcurrency noising for fingerprint protection.
++BASE_FEATURE(kHeliumNoiseCpuCores, base::FEATURE_ENABLED_BY_DEFAULT);
++
+ // Controls whether to include information about the page's open popup in
+ // AIPageContent.
+ BASE_FEATURE(kAIPageContentIncludePopupWindows,
+diff --git a/third_party/blink/public/common/features.h b/third_party/blink/public/common/features.h
+index acd008c58a1d6d5fec55b082d3a308a5c9ddd7ad..66cbc7fc15d8e3cb42cff7c83f4a1193087b32d2 100644
+--- a/third_party/blink/public/common/features.h
++++ b/third_party/blink/public/common/features.h
+@@ -41,6 +41,7 @@ BLINK_COMMON_EXPORT extern const base::FeatureParam<std::string> kSpoofWebGLVend
+ BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoise);
+ BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoiseCanvas);
+ BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoiseAudio);
++BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoiseCpuCores);
+ 
+ // Controls whether to include information about the page's open popup in
+ // AIPageContent.
+diff --git a/third_party/blink/public/common/helium_noise/noise_token.h b/third_party/blink/public/common/helium_noise/noise_token.h
+index aa36959d86d3e260f1923abbc04e422c71d1a2c1..4bc195556b01b27253489d142451eccd563f9000 100644
+--- a/third_party/blink/public/common/helium_noise/noise_token.h
++++ b/third_party/blink/public/common/helium_noise/noise_token.h
+@@ -23,6 +23,7 @@ namespace blink {
+ enum class HeliumNoiseFeature {
+   kCanvas,
+   kAudio,
++  kHardware,
+ };
+ 
+ // A wrapper class for a uint64_t noise token.
+diff --git a/third_party/blink/public/common/helium_noise/noise_token_mojom_traits.h b/third_party/blink/public/common/helium_noise/noise_token_mojom_traits.h
+index 64700b585ae9e6d4a99a4db3dc5e7be762602bdc..985a854e4f9dddcf8ef4c695e59d43d8fc0eb8d4 100644
+--- a/third_party/blink/public/common/helium_noise/noise_token_mojom_traits.h
++++ b/third_party/blink/public/common/helium_noise/noise_token_mojom_traits.h
+@@ -30,6 +30,8 @@ struct BLINK_COMMON_EXPORT
+         return blink::mojom::HeliumNoiseFeature::kCanvas;
+       case blink::HeliumNoiseFeature::kAudio:
+         return blink::mojom::HeliumNoiseFeature::kAudio;
++      case blink::HeliumNoiseFeature::kHardware:
++        return blink::mojom::HeliumNoiseFeature::kHardware;
+     }
+     NOTREACHED();
+   }
+@@ -41,6 +43,8 @@ struct BLINK_COMMON_EXPORT
+         return blink::HeliumNoiseFeature::kCanvas;
+       case blink::mojom::HeliumNoiseFeature::kAudio:
+         return blink::HeliumNoiseFeature::kAudio;
++      case blink::mojom::HeliumNoiseFeature::kHardware:
++        return blink::HeliumNoiseFeature::kHardware;
+     }
+ 
+     NOTREACHED();
+diff --git a/third_party/blink/public/mojom/helium_noise/noise_token.mojom b/third_party/blink/public/mojom/helium_noise/noise_token.mojom
+index 9b33e789eeb2f5814cbe7aa6e442c6b798faf68b..ed4bf7eca1789656f58d85d19df6a0c5aa553c38 100644
+--- a/third_party/blink/public/mojom/helium_noise/noise_token.mojom
++++ b/third_party/blink/public/mojom/helium_noise/noise_token.mojom
+@@ -8,6 +8,7 @@ module blink.mojom;
+ enum HeliumNoiseFeature {
+   kCanvas,
+   kAudio,
++  kHardware,
+ };
+ 
+ // Typemapped to blink::HeliumNoiseToken
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index d1f2628218ce387e01af0a71693973ba84c08199..57a785a07e354ace650d117e0499077bd8441446 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -9,6 +9,7 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
++#include "third_party/blink/renderer/core/helium_noise/helium_noise_hash.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+@@ -56,6 +57,52 @@ String GetReducedNavigatorPlatform() {
+ #endif
+ }
+ 
++constexpr const unsigned kMinNoisedCores = 2;
++constexpr const unsigned kMaxNoisedCores = 16;
++
++std::vector<unsigned> PossibleValuesForCoreCount(unsigned n) {
++  // Clamp the number of cores between [2..=16], as other
++  // configurations are less common.
++  n = std::clamp(n, kMinNoisedCores, kMaxNoisedCores);
++
++  // A machine with a odd number of CPUs is very uncommon.
++  // Floor it to the lower even number.
++  if (n % 2) {
++    n -= 1;
++  }
++
++  // If we can subtract some amount and still end up with
++  // a common CPU count (which is the case for most configurations)
++  // let's add it to the list of possible values.
++  std::vector<unsigned> candidates = {n};
++  if (n > 4) {
++    candidates.push_back(n - 4);
++  }
++
++  if (n > 2) {
++    candidates.push_back(n - 2);
++  }
++
++  return candidates;
++}
++
++unsigned MaybeNoiseCoreCount(ExecutionContext* execution_context, unsigned n) {
++  if (!base::FeatureList::IsEnabled(blink::features::kHeliumNoiseCpuCores) ||
++      !execution_context ||
++      !execution_context->GetHeliumNoiseTokens().contains(
++          HeliumNoiseFeature::kHardware)) {
++    return n;
++  }
++
++  auto token_hash =
++      HeliumNoiseHash(execution_context->GetHeliumNoiseTokens().at(
++          HeliumNoiseFeature::kHardware));
++  token_hash.Update(n);
++
++  auto values = PossibleValuesForCoreCount(n);
++  return values[token_hash.GetValueBelow(static_cast<int>(values.size()))];
++}
++
+ }  // namespace
+ 
+ NavigatorBase::NavigatorBase(ExecutionContext* context)
+@@ -92,7 +139,7 @@ unsigned int NavigatorBase::hardwareConcurrency() const {
+ 
+   probe::ApplyHardwareConcurrencyOverride(
+       probe::ToCoreProbeSink(GetExecutionContext()), hardware_concurrency);
+-  return hardware_concurrency;
++  return MaybeNoiseCoreCount(GetExecutionContext(), hardware_concurrency);
+ }
+ 
+ ExecutionContext* NavigatorBase::GetUAExecutionContext() const {

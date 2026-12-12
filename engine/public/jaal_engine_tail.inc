@@ -1,5 +1,6 @@
   // 1.21. Capture the viewport of a live leased tab. The callback receives
   // {"png": "<base64>"} on success.
+  // From 1.31 it also works while a request from the page waits for approval.
   jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,
                                     jaal_browser_reply reply, void* user_data);
   // 1.21. Starts a lease with request interception. Only GPUI may resolve
@@ -14,7 +15,8 @@
   jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 
   // 1.22. Read a privacy-cleared document matching the expected committed URL.
-  // Width is zero for text only, or 480 or 640 for an optional WebP.
+  // Width is zero for text only, or 480, 640 or 960 (since 1.28) for an
+  // optional WebP.
   // The reply contains {text, x, y} and optional borrowed WebP bytes.
   // Unknown documents are denied.
   jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
@@ -57,3 +59,48 @@
   // 1.26. Deletes every visit to url from the window profile's history.
   // JAAL_ERR_DENIED in a private profile or when policy forbids deleting.
   jaal_status (*history_delete_url)(jaal_handle window, const char* url);
+
+  // 1.27. A null style hides the overlay. Changes are available during
+  // pause. Resume invalidates the old epoch and all of its page references.
+  jaal_status (*browser_lease_set_overlay)(jaal_handle tab, uint64_t epoch,
+                                           const jaal_agent_overlay* style);
+  jaal_status (*browser_lease_changes)(jaal_handle tab, uint64_t epoch,
+                                       jaal_browser_reply reply, void* user_data);
+  jaal_status (*browser_lease_resume)(jaal_handle tab, uint64_t epoch,
+                                      uint64_t* out_epoch);
+
+  // 1.29. The built-in uBlock Origin in `window`'s profile (a private
+  // window's original profile). It's on by default. Turning it off unloads
+  // it at once in every window of that profile; turning it on loads it again.
+  jaal_status (*adblock_get)(jaal_handle window, uint8_t* out_enabled);
+  jaal_status (*adblock_set)(jaal_handle window, uint8_t enabled);
+
+  // 1.30. Fills the caller's UTF-8 `value` into the text field `ref` names
+  // on the lease's page, password and code fields included, with no submit,
+  // and seals the tab as vault_fill does. Replies {"status": "filled",
+  // "stale_ref", "unsupported_target", "wrong_site", "locked" or "failed"},
+  // never the value. JAAL_ERR_DENIED in a private profile.
+  jaal_status (*vault_fill_value)(jaal_handle tab, uint64_t epoch,
+                                  const char* ref, const char* value,
+                                  jaal_browser_reply reply, void* user_data);
+
+  // 1.30. Opens an unfocused window in a new sub-profile of `window`'s
+  // profile: cookies and storage of its own, apart from the user's and every
+  // other sub-profile's, with the profile's saved passwords. Leases and vault
+  // fills work in its tabs. JAAL_ERR_DENIED from a private window.
+  // sub_profile_close closes every window of `window`'s sub-profile without
+  // asking its pages and deletes its data, as closing its last window does.
+  jaal_status (*sub_profile_open)(jaal_handle window, jaal_handle* out_window);
+  jaal_status (*sub_profile_close)(jaal_handle window);
+
+  // 1.31. Gives the page the files the user chose for the held upload
+  // `request_id`, from a JAAL_EVENT_BROWSER_APPROVAL of kind "upload".
+  // `paths_json` is a JSON array of absolute UTF-8 paths: one, or up to 100
+  // when the event's `upload.multiple` is true. Never pass a path an agent
+  // named. Replies {"status": "supplied" or "missing_file"}; the request stays
+  // held after "missing_file". browser_approval_resolve with 0 cancels an
+  // upload, and answers JAAL_ERR_INVALID to 1.
+  jaal_status (*browser_upload_supply)(jaal_handle tab, uint64_t epoch,
+                                       const char* request_id,
+                                       const char* paths_json,
+                                       jaal_browser_reply reply, void* user_data);

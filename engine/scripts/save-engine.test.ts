@@ -38,6 +38,7 @@ test("saves the standalone runtime and grants both AppContainer capabilities", a
   ];
   const resourceFiles = {
     angledata: "shaders.bin",
+    extensions: "ublock/manifest.json",
     locales: "en-US.pak",
     MEIPreload: "manifest.json",
     resources: "nested/module.js",

@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index ead883ef957da19dd88cfb75e85be72a5c31918c..8277fe0aba4ea8032c63d45368e5c6376fb0942d 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -1239,7 +1239,7 @@ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+   base::apple::ScopedCFTypeRef<CFPropertyListRef> plist(
+       CFPreferencesCopyAppValue(checkInterval, app));
+   if (!plist.get()) {
+-    const float interval = base::Hours(5).InSecondsF();
++    const float interval = 0.0;
+     CFPreferencesSetAppValue(
+         checkInterval, base::apple::NSToCFPtrCast(@(interval)), app);
+     CFPreferencesAppSynchronize(app);

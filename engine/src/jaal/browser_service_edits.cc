@@ -141,8 +141,8 @@ jaal_status BrowserService::Resume(uint64_t epoch, uint64_t new_epoch) {
     SendAside(browser_service_protocol::kFocusEmulation,
               base::DictValue().Set("enabled", true));
     capturer_ = web_contents()->IncrementCapturerCount(
-        web_contents()->GetViewBounds().size(), /*stay_hidden=*/true,
-        /*stay_awake=*/true, /*is_activity=*/false);
+        gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/true,
+        /*is_activity=*/false);
   }
   // A request held under the old epoch must not be approved under the new one.
   while (!approvals_.empty()) {

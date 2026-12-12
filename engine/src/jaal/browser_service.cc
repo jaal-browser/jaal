@@ -119,8 +119,10 @@ jaal_status BrowserService::Start(uint64_t epoch,
   approval_event_ = std::move(approval_event);
   // The app's unguarded leases only read the user's own tabs until they act.
   agent_drives_ |= !approval_event_.is_null();
+  // A hidden capture must not ask for a size: WebContentsImpl DCHECKs that,
+  // and resizing the page for a capture would show in the user's tab.
   capturer_ = web_contents()->IncrementCapturerCount(
-      web_contents()->GetViewBounds().size(), /*stay_hidden=*/true, /*stay_awake=*/true,
+      gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/true,
       /*is_activity=*/false);
   if (approval_event_) {
     request_guard_ = std::make_unique<BrowserRequestGuard>(

@@ -1,4 +1,5 @@
 mod card;
+mod fetch;
 mod groups;
 #[cfg(all(test, feature = "mock-test"))]
 mod mock;

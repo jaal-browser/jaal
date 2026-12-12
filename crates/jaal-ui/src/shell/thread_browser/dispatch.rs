@@ -101,6 +101,8 @@ impl Shell {
                     self.browser_reply(&frame, Err(BLOCKED.into()));
                 }
             }
+            #[cfg(windows)]
+            Some("fetch") => self.outside_fetch(frame, cx),
             _ => self.browser_reply(&frame, Err("Unknown browser tool".into())),
         }
         self.update_thread(cx);

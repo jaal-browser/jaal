@@ -30,8 +30,8 @@ its own vault, and shows up as a thread in the user's sidebar.
 
 ## Script with repl
 
-`jaal repl 'CODE'` runs JavaScript in a sandbox with no files, no network and
-no Node. Top-level `const`, `let` and functions stay for your next call in
+`jaal repl 'CODE'` runs JavaScript in a sandbox with no files, no Node and no
+network but the tabs and `fetch` with a secret. Top-level `const`, `let` and functions stay for your next call in
 the same session. It prints `console.log` lines, then the value of the last
 expression. `jaal repl -` reads the code from standard input.
 
@@ -95,6 +95,13 @@ seeing it.
 - `jaal repl --secret NAME=- 'CODE'` reads NAME's value from standard input
   and keeps it first.
 - jaal replaces the value with `[secret NAME]` in everything it sends you.
+- For an API key, bind it to the API's host with
+  `jaal secret set API_KEY --host api.example.com`. In repl,
+  `fetch("https://api.example.com/v1", {headers: {Authorization: ["Bearer ",
+  secret("API_KEY")]}})` sends it there and nowhere else. You get `status`,
+  `ok`, `headers`, `text()` and `json()`. fetch needs such a header, follows
+  no redirect, sends no cookies and returns at most 256 KiB of text. A bound
+  key never fills a page.
 - `jaal secret list` shows names, hosts and the time left. `jaal secret
   clear NAME` drops one, and `jaal secret clear` drops all.
 - If a password field answers "Use sign_in", run `jaal sign_in TAB`.

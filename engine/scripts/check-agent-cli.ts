@@ -213,12 +213,16 @@ async function secrets() {
   const echoed = await say(0, "repl", `tab("${opened.tab}").snapshot()`);
   if (!echoed.stdout.includes("[secret FIXTURE_KEY]")) throw new Error(`repl hid nothing: ${echoed.stdout.slice(0, 400)}`);
   await say(1, "repl", 'String(secret("FIXTURE_KEY"))');
+  const elsewhere = await say(1, "repl", 'fetch("https://api.example.com/", { headers: { A: secret("FIXTURE_KEY") } })');
+  if (!elsewhere.stderr.includes("another host")) throw new Error(`fetch to another host said ${elsewhere.stderr}`);
   const free = Bun.spawn([cli, "secret", "set", "FREE_KEY"], {
     env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
   });
   if (await free.exited) throw new Error(`jaal secret set failed: ${await new Response(free.stderr).text()}`);
   const unbound = await say(1, "act", opened.tab, JSON.stringify([{ type: "fill", ref: ref("Key"), text: { secret: "FREE_KEY" } }]));
   if (!unbound.stderr.includes("--host")) throw new Error(`A secret without a host filled, or said ${unbound.stderr}`);
+  const unboundFetch = await say(1, "repl", 'fetch("https://api.example.com/", { headers: { A: secret("FREE_KEY") } })');
+  if (!unboundFetch.stderr.includes("has no host")) throw new Error(`fetch with an unbound secret said ${unboundFetch.stderr}`);
   await say(0, "secret", "clear", "FREE_KEY");
   await say(0, "secret", "clear", "FIXTURE_KEY");
   const gone = await say(1, "act", opened.tab, fill("Key"));

@@ -21,6 +21,8 @@ const CPU: Duration = Duration::from_millis(250);
 const HEAP: usize = 16 * 1024 * 1024;
 const SOURCE: usize = 64 * 1024; // The host adds serialized thread state to the 32 KiB script.
 const WIRE: usize = 64 * 1024;
+/// A `fetch` answer holds up to 256 KiB of text, which JSON escapes.
+const REPLY: usize = 1024 * 1024;
 const OUTPUT: usize = 16 * 1024;
 const BOOTSTRAP: &str = include_str!("browser.js");
 
@@ -376,7 +378,7 @@ pub unsafe extern "C" fn jaal_quickjs_reply(
     let Ok(reply) = unsafe { CStr::from_ptr(reply) }.to_str() else {
         return false;
     };
-    reply.len() <= WIRE && script.replies.send(reply.to_owned()).is_ok()
+    reply.len() <= REPLY && script.replies.send(reply.to_owned()).is_ok()
 }
 
 /// # Safety
@@ -513,6 +515,10 @@ mod tests {
             "JSON.stringify({key: secret('KEY')})",
             "console.log(secret('KEY'))",
             "open(secret('KEY'))",
+            "fetch(secret('KEY'))",
+            "fetch('https://a.example/', {method: 'POST', body: secret('KEY')})",
+            "fetch('https://a.example/', {headers: {A: `Bearer ${secret('KEY')}`}})",
+            "fetch('https://a.example/', {credentials: secret('KEY')})",
             "tab('t1').find(secret('KEY'))",
             "tab('t1').act([{type: 'press', ref: 'e5', key: secret('KEY')}])",
             "secret('not a name')",
@@ -522,6 +528,31 @@ mod tests {
             assert!(results[0].is_err(), "{script}");
             assert_eq!(results.len(), 1, "{script} reached the browser");
         }
+    }
+
+    #[test]
+    fn a_fetch_names_its_secret_and_reads_the_answer() {
+        let reply = json!({
+            "text": json!({"status":201, "headers":{"x-id":"7"}, "body":"{\"ok\":true}"}).to_string()
+        });
+        let results = repl(
+            &reply.to_string(),
+            &[
+                "const r = await fetch('https://api.example.com/', {method: 'post', body: 'x', \
+                 headers: {Authorization: ['Bearer ', secret('KEY')], Accept: 'text/plain'}}); \
+               [r.status, r.ok, r.headers['x-id'], r.json().ok]",
+            ],
+        );
+        assert_eq!(results[0], Ok(r#"[201,true,"7",true]"#.into()));
+        let call: serde_json::Value = serde_json::from_str(results[1].as_ref().unwrap()).unwrap();
+        let args: serde_json::Value = serde_json::from_str(call["args"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            args,
+            json!({
+                "url":"https://api.example.com/", "verb":"POST", "body":"x",
+                "headers":[["Authorization", ["Bearer ", {"secret":"KEY"}]], ["Accept", ["text/plain"]]],
+            })
+        );
     }
 
     #[test]

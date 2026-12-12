@@ -233,7 +233,7 @@ try {
     if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
   }
   for (const theme of ["light", "dark"] as const) {
-    const profile = profileDir(`vault-${theme}`, "check");
+    const profile = profileDir(`engine-vault-${theme}`, "check");
     await allowed(theme, sidecar, profile, await ask(theme, sidecar, profile));
   }
 } catch (error) {

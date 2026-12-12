@@ -90,10 +90,15 @@ pub(super) struct Leaving {
 }
 
 impl Leaving {
-    pub(super) fn new(lift: Lift, card: Bounds<Pixels>, row: Option<Dragged>) -> Leaving {
+    pub(super) fn new(
+        lift: Lift,
+        card: Bounds<Pixels>,
+        row: Option<Dragged>,
+        since: Instant,
+    ) -> Leaving {
         Leaving {
             lift,
-            since: Instant::now(),
+            since,
             row: row.map(Mark::Row),
             dropped: card.size,
             at: card.origin,
@@ -104,7 +109,7 @@ impl Leaving {
 
 impl Shell {
     /// Once a frame, before the rows forget where they were: the card goes
-    /// where its row's spring is, and once that has settled it is gone.
+    /// where its row's spring is, and once the row has landed it is gone.
     pub(super) fn fly_card(&mut self) {
         let Some(leaving) = &mut self.drag.leaving else {
             return;

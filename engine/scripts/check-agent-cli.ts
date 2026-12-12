@@ -331,7 +331,7 @@ async function scriptCard(main: Window, sidebar: Window, scale: number) {
   const paired = call("status");
   (await target("pair-read", before))();
   const pairing = await paired;
-  if (pairing.code) throw new Error(`The reader could not pair: ${pairing.stderr}`);
+  if (!pairing.stderr.includes("Pairing approved")) throw new Error(`The reader could not pair: ${pairing.stderr}`);
   const script = [
     "const page = openTab(\"https://example.com/\");",
     "const rows = page.snapshot().split(\"\n\").filter((row) => row.includes(\"link\"));",

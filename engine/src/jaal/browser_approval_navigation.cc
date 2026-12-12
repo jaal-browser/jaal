@@ -21,6 +21,7 @@
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
 #include "extensions/common/constants.h"
+#include "jaal/agent_files.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
@@ -135,6 +136,14 @@ std::optional<base::ListValue> MultipartFields(std::string_view body,
   return std::nullopt;
 }
 
+// The leased page that opened this tab, while the agent still drives the tab
+// and the user can be asked through that lease.
+BrowserService* OpenerOf(content::WebContents* contents) {
+  const auto* popup = AgentPopup::FromWebContents(contents);
+  auto* opener = popup && popup->agent_drives() ? popup->opener().get() : nullptr;
+  return opener && opener->RequiresApproval() ? opener : nullptr;
+}
+
 class BrowserApprovalNavigation : public content::NavigationThrottle {
  public:
   explicit BrowserApprovalNavigation(
@@ -151,8 +160,14 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     auto* contents = navigation.GetWebContents();
     auto* service = BrowserService::FromWebContents(contents);
     const std::string_view method = navigation.IsPost() ? "POST" : "GET";
-    if (!service || !service->RequiresApproval()) {
-      return PROCEED;
+    const bool own = service && service->RequiresApproval();
+    if (!own) {
+      // A form can open its answer in a new tab, which has no lease yet. Its
+      // write is still the agent's, so the page that opened the tab asks.
+      service = OpenerOf(contents);
+      if (!service || method == "GET") {
+        return PROCEED;
+      }
     }
     // Codex's scheme rule: a leased tab's frames load only the web. Frames
     // may also hold data:, blob: and srcdoc documents, and the PDF viewer.
@@ -175,16 +190,18 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     }
     auto body = ReadBody(navigation);
     const auto mime = navigation.GetRequestHeaders().GetHeader("Content-Type");
+    auto* page = service->web_contents()->GetPrimaryMainFrame();
     auto request =
-        body ? SummarizeApproval(
-                   method, navigation.GetURL(),
-                   contents->GetPrimaryMainFrame()->GetLastCommittedOrigin(),
-                   *body, mime.value_or(""))
+        body ? SummarizeApproval(method, navigation.GetURL(),
+                                 page->GetLastCommittedOrigin(), *body,
+                                 mime.value_or(""))
              : std::nullopt;
-    if (!request || !service->HoldApproval(
-                        std::move(*request),
-                        base::BindOnce(&BrowserApprovalNavigation::Decide,
-                                       weak_factory_.GetWeakPtr()))) {
+    if (!request ||
+        !service->HoldApproval(
+            std::move(*request),
+            base::BindOnce(&BrowserApprovalNavigation::Decide,
+                           weak_factory_.GetWeakPtr()),
+            own ? page->GetWeakDocumentPtr() : content::WeakDocumentPtr())) {
       service->NoteBlockedNavigation("form");
       return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
     }
@@ -321,7 +338,7 @@ void RegisterBrowserApprovalNavigation(
     content::NavigationThrottleRegistry& registry) {
   auto* contents = registry.GetNavigationHandle().GetWebContents();
   if (auto* service = BrowserService::FromWebContents(contents);
-      service && service->RequiresApproval()) {
+      (service && service->RequiresApproval()) || OpenerOf(contents)) {
     registry.AddThrottle(std::make_unique<BrowserApprovalNavigation>(registry));
   }
 }

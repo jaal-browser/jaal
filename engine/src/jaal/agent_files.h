@@ -8,6 +8,8 @@
 #include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "third_party/blink/public/mojom/choosers/file_chooser.mojom-forward.h"
@@ -36,6 +38,10 @@ struct DownloadCreateInfo;
 namespace jaal {
 
 class BrowserService;
+
+// An agent's click can start a download whose response comes after the user
+// has taken the tab over.
+inline constexpr auto kAgentDownloadGrace = base::Seconds(10);
 
 // A tab that a page an agent drives opened. A link with a target often opens
 // one only to download from it, before anything leases it.
@@ -81,10 +87,13 @@ class AgentPopup : public content::WebContentsUserData<AgentPopup>,
 class FileRequest : public base::RefCounted<FileRequest> {
  public:
   FileRequest(scoped_refptr<content::FileSelectListener> listener,
+              content::WeakDocumentPtr document,
               bool multiple);
 
   bool multiple() const { return multiple_; }
-  void Supply(const std::vector<base::FilePath>& files);
+  const content::WeakDocumentPtr& document() const { return document_; }
+  // False when the page that asked is gone.
+  bool Supply(const std::vector<base::FilePath>& files);
   void Cancel();
 
  private:
@@ -92,6 +101,7 @@ class FileRequest : public base::RefCounted<FileRequest> {
   ~FileRequest();
 
   scoped_refptr<content::FileSelectListener> listener_;
+  const content::WeakDocumentPtr document_;
   const bool multiple_;
 };
 

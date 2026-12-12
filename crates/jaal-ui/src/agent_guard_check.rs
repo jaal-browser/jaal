@@ -4,7 +4,7 @@
 //! answer goes to the log as `browser-service: agent <n> <json>`.
 
 use crate::log;
-use jaal_engine::{BrowserLease, Engine, Error, Event, TabState, Window};
+use jaal_engine::{BrowserLease, Engine, Error, Event, NavAction, TabState, Window};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -40,6 +40,11 @@ impl AgentGuardCheck {
             Event::BrowserApproval { lease, json } => {
                 if let Some(name) = self.name(*lease) {
                     log(&format!("browser-service: agent approval {name} {json}"));
+                }
+            }
+            Event::BrowserLeasePaused(lease) => {
+                if let Some(name) = self.name(*lease) {
+                    log(&format!("browser-service: agent paused {name}"));
                 }
             }
             Event::BrowserLeaseEnded(lease) => {
@@ -122,6 +127,24 @@ impl AgentGuardCheck {
                     .browser_upload_supply(lease, text("id")?, &files, move |result| {
                         answer(number, &result.map(|outcome| json!(format!("{outcome:?}"))));
                     })?;
+            }
+            Some("pause") => {
+                self.engine.browser_lease_pause(lease)?;
+                return Ok(Some(json!("paused")));
+            }
+            Some("resume") => {
+                let resumed = self.engine.browser_lease_resume(lease)?;
+                self.leases.borrow_mut().insert(name.to_owned(), resumed);
+                return Ok(Some(json!("resumed")));
+            }
+            // What the address bar does with the tab the user is on.
+            Some("load") => {
+                self.engine.load(lease.tab, text("url")?)?;
+                return Ok(Some(json!("loading")));
+            }
+            Some("reload") => {
+                self.engine.navigate(lease.tab, NavAction::Reload)?;
+                return Ok(Some(json!("reloading")));
             }
             Some("end") => {
                 self.engine.browser_lease_end(lease)?;

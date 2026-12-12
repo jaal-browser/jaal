@@ -133,8 +133,11 @@ void BrowserService::OnPageEvent(const std::string& method,
   if (method == "Page.javascriptDialogOpening" &&
       Text(params, "type") == "beforeunload") {
     // Leaving a page the agent is on is the agent's own choice, as in Codex
-    // (allowBeforeUnload) and Playwright when nobody listens.
-    SendAside(kHandleDialog, base::DictValue().Set("accept", true));
+    // (allowBeforeUnload) and Playwright when nobody listens. During a
+    // takeover the page can hold the user's work, so Chrome asks them.
+    if (!paused_) {
+      SendAside(kHandleDialog, base::DictValue().Set("accept", true));
+    }
   } else if (method == "Page.javascriptDialogOpening") {
     std::string message(Text(params, "message"));
     std::string clipped;
@@ -316,6 +319,15 @@ void BrowserService::OnSecretNames(uint64_t document, base::Value names) {
   ReadTree();
 }
 
+bool BrowserService::HoldsSecret(const base::DictValue& field) const {
+  // Longer than any code, the value sits whole in the field it was typed in.
+  constexpr size_t kMaxCode = 12;
+  const auto value = Text(field, "value");
+  return !value.empty() && !secret_value_.empty() &&
+         (value == secret_value_ || (secret_value_.size() <= kMaxCode &&
+                                     secret_value_.contains(value)));
+}
+
 void BrowserService::HideSecretText(Tree& tree) {
   std::vector<std::string> secret;
   for (const auto& [ref, node] : tree.nodes) {
@@ -403,17 +415,18 @@ void BrowserService::Rescope(const url::Origin& origin) {
   if (!actions_.empty()) {
     FinishBatch("site_changed");
   }
-  while (!approvals_.empty()) {
-    ResolveApproval(epoch_, approvals_.begin()->first, false);
+  DropApprovals(/*all=*/true);
+  if (!epoch_) {
+    return;
   }
   leaving_ = false;
+  leaving_for_ = GURL();
   origin_ = origin;
-  // A guard holds writes to one site, so the new site gets its own. Until it
-  // is ready, CheckLease refuses actions and reads wait (GuardStarting).
-  request_guard_.reset();
-  request_guard_ =
-      std::make_unique<BrowserRequestGuard>(*this, *web_contents(), origin_);
-  request_guard_->Start();
+  // The guard's session on the page stays attached. A new one would leave the
+  // requests the page sends while it loads to loader factories nobody guards.
+  // Until the site's workers are guarded too, CheckLease refuses actions and
+  // reads wait (GuardStarting).
+  request_guard_->MoveTo(origin_);
   if (request_guard_->Failed()) {
     // Nothing can hold this page's writes, so the agent can't stay on it.
     EndLease(JAAL_ERR_DENIED);

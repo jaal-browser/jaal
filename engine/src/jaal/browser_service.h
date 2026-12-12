@@ -23,6 +23,7 @@
 #include "base/values.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "jaal/public/jaal_engine.h"
@@ -71,7 +72,10 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool RequiresApproval() const;
   // browser_service_approvals.cc: everything that waits for the user's answer.
   // False when nobody can be asked; `decision` is dropped without running.
-  bool HoldApproval(base::DictValue request, ApprovalDecision decision);
+  // With a `document`, the request is withdrawn when that document goes.
+  bool HoldApproval(base::DictValue request,
+                    ApprovalDecision decision,
+                    content::WeakDocumentPtr document = {});
   // Asks for files instead, which SupplyFiles gives to the page.
   bool HoldUpload(base::DictValue request, scoped_refptr<FileRequest> files);
   // Gives a held upload the files the user chose for it. `paths` is a JSON
@@ -85,9 +89,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // What the page does now is the agent's doing: it acted here since the user
   // last did, or within `grace` while its lease lives.
   bool AgentDrives(base::TimeDelta grace = {}) const;
-  // With no lease on the tab, the user last sent it to this URL's host and no
-  // page has loaded since.
+  // While no agent holds the tab, the user last sent it to this URL's host
+  // and no page has loaded since.
   bool UserWentTo(const GURL& url) const;
+  // The page is on its way to another site and `url` is on that site.
+  bool LeavingFor(const GURL& url) const;
   base::WeakPtr<BrowserService> AsWeakPtr() {
     return approval_weak_factory_.GetWeakPtr();
   }
@@ -144,6 +150,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
     ApprovalDecision decision;
     // For an upload, which takes files instead of an approval.
     scoped_refptr<FileRequest> files;
+    // The document that waits for the answer, when one does.
+    bool of_document = false;
+    content::WeakDocumentPtr document;
     base::OneShotTimer timeout;
   };
   using ProtocolReply = base::OnceCallback<void(base::DictValue)>;
@@ -161,6 +170,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void DidRedirectNavigation(content::NavigationHandle* navigation) override;
   void DidUpdateAudioMutingState(bool muted) override;
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
+  void PrimaryPageWillBeDeactivated(content::Page& page) override;
   void PrimaryPageChanged(content::Page& page) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
   void PrimaryMainFrameRenderProcessGone(
@@ -190,7 +200,14 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void EndUnopened();
   base::DictValue Describe(base::DictValue request);
   bool Hold(base::DictValue request, ApprovalDecision decision,
-            scoped_refptr<FileRequest> files);
+            scoped_refptr<FileRequest> files,
+            content::WeakDocumentPtr document);
+  // Denies the held requests whose document is gone, or every one, and tells
+  // the app that nobody waits for them.
+  void DropApprovals(bool all);
+  // The agent acted here last, or so recently that a download it started can
+  // still be on its way.
+  bool ActedRecently() const;
   // Removes a held request. The caller answers it.
   std::unique_ptr<PendingApproval> Take(std::string_view id);
   void OnFilesChecked(uint64_t epoch, std::string id,
@@ -251,6 +268,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ReadSecretNames();
   // A text field's value also sits in its StaticText children.
   static void HideSecretText(Tree& tree);
+  // The field holds part of the value FillSecret typed: a code's boxes each
+  // take one digit of it.
+  bool HoldsSecret(const base::DictValue& field) const;
   void OnSecretNames(uint64_t document, base::Value names);
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
@@ -321,6 +341,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // A main-frame navigation to another site is under way. A thread's lease
   // ends when it commits, and the running batch stops with "left_site".
   bool leaving_ = false;
+  GURL leaving_for_;
   // {type, message, origin}. While it's open the page can't take input, so
   // every action but the answer stops.
   std::optional<base::DictValue> dialog_;
@@ -339,6 +360,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // DOM nodes FillSecret typed into. Refs change with each lease and pause,
   // so these hold until the page itself goes.
   std::set<int> secret_nodes_;
+  std::string secret_value_;
   std::optional<uint64_t> secrets_document_;
   base::ListValue paused_navigations_;
   base::ListValue paused_submits_;

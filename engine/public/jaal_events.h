@@ -114,7 +114,8 @@ typedef enum jaal_event_kind {
   // file the agent's page would save, with `file` {name, size?, type, host},
   // and "upload" for files it asks for, with `upload` {multiple, accept}.
   // An `outcome` means nothing waits: "timed_out" for the ID of an earlier
-  // event, or "refused" for files that were never held, with `reason`
+  // event, "page_gone" when the page behind it reloaded or left its site
+  // first, or "refused" for files that were never held, with `reason`
   // "program" or "unavailable".
   JAAL_EVENT_BROWSER_APPROVAL = 27,
   // 1.24. `active` is 1

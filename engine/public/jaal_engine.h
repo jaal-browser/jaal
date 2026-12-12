@@ -298,6 +298,8 @@ typedef struct jaal_engine_api {
                           jaal_handle* out_tab);
   jaal_status (*tab_close)(jaal_handle tab);
   jaal_status (*tab_activate)(jaal_handle tab);
+  // From 1.31 a load pauses a guarded lease on the tab, as the user's input in
+  // the page does: the address is the user's, so the agent must not follow it.
   jaal_status (*tab_load)(jaal_handle tab, const char* url);
 
   // Added in 1.1.

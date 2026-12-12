@@ -447,6 +447,7 @@ void BrowserService::RunCommands() {
     // as vault_fill does. A fill that stopped earlier leaves both alone.
     secret_nodes_.insert(
         tree_.nodes.at(actions_[action_index_].ref).backend_id);
+    secret_value_ = actions_[action_index_].argument;
     if (auto* vault = VaultTab::FromWebContents(web_contents())) {
       vault->SealForValue();
     }

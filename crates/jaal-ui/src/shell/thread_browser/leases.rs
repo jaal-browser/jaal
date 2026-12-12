@@ -32,6 +32,9 @@ pub(super) fn refused_line(approval: &Value) -> String {
     format!("{} {} · {why}", text("method"), text("url"))
 }
 
+/// An agent's call and the reply it gets.
+type Answered = (Value, Result<Value, String>);
+
 /// How a request ended without an answer: for the run's receipt, the act
 /// that waited on it and an `open` that turned out to be a download.
 pub(super) struct Ended {
@@ -111,10 +114,7 @@ impl AgentTab {
     /// didn't go. Once none is left, returns the act with its reply. An
     /// approved request went out, so the reply says so whatever became of the
     /// others, or the agent would send it again.
-    pub(super) fn request_over(
-        &mut self,
-        ended: Result<(), &str>,
-    ) -> Option<(Value, Result<Value, String>)> {
+    pub(super) fn request_over(&mut self, ended: Result<(), &str>) -> Option<Answered> {
         let result = self.result.as_mut()?;
         if !result.is_object() {
             *result = json!({});
@@ -167,7 +167,7 @@ impl AgentTab {
     /// Drops an ended lease with the writes the engine held for approval,
     /// which it denied. Returns them and the call that waited for them, with
     /// its reply. During a takeover that call waits for Give back instead.
-    pub(super) fn lose_lease(&mut self) -> (Vec<Value>, Option<(Value, Result<Value, String>)>) {
+    pub(super) fn lose_lease(&mut self) -> (Vec<Value>, Option<Answered>) {
         self.lease = None;
         let denied = std::mem::take(&mut self.approvals);
         let held = if self.paused {

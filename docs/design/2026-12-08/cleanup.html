@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal mockups: Clean up</title>
+<style>
+/* jaal tokens, from crates/jaal-ui/src/theme.rs (design/library-foundation). Work space: hue 252. */
+:root { --h: 252; --ha: 252; }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --sheet: oklch(0.955 0.004 var(--h));
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --surface: #fff; --surface-2: oklch(0.975 0.004 var(--h)); --selected: oklch(0.3 0.03 var(--h) / .085);
+  --icon-plate: oklch(0.3 0.012 var(--h));
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --danger-fill: oklch(0.56 0.19 27 / .1);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --glass: oklch(0.985 0.006 var(--h) / .74); --menu: oklch(0.985 0.006 var(--h) / .98); --glass-edge: oklch(0.25 0.03 var(--h) / .2);
+  --glass-shadow: 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 2px 6px oklch(0.25 0.03 var(--h) / .08), 0 4px 12px oklch(0.25 0.03 var(--h) / .2);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 2px 8px oklch(0.3 0.03 var(--h) / .08);
+  --win-shadow: 0 0 0 1px oklch(0.3 0.03 var(--h) / .16), 0 10px 26px oklch(0.25 0.03 var(--h) / .14);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sheet: oklch(0.14 0.005 var(--h));
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --surface: oklch(0.17 0.006 var(--h)); --surface-2: oklch(0.2 0.008 var(--h)); --selected: oklch(1 0 0 / .09);
+  --icon-plate: oklch(0.9 0.006 var(--h));
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --danger-fill: oklch(0.72 0.16 27 / .14);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
+  --glass: oklch(0.25 0.012 var(--h) / .76); --menu: oklch(0.27 0.012 var(--h) / .98); --glass-edge: oklch(1 0 0 / .14);
+  --glass-shadow: 0 0 0 .5px var(--glass-edge), 0 18px 44px oklch(0 0 0 / .5);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 4px 12px oklch(0 0 0 / .45);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --win-shadow: 0 0 0 1px oklch(0 0 0 / .6), 0 10px 26px oklch(0 0 0 / .3);
+}
+
+/* ---------- The document around the mockups ---------- */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--sheet); color: var(--ink); font: 13.5px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+.doc { max-width: 1440px; margin: 0 auto; padding: 24px 32px 64px; }
+.dochead { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.dochead nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.dochead nav a { color: var(--ink-3); text-decoration: none; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+.dochead nav a[aria-current] { color: var(--ink); background: var(--selected); }
+.dochead nav a:hover { background: var(--fill-hover); }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill); }
+.seg button { font: inherit; font-size: 12px; line-height: 16px; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--raised-shadow); }
+h1 { font-size: 22px; line-height: 28px; font-weight: 600; margin: 0 0 8px; letter-spacing: -0.01em; }
+h2 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0; }
+h3 { font-size: 12px; line-height: 16px; font-weight: 600; margin: 32px 0 8px; color: var(--ink-2); }
+p { margin: 0 0 8px; }
+.lede { color: var(--ink-2); max-width: 820px; }
+.quote { color: var(--ink-2); border-left: 2px solid var(--line-strong); padding-left: 12px; margin: 16px 0; max-width: 820px; }
+.note { background: var(--surface); border-radius: 12px; padding: 16px 20px; box-shadow: var(--card-shadow); max-width: 980px; margin: 16px 0 32px; }
+.note ul { margin: 4px 0 0; padding-left: 18px; } .note li { margin: 2px 0; color: var(--ink-2); } .note li b { color: var(--ink); font-weight: 600; }
+.ab { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+@media (max-width: 1180px) { .ab { grid-template-columns: 1fr; gap: 56px; } }
+.opt > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.opt > header .letter { font-size: 12px; font-weight: 600; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 6px; background: var(--ink); color: var(--surface); flex: none; transform: translateY(3px); }
+.opt > p { color: var(--ink-2); }
+.pick { font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+.cap { font-size: 12px; line-height: 16px; color: var(--ink-3); margin: 8px 0 24px; max-width: 640px; }
+.cap b { color: var(--ink-2); font-weight: 600; }
+.rec { margin-top: 48px; background: var(--surface); border-radius: 12px; padding: 20px 24px; box-shadow: var(--card-shadow); max-width: 980px; }
+.rec h2 { margin-bottom: 8px; }
+.rec p { color: var(--ink-2); }
+.shared { margin-bottom: 40px; }
+
+/* A mockup is drawn at its real size and scaled down to fit the column, never up. */
+.shot { position: relative; width: 100%; }
+.shot > .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.strip { display: flex; flex-wrap: wrap; gap: 16px; }
+.cell { display: flex; flex-direction: column; gap: 8px; }
+.cell > .cap { margin: 0; max-width: 220px; }
+
+/* ---------- Window ---------- */
+.win { position: relative; display: flex; overflow: hidden; border-radius: 8px; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); box-shadow: var(--win-shadow); color: var(--ink); user-select: none; cursor: default; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ic.fillic { fill: currentColor; stroke: none; }
+.fv { width: 16px; height: 16px; flex: none; border-radius: 4px; object-fit: contain; }
+:root[data-theme="dark"] .fv.mono { background: var(--icon-plate); padding: 1px; }
+.t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.host { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; flex: none; }
+kbd { font: inherit; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 4px; background: var(--fill); color: var(--ink-3); }
+.cap kbd { font-size: 11px; }
+
+/* Sidebar */
+.side { position: relative; width: 236px; flex: none; padding: 0 8px; display: flex; flex-direction: column; }
+.side .top { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 6px; color: var(--ink-2); }
+.side .url { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 10px; background: var(--fill); color: var(--ink-2); font-size: 13px; }
+.side .favs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 8px; }
+.side .tile { height: 40px; border-radius: 10px; background: var(--fill); display: grid; place-items: center; }
+.side .space { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.side .today { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font-size: 12px; color: var(--ink-3); }
+.side .today hr { flex: 1; border: 0; border-top: 1px solid var(--line); margin: 0; }
+.side .today .act { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; color: var(--ink-3); }
+.side .today .act.hov { background: var(--fill-hover); color: var(--ink-2); }
+.side .tabs { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 8px; flex: none; }
+.row.hov { background: var(--fill-hover); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row.sel { background: var(--selected); }
+.row .ic { color: var(--ink-3); }
+.row.dim { color: var(--ink-3); } .row.dim .fv { opacity: .5; }
+.row.folder .ic { color: var(--ink-2); }
+.row .count { font-size: 12px; color: var(--ink-3); }
+.side .foot { position: relative; display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 4px; color: var(--ink-2); flex: none; }
+.side .foot .spaces { display: flex; gap: 4px; }
+.sp { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-3); }
+.sp.on { background: var(--accent-fill); color: var(--accent-ink); }
+.libbtn { position: relative; width: 32px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-2); }
+.libbtn.hov { background: var(--fill); }
+.libbtn.on { background: var(--selected); color: var(--ink); }
+.libbtn .ring { position: absolute; inset: -1px 1px; width: 30px; height: 30px; margin: auto; }
+.libbtn .ring circle { fill: none; stroke-width: 2; }
+.libbtn .ring .bg { stroke: var(--line); }
+.libbtn .ring .fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.libbtn .glow { position: absolute; inset: -3px; border-radius: 12px; box-shadow: 0 0 0 4px var(--accent-fill), 0 0 14px var(--accent-fill); }
+.libbtn .dot { position: absolute; right: 3px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--chrome-bottom); }
+.libbtn .dot.danger { background: var(--danger); }
+.libbtn .num { position: absolute; right: -3px; top: -3px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--surface); font-size: 10px; line-height: 15px; font-weight: 600; text-align: center; box-shadow: 0 0 0 2px var(--chrome-bottom); }
+
+/* Page card */
+.card { position: relative; flex: 1; min-width: 0; margin: 8px 8px 8px 0; border-radius: 10px; background: var(--surface); box-shadow: var(--card-shadow); overflow: hidden; display: flex; flex-direction: column; }
+.win.noside .card { margin-left: 8px; }
+.site { flex: 1; padding: 28px 32px; color: var(--ink-3); }
+.site .bar { height: 10px; border-radius: 5px; background: var(--fill); margin-bottom: 12px; }
+
+/* Library page */
+.lib { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.lib .head { display: flex; align-items: center; gap: 4px; padding: 16px 16px 8px; }
+.lib .tab { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); white-space: nowrap; }
+.lib .tab.on { background: var(--selected); color: var(--ink); }
+.lib .tab .n { font-size: 12px; color: var(--ink-3); }
+.lib .search { margin-left: auto; width: 220px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--ink-3); flex: none; }
+.lib .body { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 0 16px 16px; display: flex; flex-direction: column; }
+.lib .tools { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 4px; }
+.gh { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-2); padding: 16px 0 4px; flex: none; }
+.gh .meta { font-weight: 400; }
+.lib .row { margin: 0 -8px; padding: 0 8px; gap: 12px; }
+.lib .row .t { flex: 0 1 auto; }
+.lib .row .sp1 { flex: 1; }
+.lib .row.sub { padding-left: 36px; }
+.acts { display: flex; align-items: center; gap: 2px; margin-right: -4px; }
+.ibtn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-3); flex: none; }
+.ibtn.hov { background: var(--fill); color: var(--ink); }
+.btn { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 8px; font-size: 13px; white-space: nowrap; flex: none; }
+.btn.sec { background: var(--fill); color: var(--ink); }
+.btn.ghost { color: var(--ink-2); }
+.btn.pri { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.danger { color: var(--danger); }
+.btn.big { height: 32px; padding: 0 14px; }
+.hint { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; height: 32px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); flex: none; }
+.hint span { display: inline-flex; gap: 4px; align-items: center; }
+
+/* Floating layers */
+.pop { position: absolute; z-index: 5; border-radius: 12px; background: var(--menu); box-shadow: var(--pop-shadow); padding: 4px; color: var(--ink); }
+.pop.glass { background: var(--menu); backdrop-filter: blur(24px) saturate(1.4); box-shadow: var(--glass-shadow); }
+.pop .row { height: 32px; padding: 0 8px; gap: 10px; }
+.pop .mh { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); padding: 8px 8px 4px; display: flex; align-items: center; gap: 8px; }
+.pop .mh .meta { margin-left: auto; font-weight: 400; }
+.pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px; }
+.toast { position: absolute; z-index: 4; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-radius: 12px; background: var(--raised); box-shadow: var(--pop-shadow); white-space: nowrap; }
+:root[data-theme="dark"] .toast { background: var(--menu); }
+.bar2 { height: 3px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.bar2 i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.bar2.paused i { background: var(--ink-3); }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; flex: none; }
+.chip.acc { background: var(--accent-fill); color: var(--accent-ink); }
+.chip .ic { width: 12px; height: 12px; }
+.chip .fv { width: 12px; height: 12px; border-radius: 3px; }
+.switch { width: 28px; height: 16px; border-radius: 8px; background: var(--line-strong); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0 0 0 / .25); }
+.switch.on { background: var(--accent); } .switch.on::after { left: 14px; }
+.field { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.field.focus { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-fill); }
+.caret { display: inline-block; width: 1px; height: 16px; background: var(--ink); vertical-align: -3px; margin-left: 1px; }
+.filei { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.ghosted { opacity: .4; }
+.cursor { position: absolute; z-index: 9; width: 14px; height: 20px; pointer-events: none; }
+.radio { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); flex: none; }
+.radio.on { box-shadow: inset 0 0 0 5px var(--accent); }
+.check { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); flex: none; display: grid; place-items: center; }
+.check.on { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+.check.on .ic { width: 12px; height: 12px; stroke-width: 2; }
+
+</style>
+<script>
+// Icons: 16 px, 1.4 stroke, drawn for these mockups.
+const I = {
+  library: '<path d="M3.5 3v10M6.5 3v10M9.5 3.6l3 9.6"/>',
+  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>',
+  bookmark: '<path d="M4.5 2.5h7v11L8 11l-3.5 2.5z"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  undo: '<path d="M6 4L3.5 6.5 6 9"/><path d="M3.5 6.5H10a3 3 0 010 6H7"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/>',
+  sparkle: '<path d="M7 2.5l1.2 3.3 3.3 1.2-3.3 1.2L7 11.5 5.8 8.2 2.5 7l3.3-1.2z"/><path d="M12 10v3.5M10.25 11.75h3.5"/>',
+  right: '<path d="M6 4l4 4-4 4"/>', down: '<path d="M4 6l4 4 4-4"/>', left: '<path d="M10 4L6 8l4 4"/>',
+  more: '<circle cx="4" cy="8" r=".9" class="d"/><circle cx="8" cy="8" r=".9"/><circle cx="12" cy="8" r=".9"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>', check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  warn: '<path d="M8 2.8l5.6 10H2.4z"/><path d="M8 6.8v2.6M8 11.2v.1"/>',
+  pause: '<path d="M6 4.5v7M10 4.5v7"/>', play: '<path d="M5.5 3.8l6.5 4.2-6.5 4.2z"/>',
+  folder: '<path d="M2.5 4.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v6a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/>',
+  file: '<path d="M4.5 2h4.5l3 3v8.5a.5.5 0 01-.5.5h-7a.5.5 0 01-.5-.5V2.5a.5.5 0 01.5-.5z"/><path d="M9 2v3h3"/>',
+  download: '<path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/>',
+  retry: '<path d="M12.8 9A5 5 0 113.6 5.6"/><path d="M3.2 2.8v3h3"/>',
+  open: '<path d="M7 3H3.5v9.5H13V9"/><path d="M9.5 2.5h4v4M13.5 2.5l-6 6"/>',
+  arrow: '<path d="M3 8h10M9 4l4 4-4 4"/>',
+  pencil: '<path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/>',
+  sliders: '<path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/>',
+  globe: '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c-2 2.5-2 8.5 0 11M8 2.5c2 2.5 2 8.5 0 11"/>',
+  panel: '<rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M6 3v10"/>',
+  reload: '<path d="M12.8 8.5A4.8 4.8 0 113.6 6"/><path d="M12.8 3.5v3h-3"/>',
+  shield: '<path d="M8 2.5l5 2v3.5c0 3-2.2 5-5 5.8-2.8-.8-5-2.8-5-5.8V4.5z"/><path d="M8 6v2.5M8 10.3v.1"/>',
+  grip: '<circle cx="6" cy="4" r=".8"/><circle cx="10" cy="4" r=".8"/><circle cx="6" cy="8" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="6" cy="12" r=".8"/><circle cx="10" cy="12" r=".8"/>',
+  planet: '<circle cx="8" cy="8" r="3.6"/><path d="M2 10.5c1 1.5 7-.5 10.5-3.5 1.6-1.4 2-2.6 1.5-3.1-.5-.5-1.7-.2-3 .5"/>',
+  code: '<path d="M6 4.5L2.5 8 6 11.5M10 4.5L13.5 8 10 11.5"/>',
+  plane: '<path d="M7 9L2.5 7.5l1-1L8 7l3-3.3c.6-.6 1.6-.7 2-.2.4.4.3 1.4-.3 2L9.4 8.2l.5 4.5-1 1L7 9z"/>',
+  book: '<path d="M3 3.5h4a1 1 0 011 1V13a1.5 1.5 0 00-1.5-1.5H3zM13 3.5H9a1 1 0 00-1 1V13a1.5 1.5 0 011.5-1.5H13z"/>',
+  calendar: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  image: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 3 2.5 2-1.5 2.5 2"/>',
+  zip: '<path d="M4.5 2h4.5l3 3v8.5a.5.5 0 01-.5.5h-7a.5.5 0 01-.5-.5V2.5a.5.5 0 01.5-.5z"/><path d="M7 3.5h1M7 5.5h1M7 7.5h1M6.8 9.5h1.4v2H6.8z"/>',
+  enter: '<path d="M12.5 3.5v4a2 2 0 01-2 2h-7M6 6.5l-3 3 3 3"/>',
+  cursor: '<path d="M1 1v15l4-4 2.6 6 2.4-1-2.6-6H13z" fill="#fff" stroke="#000" stroke-width="1"/>',
+};
+const MONO = new Set(['github.com', 'vercel.com', 'docs.rs', 'wikipedia.org', 'newyorker.com', 'zed.dev', 'linear.app', 'notion.so']);
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16" aria-hidden="true">${I[n] || ''}</svg>`;
+const fv = (d, cls = '') => `<img class="fv ${MONO.has(d) ? 'mono' : ''} ${cls}" src="https://www.google.com/s2/favicons?domain=${d}&sz=64" alt="">`;
+const ring = (p, r = 13) => { const c = 2 * Math.PI * r; return `<svg class="ring" viewBox="0 0 30 30"><circle class="bg" cx="15" cy="15" r="${r}"/><circle class="fg" cx="15" cy="15" r="${r}" stroke-dasharray="${c * p / 100} ${c}"/></svg>`; };
+
+// The Today tabs used across the mockups. [domain, title]
+const TODAY = [
+  ['github.com', 'Pull requests · jaal-browser/jaal'],
+  ['vercel.com', 'Agentic Infrastructure – Vercel'],
+  ['wikipedia.org', 'Kolam – Wikipedia'],
+  ['developer.mozilla.org', 'oklch() – CSS | MDN'],
+  ['news.ycombinator.com', 'Hacker News'],
+  ['docs.rs', 'gpui – Rust'],
+  ['google.com', 'Flights to Hyderabad in January'],
+  ['figma.com', 'jaal – Library v3'],
+  ['linear.app', 'JAAL-214 Download states'],
+  ['youtube.com', 'Designing calm software – talk'],
+  ['chromium.org', 'Chromium UI Platform'],
+  ['newyorker.com', 'The New Yorker'],
+  ['stackoverflow.com', 'DWM accent policy on Windows 11'],
+];
+const tabRow = ([d, t], cls = '', extra = '') => `<div class="row ${cls}">${fv(d)}<span class="t">${t}</span>${extra}</div>`;
+
+// sidebar({tabs, on, lib, today, above, overlay, url, pinned})
+function sidebar(o = {}) {
+  const tabs = o.tabs || TODAY.slice(0, 11).map((t, i) => tabRow(t, i === (o.on ?? 0) ? 'on' : ''));
+  return `<div class="top">${ic('panel')}${ic('left')}${ic('right')}${ic('reload')}</div>
+  <div class="url">${o.url || `${ic('library')}<span class="t">Library</span><kbd>Esc</kbd>`}</div>
+  <div class="favs"><div class="tile">${fv('gmail.com')}</div><div class="tile">${fv('spotify.com')}</div><div class="tile">${fv('notion.so')}</div><div class="tile">${fv('figma.com')}</div></div>
+  <div class="space">${ic('code')}Work</div>
+  ${o.pinned || ''}
+  <div class="today">Today<hr>${o.today ?? '<span class="act">Clear</span>'}</div>
+  <div class="tabs">${o.newtab === false ? '' : `<div class="row" style="color:var(--ink-2)">${ic('plus')}<span class="t">New tab</span><span class="meta">Ctrl+T</span></div>`}${tabs.join ? tabs.join('') : tabs}</div>
+  ${o.above || ''}
+  <div class="foot"><div class="libbtn ${o.libcls || ''}">${o.lib || ''}${ic('library')}</div><div class="spaces"><div class="sp">${ic('planet')}</div><div class="sp on">${ic('code')}</div><div class="sp">${ic('book')}</div></div><div class="sp">${ic('plus')}</div></div>
+  ${o.overlay || ''}`;
+}
+
+function libhead(on, counts = {}) {
+  const tabs = ['History', 'Archive', 'Rewind', 'Later', 'Saved', 'Downloads'];
+  return `<div class="head">${tabs.map(t => `<div class="tab ${t === on ? 'on' : ''}">${t}${counts[t] ? `<span class="n">${counts[t]}</span>` : ''}</div>`).join('')}<div class="search">${ic('search')}<span>Search the Library</span></div></div>`;
+}
+
+function fit() {
+  document.querySelectorAll('.shot').forEach(f => {
+    const st = f.firstElementChild, w = +f.dataset.w, h = +f.dataset.h;
+    st.style.width = w + 'px'; st.style.height = h + 'px';
+    const s = Math.min(1, f.clientWidth / w);
+    st.style.transform = `scale(${s})`; f.style.height = h * s + 'px';
+  });
+}
+
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.setTheme === t));
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const q = new URLSearchParams(location.search);
+  setTheme(q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.setTheme));
+  // Templated parts: <aside class="side" data-side="key">, <div data-html="key">, <i data-ic>, <i data-fv>.
+  document.querySelectorAll('[data-side]').forEach(e => e.innerHTML = sidebar((window.SIDES || {})[e.dataset.side]));
+  document.querySelectorAll('[data-html]').forEach(e => e.innerHTML = window.HTML[e.dataset.html]());
+  document.querySelectorAll('i[data-ic]').forEach(e => e.outerHTML = ic(e.dataset.ic, e.className));
+  document.querySelectorAll('i[data-fv]').forEach(e => e.outerHTML = fv(e.dataset.fv, e.className));
+  fit();
+  addEventListener('resize', fit);
+  document.fonts && document.fonts.ready.then(fit);
+});
+
+</script>
+</head>
+<body>
+<div class="doc">
+<div class="dochead"><nav><a href="history-archive.html">History and Archive</a><a href="downloads.html">Downloads</a><a href="library-icon.html">The Library icon</a><a href="cleanup.html" aria-current="page">Clean up</a></nav><span style="flex:1"></span><div class="seg"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div></div>
+<h1>Clean up</h1>
+<p class="lede">Clean up sorts Today's tabs into spaces and folders. It just does it, with Undo; "Show me first" is a setting; rules are plain words with a preview of the tabs they match; Auto clean is off, past 15 tabs, or every evening; each move has a one-line reason. This file is about where it lives and how it looks.</p>
+<p class="quote">"I don't like the Clean up UI, where it is, the layout and how it looks. And how do Add a rule, Rules and Auto clean look, what do they do?"</p>
+
+<div class="note">
+  <h2 style="margin-bottom:6px">What's wrong with the current build</h2>
+  <ul>
+    <li><b>It pushes the tabs.</b> The preview and the menu open inside the sidebar, above New tab, so every tab jumps down 380 px and the thing being sorted leaves the screen.</li>
+    <li><b>Before and after look the same.</b> The preview is a card of grouped tabs; a receipt would be the same card. The person can't tell whether anything has moved yet.</li>
+    <li><b>Rules and Auto clean are menu labels with nothing behind them.</b> They need a place to show a rule, what it matches, and what each schedule will do.</li>
+  </ul>
+  <h2 style="margin:16px 0 6px">Before and after, kept apart</h2>
+  <ul>
+    <li><b>Show me first</b> is the future tense: nothing has moved. Each tab is marked, on the tab itself, with where it will go. One primary button: "Move 12".</li>
+    <li><b>See what moved</b> is the past tense: the tabs are already in their folders. A receipt lists each move with its reason, and offers Undo and Put back. No primary button; nothing is waiting on you.</li>
+  </ul>
+</div>
+
+<div class="ab">
+  <section class="opt">
+    <header><span class="letter">A</span><h2>On the tabs, with a side sheet</h2><span class="pick">Recommended</span></header>
+    <p>Clean up runs from the Today divider, and the tabs themselves show what happens. Its menu floats over the sidebar. Rules and Auto clean live in one sheet that opens beside the sidebar, over the page.</p>
+    <div class="shot" data-w="760" data-h="460"><div class="stage win" data-html="a1"></div></div>
+    <p class="cap"><b>The trigger.</b> "Clean up" sits next to Clear on the Today divider and runs on click. Its arrow opens a menu that floats over the tabs and pushes nothing: Clean up now, Preview first (a one-off Show me first), Add a rule, Rules and auto clean.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a2"></div></div>
+    <p class="cap"><b>It just does it.</b> The tabs slide into their folders (REORDER, 250 ms), each folder's count ticks up with a brief "+5", and a toast takes the sidebar's bottom slot: Undo, or See what moved. It stays 8 s, longer while hovered.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a3"></div></div>
+    <p class="cap"><b>See what moved: the receipt.</b> Opens from the toast, beside the sidebar. Past tense, grouped by where tabs went, one reason per tab. Put back on hover returns a single tab; Undo all restores the order. "Teach it" opens Add a rule with the selected tabs filled in.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a4"></div></div>
+    <p class="cap"><b>Show me first: the preview.</b> Nothing has moved. Each Today tab gets a chip naming its destination; hover shows the reason, a click on the chip changes the destination or sets it to Stay. The bottom bar counts the moves and holds the only primary button.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a5"></div></div>
+    <p class="cap"><b>Add a rule.</b> Type a sentence. Under it, jaal shows how it read it: sites it will match exactly, and a phrase it will judge by meaning (sparkle). The tabs open right now that match appear live, so a wrong rule is obvious before it's saved. Ask first makes this rule always preview.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a6"></div></div>
+    <p class="cap"><b>Rules.</b> Each rule is its sentence, where it sends tabs and how many open tabs it matches now. Ask first per rule. A learned rule waits on top after three similar moves by hand. Rules written in a space's "What goes here" show here too, marked with their space.</p>
+    <div class="shot" data-w="760" data-h="620"><div class="stage win" data-html="a7"></div></div>
+    <p class="cap"><b>Auto clean.</b> Three choices, each saying when it runs and what you'll see. Show me first sits here, the one setting that decides between the toast and the preview.</p>
+  </section>
+
+  <section class="opt">
+    <header><span class="letter">B</span><h2>In the command bar</h2></header>
+    <p>Clean up becomes a mode of jaal's command bar. Typing a sentence makes a rule; running shows a centered sheet for the preview or the receipt; rules and auto clean are a list inside the bar.</p>
+    <div class="shot" data-w="760" data-h="520"><div class="stage win" data-html="b1"></div></div>
+    <p class="cap"><b>Rules from the bar.</b> Ctrl+K, then type the rule as a sentence. The top hit is the rule with its matches; Tab shows them in full. "Clean up" is also a command here.</p>
+    <div class="shot" data-w="760" data-h="520"><div class="stage win" data-html="b2"></div></div>
+    <p class="cap"><b>Show me first.</b> A sheet with the moves in columns by destination and a box per tab. "Will move", and a primary Move 12.</p>
+    <div class="shot" data-w="760" data-h="520"><div class="stage win" data-html="b3"></div></div>
+    <p class="cap"><b>See what moved.</b> The same sheet in past tense, with no boxes: Undo and Done. Clear enough, but it covers the page and the tabs it's talking about.</p>
+    <div class="shot" data-w="760" data-h="520"><div class="stage win" data-html="b4"></div></div>
+    <p class="cap"><b>Rules and auto clean in the bar.</b> A list with switches, keyboard first. Editing a rule puts its sentence back in the field.</p>
+  </section>
+</div>
+
+<section class="rec">
+  <h2>Recommendation: A, on the tabs with a side sheet</h2>
+  <p>Clean up is about the tabs in the sidebar, so A shows its result and its preview on those tabs: you watch them move, or you see a chip on each one saying where it would go, and nothing pushes the list down. The preview and the receipt can't be confused, because one marks tabs that haven't moved and asks "Move 12", and the other lists tabs that already moved and offers Undo. Rules and Auto clean get a real sheet with room for the live preview a rule needs. B's sentence-in-the-command-bar is worth keeping as the second way to add a rule (§7 already lists it); its centered sheets cover the tabs they describe, which is the wrong place for both preview and receipt.</p>
+</section>
+
+<script>
+const folder = (name, n, plus = '', open = false) => `<div class="row folder">${ic(open ? 'down' : 'folder')}<span class="t">${name}</span>${plus ? `<span class="chip acc">+${plus}</span>` : ''}<span class="count">${n}</span></div>`;
+const PINNED = (p = {}) => folder('Dev', 2 + (p.dev || 0), p.dev) + folder('Reading', 1 + (p.read || 0), p.read) + folder('Design', 3);
+const site = `<div class="card"><div class="site"><div class="bar" style="width:40%;height:14px"></div><div class="bar" style="width:85%"></div><div class="bar" style="width:72%"></div><div class="bar" style="width:80%"></div><div class="bar" style="width:60%"></div></div></div>`;
+const cleanAct = (hov = false) => `<span class="act ${hov ? 'hov' : ''}">${ic('sparkle')}Clean up${ic('down')}</span><span class="act">Clear</span>`;
+const sheet = (body, title = 'Clean up', seg = 'Rules') => `<div class="pop" style="left:244px;top:8px;bottom:8px;width:420px;padding:16px;display:flex;flex-direction:column;gap:12px">
+  <div style="display:flex;align-items:center;gap:8px"><span style="font-size:16px;line-height:22px;font-weight:600">${title}</span><span style="flex:1"></span><div class="seg"><button aria-pressed="${seg === 'Rules'}">Rules</button><button aria-pressed="${seg === 'Auto'}">Auto clean</button></div><span class="ibtn">${ic('x')}</span></div>${body}</div>`;
+const mrow = (d, t, extra = '') => `<div class="row" style="height:32px;padding:0 8px">${fv(d)}<span class="t">${t}</span>${extra}</div>`;
+// Tabs as they sit in Today before Clean up runs, with where each would go.
+const PLAN = [
+  [TODAY[0], 'Dev', 'GitHub goes in Dev: your rule'], [TODAY[8], 'Dev', 'Linear goes in Dev: your rule'], [TODAY[5], 'Dev', 'Rust docs, like the others in Dev'],
+  [TODAY[2], 'Reading', 'A long read, like the ones in Reading'], [TODAY[3], 'Dev', 'CSS reference you used with the Dev tabs'], [TODAY[6], 'Travel', 'About the Hyderabad trip: your rule'],
+  [TODAY[4], null, 'Front page, nothing to sort'], [TODAY[9], 'Reading', 'A talk, saved for later reading'], [TODAY[7], 'Design', 'Figma file, like the others in Design'],
+  [TODAY[10], 'Dev', 'Chromium docs, like the others in Dev'], [TODAY[11], 'Reading', 'A magazine, like the ones in Reading'],
+];
+
+window.HTML = {
+  a1: () => `<aside class="side">${sidebar({ pinned: PINNED(), today: cleanAct(true) })}</aside>${site}
+    <div class="pop" style="left:110px;top:304px;width:230px">
+      <div class="row sel">${ic('sparkle')}<span class="t">Clean up now</span></div>
+      <div class="row">${ic('sliders')}<span class="t">Preview first</span></div>
+      <hr>
+      <div class="row">${ic('plus')}<span class="t">Add a rule</span></div>
+      <div class="row">${ic('pencil')}<span class="t">Rules and auto clean</span><span class="meta">3 rules</span></div>
+    </div>`,
+
+  a2: () => `<aside class="side">${sidebar({ pinned: PINNED({ dev: 5, read: 3 }), today: cleanAct(),
+      tabs: [tabRow(TODAY[4], 'on')],
+      overlay: `<div class="toast" style="left:8px;right:8px;bottom:48px;height:auto;padding:10px 8px 8px 12px;flex-direction:column;align-items:stretch;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px">${ic('check')}<span class="t">Moved 10 tabs to 4 places</span></div>
+        <div style="display:flex;gap:6px"><span class="btn sec">${ic('undo')}Undo</span><span class="btn ghost">See what moved</span></div></div>` })}</aside>${site}`,
+
+  a3: () => {
+    const g = (icn, name, n, rows) => `<div class="mh" style="color:var(--ink-2)">${ic(icn)}${name}<span class="meta">${n} tabs</span></div>` + rows.map(([d, t, why], i) => `<div class="row ${i === 0 && name === 'Dev' ? 'hov' : ''}" style="height:44px;padding:0 8px">${fv(d)}<div style="flex:1;min-width:0"><div class="t" style="display:block">${t}</div><div class="meta" style="overflow:hidden;text-overflow:ellipsis">${why}</div></div>${i === 0 && name === 'Dev' ? `<span class="btn sec" style="height:24px;padding:0 8px">Put back</span>` : ''}</div>`).join('');
+    return `<aside class="side">${sidebar({ pinned: PINNED({ dev: 5, read: 3 }), today: cleanAct(), tabs: [tabRow(TODAY[4], 'on')],
+        overlay: `<div class="toast" style="left:8px;right:8px;bottom:48px;height:auto;padding:10px 8px 8px 12px;flex-direction:column;align-items:stretch;gap:8px"><div style="display:flex;align-items:center;gap:8px">${ic('check')}<span class="t">Moved 10 tabs to 4 places</span></div><div style="display:flex;gap:6px"><span class="btn sec">${ic('undo')}Undo</span><span class="btn ghost" style="background:var(--selected)">See what moved</span></div></div>` })}</aside>${site}
+      <div class="pop" style="left:244px;bottom:8px;width:380px;padding:8px">
+        <div style="padding:8px 8px 4px"><div style="font-size:16px;line-height:22px;font-weight:600">Moved 10 tabs</div><div class="meta">Today at 4:52 PM, from Today</div></div>
+        ${g('folder', 'Dev', 5, [[TODAY[0][0], TODAY[0][1], 'GitHub goes in Dev: your rule'], [TODAY[8][0], TODAY[8][1], 'Linear goes in Dev: your rule'], [TODAY[5][0], TODAY[5][1], 'Rust docs, like the others in Dev']])}
+        <div class="meta" style="padding:0 8px 4px 34px">and 2 more</div>
+        ${g('folder', 'Reading', 3, [[TODAY[2][0], TODAY[2][1], 'A long read, like the ones in Reading']])}
+        ${g('plane', 'Travel, in Personal', 1, [[TODAY[6][0], TODAY[6][1], 'About the Hyderabad trip: your rule']])}
+        ${g('folder', 'Design', 1, [[TODAY[7][0], TODAY[7][1], 'Figma file, like the others in Design']])}
+        <hr><div style="display:flex;gap:6px;padding:4px"><span class="btn sec">${ic('undo')}Undo all</span><span style="flex:1"></span><span class="btn ghost">Teach it where these go</span></div>
+      </div>`;
+  },
+
+  a4: () => {
+    const tabs = PLAN.slice(0, 4).map(([t, dest, why], i) => {
+      const chipH = dest ? `<span class="chip">${ic('arrow')}${dest}</span>` : `<span class="chip" style="background:none;color:var(--ink-4)">Stays</span>`;
+      return tabRow(t, (i === 0 ? 'on ' : '') + (i === 2 ? 'hov' : ''), chipH);
+    });
+    return `<aside class="side">${sidebar({ pinned: PINNED(), today: cleanAct(), tabs,
+        overlay: `<div class="toast" style="left:8px;right:8px;bottom:48px;height:auto;padding:10px 8px 8px 12px;flex-direction:column;align-items:stretch;gap:8px;box-shadow:0 0 0 1px var(--accent),var(--pop-shadow)">
+          <div><div style="font-weight:600">10 tabs will move</div><div class="meta">Nothing has moved yet</div></div>
+          <div style="display:flex;gap:6px"><span class="btn pri">Move 10</span><span class="btn ghost">Cancel</span></div></div>` })}</aside>${site}
+      <div class="pop" style="left:230px;top:396px;padding:4px 8px;font-size:12px;line-height:16px;border-radius:8px;white-space:nowrap">Rust docs, like the others in Dev · click the chip to change</div>`;
+  },
+
+  a5: () => `<aside class="side">${sidebar({ pinned: PINNED(), today: cleanAct() })}</aside>${site}${sheet(`
+    <div class="field focus"><span class="t" style="color:var(--ink)">GitHub, Linear and anything about the jaal build go in Dev<span class="caret"></span></span></div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="meta" style="margin-right:2px">Reads as</span><span class="chip">${fv('github.com')}github.com</span><span class="chip">${fv('linear.app')}linear.app</span><span class="chip">${ic('sparkle')}about the jaal build</span>${ic('arrow')}<span class="chip">${ic('folder')}Dev</span></div>
+    <div style="border-radius:8px;background:var(--surface-2);padding:4px">
+      <div class="mh">Matches 5 open tabs<span class="meta">live</span></div>
+      ${mrow('github.com', 'Pull requests · jaal-browser/jaal', '<span class="meta">github.com</span>')}
+      ${mrow('linear.app', 'JAAL-214 Download states', '<span class="meta">linear.app</span>')}
+      ${mrow('docs.rs', 'gpui – Rust', `<span class="meta" style="display:flex;gap:4px;align-items:center">${ic('sparkle')}by meaning</span>`)}
+      ${mrow('chromium.org', 'Chromium UI Platform', `<span class="meta" style="display:flex;gap:4px;align-items:center">${ic('sparkle')}by meaning</span>`)}
+      ${mrow('stackoverflow.com', 'DWM accent policy on Windows 11', `<span class="meta" style="display:flex;gap:4px;align-items:center">${ic('sparkle')}by meaning</span>`)}
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:0 4px"><span class="switch"></span><div style="flex:1"><div>Ask first</div><div class="meta">Always preview this rule's moves before they happen</div></div></div>
+    <div style="margin-top:auto;display:flex;gap:6px;justify-content:flex-end"><span class="btn ghost">Cancel</span><span class="btn pri big">Add rule</span></div>`, 'Add a rule')}`,
+
+  a6: () => {
+    const rule = (text, dest, n, ask, note = '', hov = false) => `<div class="row ${hov ? 'hov' : ''}" style="height:auto;padding:10px 8px;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><div>${text}</div><div class="meta" style="display:flex;flex-wrap:wrap;column-gap:6px;align-items:center;margin-top:2px">${ic('arrow')}${dest} · matches ${n} open tab${n === 1 ? '' : 's'}${note ? ' · ' + note : ''}</div></div>${hov ? `<span class="ibtn">${ic('pencil')}</span><span class="ibtn">${ic('trash')}</span>` : ''}<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding-top:2px"><span class="switch ${ask ? 'on' : ''}"></span><span class="meta" style="font-size:11px">Ask first</span></div></div>`;
+    return `<aside class="side">${sidebar({ pinned: PINNED(), today: cleanAct() })}</aside>${site}${sheet(`
+      <div class="field"><span style="color:var(--ink-3)">${ic('plus')}</span><span class="t" style="color:var(--ink-3)">Tell it where tabs go, in a sentence</span></div>
+      <div style="border-radius:8px;background:var(--surface-2);padding:12px">
+        <div style="font-weight:600">Remember this?</div>
+        <div class="meta" style="white-space:normal;margin:2px 0 8px">You moved 3 Figma tabs to Design by hand this week.</div>
+        <div style="display:flex;gap:4px;margin-bottom:8px">${fv('figma.com')}${fv('figma.com')}${fv('figma.com')}<span class="meta" style="margin-left:4px">Figma goes in Design</span></div>
+        <div style="display:flex;gap:6px"><span class="btn sec">Remember</span><span class="btn ghost">Not now</span></div>
+      </div>
+      <div>
+        ${rule('GitHub, Linear and anything about the jaal build go in Dev', 'Dev', 5, false, '', true)}
+        ${rule('Anything about the Hyderabad trip goes in Travel', 'Travel, in Personal', 1, true)}
+        ${rule('Long reads and talks go in Reading', 'Reading', 3, false, "from Reading's What goes here")}
+      </div>`, 'Clean up')}`;
+  },
+
+  a7: () => {
+    const opt = (on, title, desc, extra = '') => `<div class="row ${on ? 'sel' : ''}" style="height:auto;padding:12px;align-items:flex-start;gap:12px"><span class="radio ${on ? 'on' : ''}" style="margin-top:2px"></span><div style="flex:1"><div style="display:flex;align-items:center;gap:8px">${title}${extra}</div><div class="meta" style="white-space:normal;margin-top:2px">${desc}</div></div></div>`;
+    return `<aside class="side">${sidebar({ pinned: PINNED(), today: cleanAct() })}</aside>${site}${sheet(`
+      <div>
+        ${opt(false, 'Off', 'Clean up runs only when you press it.')}
+        ${opt(true, 'When Today passes 15 tabs', 'Checks each time you open a tab. Today has 13 now; it runs at the 16th, then waits until Today grows past 15 again.')}
+        ${opt(false, 'Every evening at', 'Once a day, when you are likely done. Skipped if the computer is asleep.', '<span class="field" style="height:28px;padding:0 8px;font-size:13px">6:00 PM</span>')}
+      </div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:0">
+      <div style="display:flex;align-items:flex-start;gap:12px;padding:4px 12px"><div style="flex:1"><div>Show me first</div><div class="meta" style="white-space:normal;margin-top:2px">Before moving anything, mark each tab with where it will go and wait for Move. When off, tabs move right away and a toast offers Undo.</div></div><span class="switch" style="margin-top:2px"></span></div>
+      <div class="meta" style="white-space:normal;padding:0 12px">Rules set to Ask first always preview, whatever this says.</div>`, 'Clean up', 'Auto')}`;
+  },
+
+  b1: () => `<aside class="side">${sidebar({ pinned: PINNED(), today: '<span class="act">Clear</span>' })}</aside>${site}
+    <div class="pop glass" style="left:${236 + 30}px;top:60px;width:460px;padding:6px">
+      <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;font-size:15px">${ic('search')}<span>keep github, linear and the jaal build in dev<span class="caret"></span></span></div>
+      <hr style="margin:2px 0 4px">
+      <div class="row sel" style="height:auto;padding:10px;align-items:flex-start">${ic('sparkle')}<div style="flex:1;min-width:0"><div>Add rule: GitHub, Linear and the jaal build go in Dev</div><div style="display:flex;gap:4px;align-items:center;margin-top:6px">${['github.com', 'linear.app', 'docs.rs', 'chromium.org', 'stackoverflow.com'].map(d => fv(d)).join('')}<span class="meta" style="margin-left:4px">matches 5 open tabs</span></div></div><kbd>Enter</kbd></div>
+      <div class="row">${ic('sparkle')}<span class="t">Clean up Today</span><span class="meta">13 tabs</span></div>
+      <div class="row">${ic('pencil')}<span class="t">Clean up rules</span><span class="meta">3</span></div>
+      <div class="row">${ic('clock')}<span class="t">Auto clean</span><span class="meta">When Today passes 15</span></div>
+    </div>`,
+
+  b2: () => {
+    const col = (name, items) => `<div style="flex:1;min-width:0"><div class="mh" style="padding:4px 4px 6px">${ic('folder')}${name}</div>${items.map(([t, on]) => `<div class="row" style="height:30px;padding:0 4px;gap:8px"><span class="check ${on ? 'on' : ''}">${on ? ic('check') : ''}</span>${fv(t[0])}<span class="t">${t[1]}</span></div>`).join('')}</div>`;
+    return `<aside class="side">${sidebar({ pinned: PINNED(), today: '<span class="act">Clear</span>' })}</aside>${site}
+      <div class="pop glass" style="left:${236 + 14}px;top:60px;width:492px;padding:16px">
+        <div style="font-size:16px;line-height:22px;font-weight:600">Clean up will move 10 tabs</div><div class="meta" style="margin-bottom:12px">Nothing has moved yet. Untick a tab to leave it in Today.</div>
+        <div style="display:flex;gap:12px">${col('Dev', [[TODAY[0], 1], [TODAY[8], 1], [TODAY[5], 1], [TODAY[3], 0]])}${col('Reading', [[TODAY[2], 1], [TODAY[9], 1], [TODAY[11], 1]])}</div>
+        <div style="display:flex;gap:12px;margin-top:8px">${col('Travel', [[TODAY[6], 1]])}${col('Design', [[TODAY[7], 1]])}</div>
+        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:16px"><span class="btn ghost">Cancel</span><span class="btn pri big">Move 9</span></div>
+      </div>`;
+  },
+
+  b3: () => {
+    const col = (name, items) => `<div style="flex:1;min-width:0"><div class="mh" style="padding:4px 4px 6px">${ic('folder')}${name}<span class="meta">+${items.length}</span></div>${items.map(t => `<div class="row" style="height:30px;padding:0 4px;gap:8px">${fv(t[0])}<span class="t">${t[1]}</span></div>`).join('')}</div>`;
+    return `<aside class="side">${sidebar({ pinned: PINNED({ dev: 5, read: 3 }), today: '<span class="act">Clear</span>', tabs: [tabRow(TODAY[4], 'on')] })}</aside>${site}
+      <div class="pop glass" style="left:${236 + 14}px;top:60px;width:492px;padding:16px">
+        <div style="font-size:16px;line-height:22px;font-weight:600">Moved 10 tabs</div><div class="meta" style="margin-bottom:12px">Today at 4:52 PM. Hover a tab for its reason.</div>
+        <div style="display:flex;gap:12px">${col('Dev', [TODAY[0], TODAY[8], TODAY[5], TODAY[3], TODAY[10]])}${col('Reading', [TODAY[2], TODAY[9], TODAY[11]])}</div>
+        <div style="display:flex;gap:12px;margin-top:8px">${col('Travel', [TODAY[6]])}${col('Design', [TODAY[7]])}</div>
+        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:16px"><span class="btn sec">${ic('undo')}Undo</span><span class="btn ghost">Done</span></div>
+      </div>`;
+  },
+
+  b4: () => `<aside class="side">${sidebar({ pinned: PINNED(), today: '<span class="act">Clear</span>' })}</aside>${site}
+    <div class="pop glass" style="left:${236 + 30}px;top:60px;width:460px;padding:6px">
+      <div style="display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;font-size:15px"><span class="chip">Clean up</span><span style="color:var(--ink-3)">Search rules or type a new one</span></div>
+      <hr style="margin:2px 0 4px">
+      <div class="mh">Rules</div>
+      <div class="row sel">${ic('arrow')}<span class="t">GitHub, Linear and the jaal build go in Dev</span><span class="meta">Ask first</span><span class="switch"></span></div>
+      <div class="row">${ic('arrow')}<span class="t">Anything about the Hyderabad trip goes in Travel</span><span class="meta">Ask first</span><span class="switch on"></span></div>
+      <div class="row">${ic('arrow')}<span class="t">Long reads and talks go in Reading</span><span class="meta">Ask first</span><span class="switch"></span></div>
+      <div class="mh">Settings</div>
+      <div class="row">${ic('clock')}<span class="t">Auto clean</span><div class="seg" style="font-size:11px"><button>Off</button><button aria-pressed="true">Past 15</button><button>Evening</button></div></div>
+      <div class="row">${ic('sliders')}<span class="t">Show me first</span><span class="switch"></span></div>
+      <div class="hint" style="padding:8px 10px 0;margin-top:4px"><span><kbd>Enter</kbd> Edit</span><span><kbd>Space</kbd> Ask first</span><span><kbd>Del</kbd> Delete</span></div>
+    </div>`,
+};
+</script>
+
+</div>
+</body>
+</html>

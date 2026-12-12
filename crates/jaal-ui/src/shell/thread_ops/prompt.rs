@@ -189,7 +189,7 @@ impl Shell {
         PromptContext {
             instances,
             accounts_known: self.providers.is_some(),
-            checking_accounts: self.provider_checking,
+            checking_accounts: self.checks.provider_checking,
             new_pick: Some(self.new_thread_pick()),
             tabs,
             browser_use: self.settings.ai.browser_use,

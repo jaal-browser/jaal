@@ -224,7 +224,7 @@ fn empty(theme: &Theme, title: &'static str, about: &'static str) -> Div {
         .child(caption(theme, about))
 }
 
-fn ago(when: i64, now: i64) -> String {
+pub(crate) fn ago(when: i64, now: i64) -> String {
     let seconds = (now - when).max(0);
     match seconds {
         0..60 => "just now".into(),

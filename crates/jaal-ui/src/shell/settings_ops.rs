@@ -1,4 +1,5 @@
 mod providers;
+pub(super) mod tools;
 
 use gpui::{AnyElement, Context, div, prelude::*, px, svg};
 use jaal_engine::ViewOptions;
@@ -223,8 +224,13 @@ impl Shell {
             ai: AiSnapshot {
                 settings: self.settings.ai.clone(),
                 providers: self.providers.clone(),
-                busy: self.provider_busy.clone(),
-                checking: self.provider_checking,
+                busy: self.checks.provider_busy.clone(),
+                checking: self.checks.provider_checking,
+                tools: self.checks.tools.clone(),
+                skills: self.checks.skills.clone(),
+                tools_checking: self.checks.tools_checking,
+                tools_busy: self.checks.tools_busy.clone(),
+                spaces: self.ai_spaces(),
             },
             vault,
         }
@@ -331,9 +337,8 @@ impl Shell {
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
             AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
-            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
-                Control::Ai
-            }
+            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiSkills | AiAgents | AiSites
+            | AiData => Control::Ai,
             Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
                 self.rewind_control(id)
             }

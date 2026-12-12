@@ -12,6 +12,9 @@ use gpui::{
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod ime;
+mod mask;
+
 actions!(
     text_input,
     [
@@ -83,6 +86,8 @@ pub struct TextInput {
     /// the field. Only a field whose holder wants the key opts in, so a
     /// stray Delete in a rename field can't remove the row being renamed.
     passes_delete_at_end: bool,
+    /// Draws bullets for the text, which can't be copied (mask.rs).
+    masked: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -111,6 +116,7 @@ impl TextInput {
             is_selecting: false,
             last_edit_deleted: false,
             passes_delete_at_end: false,
+            masked: false,
         }
     }
 
@@ -123,6 +129,27 @@ impl TextInput {
 
     pub fn text(&self) -> &str {
         &self.content
+    }
+
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        self.masked = masked;
+        cx.notify();
+    }
+
+    fn shown(&self, index: usize) -> usize {
+        if self.masked {
+            mask::to_shown(&self.content, index)
+        } else {
+            index
+        }
+    }
+
+    fn unshown(&self, index: usize) -> usize {
+        if self.masked {
+            mask::to_text(&self.content, index)
+        } else {
+            index
+        }
     }
 
     pub(crate) fn set_colors(&mut self, theme: &crate::theme::Theme, cx: &mut Context<Self>) {
@@ -284,7 +311,7 @@ impl TextInput {
     /// GPUI runs this action before any key-down listener, so a view that
     /// copies its own selected row would never see the key otherwise.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
+        if self.selected_range.is_empty() || self.masked {
             cx.propagate();
             return;
         }
@@ -294,7 +321,7 @@ impl TextInput {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.selected_range.is_empty() && !self.masked {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -329,7 +356,7 @@ impl TextInput {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.closest_index_for_x(position.x - bounds.left() + self.scroll_x)
+        self.unshown(line.closest_index_for_x(position.x - bounds.left() + self.scroll_x))
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
@@ -475,7 +502,7 @@ impl EntityInputHandler for TextInput {
         }
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|selection| marked_selection(range.start, new_text, selection))
+            .map(|selection| ime::marked_selection(range.start, new_text, selection))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         cx.notify();
     }
@@ -492,11 +519,11 @@ impl EntityInputHandler for TextInput {
         let origin_x = bounds.left() - self.scroll_x;
         Some(Bounds::from_corners(
             point(
-                origin_x + last_layout.x_for_index(range.start),
+                origin_x + last_layout.x_for_index(self.shown(range.start)),
                 bounds.top(),
             ),
             point(
-                origin_x + last_layout.x_for_index(range.end),
+                origin_x + last_layout.x_for_index(self.shown(range.end)),
                 bounds.bottom(),
             ),
         ))
@@ -511,7 +538,7 @@ impl EntityInputHandler for TextInput {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
         let utf8_index = last_layout.index_for_x(line_point.x + self.scroll_x)?;
-        Some(self.offset_to_utf16(utf8_index))
+        Some(self.offset_to_utf16(self.unshown(utf8_index)))
     }
 }
 
@@ -569,9 +596,14 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
-        let content = input.content.clone();
-        let selected_range = input.selected_range.clone();
-        let cursor = input.cursor_offset();
+        let content = if input.masked {
+            mask::shown(&input.content).into()
+        } else {
+            input.content.clone()
+        };
+        let shown = |range: &Range<usize>| input.shown(range.start)..input.shown(range.end);
+        let selected_range = shown(&input.selected_range);
+        let cursor = input.shown(input.cursor_offset());
         let accent = input.accent;
         let style = window.text_style();
 
@@ -589,7 +621,7 @@ impl Element for TextElement {
             underline: None,
             strikethrough: None,
         };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref() {
+        let runs = if let Some(marked_range) = input.marked_range.as_ref().map(shown) {
             vec![
                 TextRun {
                     len: marked_range.start,
@@ -737,48 +769,5 @@ impl Render for TextInput {
 impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
-    }
-}
-
-/// Where the caret or selection goes while an IME composes `new_text` at byte
-/// `start` of the field. The IME gives it in UTF-16 units counted from the
-/// start of `new_text`, not of the field.
-fn marked_selection(start: usize, new_text: &str, selection_utf16: &Range<usize>) -> Range<usize> {
-    let to_bytes = |utf16: usize| {
-        let mut bytes = 0;
-        let mut units = 0;
-        for ch in new_text.chars() {
-            if units >= utf16 {
-                break;
-            }
-            units += ch.len_utf16();
-            bytes += ch.len_utf8();
-        }
-        bytes
-    };
-    start + to_bytes(selection_utf16.start)..start + to_bytes(selection_utf16.end)
-}
-
-#[cfg(test)]
-mod marked_selection_tests {
-    use super::marked_selection;
-
-    #[test]
-    fn an_ime_selection_counts_from_the_composed_text() {
-        // Replacing "abc" with "n", caret after the "n": byte 1, inside the
-        // one-byte field. The old code made this 1..4.
-        assert_eq!(marked_selection(0, "n", &(1..1)), 1..1);
-        // Composing after "go to ": the caret follows the composed text.
-        assert_eq!(marked_selection(6, "ni", &(2..2)), 8..8);
-    }
-
-    #[test]
-    fn an_ime_selection_converts_utf16_units_to_bytes() {
-        // "にほん" is three UTF-16 units and nine bytes. A caret after "に"
-        // is unit 1, byte 3; selecting "ほん" is units 1..3, bytes 3..9.
-        assert_eq!(marked_selection(0, "にほん", &(1..1)), 3..3);
-        assert_eq!(marked_selection(4, "にほん", &(1..3)), 7..13);
-        // An emoji is two UTF-16 units and four bytes.
-        assert_eq!(marked_selection(0, "😀a", &(2..3)), 4..5);
     }
 }

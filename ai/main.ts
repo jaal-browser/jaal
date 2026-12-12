@@ -7,7 +7,9 @@ import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from 
 import { type Frame, jsonLines, line } from "./jsonl";
 import { OutsideSteps } from "./outside-steps";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
+import { SETTINGS_COMMANDS, settingsCommand } from "./settings-commands";
 import { Store } from "./store";
+import { hostsOf, type ThreadTools, threadTools } from "./thread-tools";
 import { generateTitle } from "./title";
 
 type Page = { url: string; title: string; text: string };
@@ -48,6 +50,11 @@ if (command === "sign-in" || command === "sign-out") {
   process.exit(0);
 }
 
+if (command && SETTINGS_COMMANDS.includes(command)) {
+  console.log(await settingsCommand(command, profile, rest));
+  process.exit(0);
+}
+
 const pipe = command;
 const mode = rest[0] ?? "";
 if (!pipe?.startsWith("\\\\.\\pipe\\jaal-ai-v1-")) {
@@ -65,15 +72,22 @@ type Run = {
   outside?: OutsideSteps;
   runId: string;
   turn?: ProviderTurn;
+  /** Its MCP servers and skills, resolved before the turn starts. */
+  starting?: Promise<ThreadTools>;
+  cancel?: () => void;
   browser?: ReturnType<typeof serveBrowserTools>;
+  tools?: ThreadTools;
   browserCalls: Map<string, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>;
 };
 const active = new Map<string, Run>();
 const scriptMemory = new Map<string, ScriptMemory>();
+/** Sites of the pages attached to each thread, for skills limited to a site. */
+const attachedHosts = new Map<string, string[]>();
 const closeRun = (run: Run) => {
   for (const call of run.browserCalls.values()) call.reject(new Error("Browser run ended"));
   run.browserCalls.clear();
   void run.browser?.close();
+  run.tools?.close();
   run.turn?.close();
 };
 const scheduleIdle = () => {
@@ -195,6 +209,7 @@ const ingest = jsonLines((request) => {
           scheduleIdle();
         }
       };
+      run.cancel = () => emit({ kind: "terminal", status: "cancelled" });
       try {
         if (thread.provider !== providerId) throw new Error("This thread belongs to another provider");
         // Only the browser can opt a run into real tool dispatch. Old browser
@@ -217,8 +232,17 @@ const ingest = jsonLines((request) => {
             rewind: request.rewindTools === true ? text => store.rewindSent(runId, text) : undefined,
           });
         }
+        const tabHosts = (Array.isArray(request.hosts) ? request.hosts : []).slice(0, 100)
+          .filter((host: unknown) => typeof host === "string");
+        const attached = hostsOf([...pages.map((page) => page.url), ...(attachedHosts.get(threadId) ?? []).map((host) => `https://${host}`)]);
+        attachedHosts.set(threadId, attached);
+        run.starting = threadTools(profile, space, [...attached, ...hostsOf(tabHosts.map((host: string) => `https://${host}`))]);
+        const tools = await run.starting;
+        if (active.get(threadId) !== run) return tools.close();
+        run.tools = tools;
         run.turn = driver.run.start({
-          cwd, prompt, nativeId: thread.native_id, model, effort, fast, browserMcpUrl: run.browser?.url, emit,
+          cwd, prompt, nativeId: thread.native_id, model, effort, fast, browserMcpUrl: run.browser?.url,
+          mcpServers: run.tools.servers, instructions: run.tools.instructions, emit,
         });
         if (active.get(threadId) !== run) run.turn.close();
       } catch (error) {
@@ -275,16 +299,23 @@ const ingest = jsonLines((request) => {
       if (!store.rename(threadId, title)) throw new Error("Unknown thread");
     } else if (method === "shelve") {
       store.shelve(threadId, request.closed === true);
-      if (request.closed === true) scriptMemory.delete(threadId);
-    } else if (current?.turn) {
-      if (method === "interrupt") await current.turn.interrupt();
+      if (request.closed === true) {
+        scriptMemory.delete(threadId);
+        attachedHosts.delete(threadId);
+      }
+    } else if (method === "interrupt" && current?.cancel && !current.turn) {
+      current.cancel();
+    } else if (current?.turn || current?.starting) {
+      await current.starting;
+      const { turn, runId } = current;
+      if (!turn) throw new Error("There is no active turn in this thread");
+      if (method === "interrupt") await turn.interrupt();
       else if (method === "steer" && typeof text === "string" && text.trim() && text.length <= 64_000) {
-        const { turn, runId } = current;
         await turn.steer(text);
         store.steer(runId, text);
       }
       else if (method === "answer" && typeof request.requestId === "string" && typeof request.accept === "boolean") {
-        current.turn.answer(request.requestId, request.accept);
+        turn.answer(request.requestId, request.accept);
       } else throw new Error("Unknown jaal AI request");
     } else throw new Error("There is no active turn in this thread");
   };

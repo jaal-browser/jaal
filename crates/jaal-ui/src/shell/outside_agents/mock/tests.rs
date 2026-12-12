@@ -193,6 +193,40 @@ fn a_script_runs_on_the_callers_own_session(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn memory_is_empty_and_history_is_refused(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    browser
+        .window
+        .update(cx, |shell, _, cx| {
+            let queries = vec!["mugs".to_owned()];
+            let memory = Request::MemorySearch {
+                queries: queries.clone(),
+            };
+            let found = value(send(shell, "first", memory, cx));
+            assert_eq!(found["results"], json!([]));
+            for request in [
+                Request::HistorySearch { queries },
+                Request::HistoryRead { id: "1".into() },
+            ] {
+                let refused = value(send(shell, "first", request, cx));
+                assert!(
+                    refused
+                        .as_str()
+                        .unwrap()
+                        .contains("hasn't let your pairing")
+                );
+            }
+            assert!(
+                shell
+                    .outside_groups()
+                    .iter()
+                    .all(|group| group.running.is_none())
+            );
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn each_conversation_is_one_group_with_its_title_and_tabs(cx: &mut TestAppContext) {
     let browser = paired(cx);
     browser

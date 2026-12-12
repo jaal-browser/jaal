@@ -2,7 +2,7 @@
 // (JAAL_ENGINE_OUT is <install>\current) it checks that a new terminal finds
 // `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
 // jaal.exe. Then it pairs through the card, runs
-// `jaal status`, lists the MCP tools and calls `tabs` through `jaal mcp`,
+// `jaal status`, lists and calls each MCP mode's tools through `jaal mcp`,
 // the way `claude mcp add jaal -- jaal mcp` runs it, fills a page field with a
 // `jaal secret` the replies never show, and takes one `jaal exec` task through
 // every `jaal session` command. A second, read-only client's script waits on
@@ -75,8 +75,8 @@ async function commandIn(conversation: string, ...args: string[]) {
 }
 const command = (...args: string[]) => commandIn("check", ...args);
 
-async function mcp() {
-  const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+async function mcp(flags: string[], check: (names: string[], call: (name: string, args: Frame) => Promise<Frame>) => Promise<string>) {
+  const server = Bun.spawn([cli, "mcp", ...flags], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const pending = new Map<number, (frame: Frame) => void>();
   let id = 0;
   const drain = (async () => {
@@ -101,18 +101,40 @@ async function mcp() {
     });
     server.stdin.write(line({ jsonrpc: "2.0", method: "notifications/initialized" }));
     const names = (await rpc("tools/list")).tools.map((tool: { name: string }) => tool.name);
-    for (const name of ["tabs", "open", "snapshot", "act", "read", "find"]) {
-      if (!names.includes(name)) throw new Error(`jaal mcp lists no ${name} tool: ${names.join(", ")}`);
-    }
-    const result = await rpc("tools/call", { name: "tabs", arguments: { title: "List tabs" } });
-    if (result.isError) throw new Error(`tabs failed: ${result.content[0].text}`);
-    JSON.parse(result.content[0].text);
-    record("jaal mcp", true, `${names.length} tools; tabs returned ${result.content[0].text.slice(0, 80)}`);
+    record(["jaal mcp", ...flags].join(" "), true, await check(names, (name, args) => rpc("tools/call", { name, arguments: args })));
   } finally {
     server.stdin.end();
     if (server.exitCode === null) server.kill();
     await server.exited;
   }
+}
+
+async function mcpModes() {
+  await mcp(["--fixed"], async (names, call) => {
+    for (const name of ["tabs", "open", "snapshot", "act", "read", "find"]) {
+      if (!names.includes(name)) throw new Error(`jaal mcp --fixed lists no ${name} tool: ${names.join(", ")}`);
+    }
+    const result = await call("tabs", { title: "List tabs" });
+    if (result.isError) throw new Error(`tabs failed: ${result.content[0].text}`);
+    JSON.parse(result.content[0].text);
+    return `${names.length} tools; tabs returned ${result.content[0].text.slice(0, 80)}`;
+  });
+  await mcp([], async (names, call) => {
+    if (names.join() !== "browser_profiles,repl,exec,memory_search") throw new Error(`jaal mcp lists ${names.join(", ")}`);
+    const [profile] = JSON.parse((await call("browser_profiles", {})).content[0].text);
+    const sum = await call("repl", { code: "var kept = 41; kept + 1", profile_id: profile.profile_id });
+    const kept = await call("repl", { code: "kept" });
+    if (sum.content[0].text !== "42" || kept.content[0].text !== "41") throw new Error(`repl returned ${JSON.stringify([sum, kept])}`);
+    const refused = await call("repl", { code: "1", profile_id: "Default" });
+    if (!refused.isError) throw new Error("repl ran in the user's own profile");
+    return `${names.length} tools; repl keeps its bindings in ${profile.name}`;
+  });
+  await mcp(["--memory"], async (names, call) => {
+    const memory = await call("memory_search", { queries: ["mugs"] });
+    const history = await call("history_search", { queries: ["mugs"] });
+    if (memory.isError || !history.isError) throw new Error(`Memory said ${JSON.stringify([memory, history])}`);
+    return `${names.length} tools; history is refused without its grant`;
+  });
 }
 
 /** Runs `jaal` and fails unless it exits with `code`. */
@@ -408,7 +430,7 @@ async function main() {
     const value = JSON.parse(status.stdout);
     if (value.profile !== "Agent") throw new Error(`jaal status names profile ${value.profile}`);
     record("jaal status", true, status.stdout.trim().slice(0, 120));
-    await mcp();
+    await mcpModes();
     await separate();
     await secrets();
     await repl();

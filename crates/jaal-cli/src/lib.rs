@@ -12,6 +12,7 @@ pub mod callers;
 pub mod console;
 #[cfg(windows)]
 pub mod grants;
+pub mod mcp;
 pub mod pairing;
 pub mod scrub;
 pub mod secrets;
@@ -73,6 +74,21 @@ pub enum Request {
         /// one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+    },
+    /// What jaal remembers for agents. Read-only, as every request here is.
+    MemorySearch {
+        queries: Vec<String>,
+    },
+    MemoryRead {
+        id: String,
+    },
+    /// Pages the user visited. Needs a grant the pairing doesn't have by
+    /// default.
+    HistorySearch {
+        queries: Vec<String>,
+    },
+    HistoryRead {
+        id: String,
     },
     /// Keeps a value the caller may fill without seeing.
     SecretSet {
@@ -386,109 +402,6 @@ fn known_tool(name: &str) -> bool {
         .is_some_and(|list| list.iter().any(|tool| tool["name"] == name))
 }
 
-/// The fixed tools as MCP lists them: each also takes a `session_title`,
-/// which jaal's own threads don't need.
-fn listed_tools() -> Value {
-    let mut tools = tools().clone();
-    for tool in tools.as_array_mut().into_iter().flatten() {
-        tool["inputSchema"]["properties"]["session_title"] = json!({
-            "type":"string", "description":"What this conversation is about, for the user.",
-        });
-    }
-    tools
-}
-
-/// Serves MCP over stdio. `origin` names the host's conversation; the host
-/// names itself when it connects.
-pub fn serve_mcp(
-    mut input: impl BufRead,
-    mut output: impl Write,
-    mut origin: Origin,
-    mut call: impl FnMut(Request, &Origin) -> Result<Value, String>,
-) -> io::Result<()> {
-    while let Some(line) = read_line(&mut input, REQUEST_LIMIT)? {
-        let frame = match serde_json::from_slice::<Value>(&line) {
-            Ok(frame) => frame,
-            Err(_) => {
-                write_frame(
-                    &mut output,
-                    &rpc_error(Value::Null, -32700, "Parse error"),
-                    REPLY_LIMIT,
-                )?;
-                continue;
-            }
-        };
-        let id = frame.get("id").cloned().unwrap_or(Value::Null);
-        let frame_method = frame["method"].as_str();
-        let reply = match frame_method {
-            _ if frame["jsonrpc"] != "2.0" || frame_method.is_none() => {
-                rpc_error(id, -32600, "Invalid request")
-            }
-            _ if frame.get("id").is_none() => continue,
-            Some("initialize") => {
-                if let Some(name) = frame["params"]["clientInfo"]["name"].as_str() {
-                    origin.agent = Some(callers::host_name(name).to_owned());
-                }
-                rpc_result(
-                    id,
-                    json!({
-                        "protocolVersion": "2025-03-26",
-                        "serverInfo": {"name": "jaal", "version": env!("CARGO_PKG_VERSION")},
-                        "capabilities": {"tools": {}}
-                    }),
-                )
-            }
-            Some("ping") => rpc_result(id, json!({})),
-            Some("tools/list") => rpc_result(id, json!({"tools": listed_tools()})),
-            Some("tools/call") => {
-                let params = &frame["params"];
-                let mut arguments = params["arguments"].clone();
-                if let Some(title) = arguments
-                    .as_object_mut()
-                    .and_then(|arguments| arguments.remove("session_title"))
-                {
-                    origin.session_title = title.as_str().map(str::to_owned);
-                }
-                let name = params["name"].as_str().unwrap_or_default();
-                if !known_tool(name) {
-                    rpc_error(id, -32602, "Unknown browser tool")
-                } else {
-                    let result = call(
-                        Request::Tool {
-                            name: name.to_owned(),
-                            arguments,
-                        },
-                        &origin,
-                    );
-                    let body = match result {
-                        Ok(Value::String(data)) if name == "screenshot" => {
-                            json!({"content":[{"type":"image","mimeType":"image/png","data":data}]})
-                        }
-                        Ok(result) => {
-                            json!({"content":[{"type":"text","text":result.to_string()}]})
-                        }
-                        Err(message) => {
-                            json!({"isError":true,"content":[{"type":"text","text":message}]})
-                        }
-                    };
-                    rpc_result(id, body)
-                }
-            }
-            _ => rpc_error(id, -32601, "Unknown MCP method"),
-        };
-        write_frame(&mut output, &reply, REPLY_LIMIT)?;
-    }
-    Ok(())
-}
-
-fn rpc_result(id: Value, result: Value) -> Value {
-    json!({"jsonrpc":"2.0", "id":id, "result":result})
-}
-
-fn rpc_error(id: Value, code: i32, message: &str) -> Value {
-    json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}})
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -668,56 +581,5 @@ mod tests {
             result.is_err(),
             "a running reply without a session can't be followed"
         );
-    }
-
-    #[test]
-    fn mcp_exposes_the_shared_schema_and_dispatches_only_fixed_tools() {
-        let input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2"}}}
-{"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":"schema","method":"tools/list"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"Runtime.evaluate","arguments":{}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"snapshot","arguments":{"tab":"t1","title":"Read fixture","session_title":"Read the docs"}}}
-"#;
-        let mut output = Vec::new();
-        let mut calls = Vec::new();
-        let origin = Origin {
-            conversation: Some("one".into()),
-            ..Origin::default()
-        };
-        serve_mcp(&input[..], &mut output, origin, |request, origin| {
-            calls.push((request, origin.clone()));
-            Err("Pairing required".into())
-        })
-        .unwrap();
-        assert_eq!(
-            calls,
-            vec![(
-                Request::Tool {
-                    name: "snapshot".into(),
-                    arguments: json!({"tab":"t1","title":"Read fixture"}),
-                },
-                Origin {
-                    agent: Some("Claude Code".into()),
-                    conversation: Some("one".into()),
-                    session_title: Some("Read the docs".into()),
-                },
-            )]
-        );
-        let mut output = output.as_slice();
-        let initialized: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
-        assert_eq!(initialized["result"]["serverInfo"]["name"], "jaal");
-        let list: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
-        assert_eq!(list["id"], "schema");
-        let listed = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(listed.len(), tools().as_array().unwrap().len());
-        for tool in listed {
-            assert!(tool["inputSchema"]["properties"]["session_title"].is_object());
-        }
-        let rejected: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
-        assert_eq!(rejected["error"]["code"], -32602);
-        let pairing: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
-        assert_eq!(pairing["result"]["isError"], true);
-        assert_eq!(pairing["result"]["content"][0]["text"], "Pairing required");
-        assert!(output.is_empty());
     }
 }

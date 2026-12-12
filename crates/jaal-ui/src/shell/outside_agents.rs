@@ -6,6 +6,7 @@ mod memory;
 mod mock;
 mod secrets;
 mod sessions;
+mod vault;
 mod window;
 
 use std::{
@@ -705,6 +706,7 @@ impl Shell {
                 return;
             };
             client.grant.revoke();
+            self.end_outside_grants(id);
             self.refuse_outside_task_for(|caller| caller.pairing == key, cx);
             for session in self.outside_agents.callers.forget_pairing(&key) {
                 self.stop_outside_browser(&session.run, session.delegated, cx);

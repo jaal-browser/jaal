@@ -433,6 +433,38 @@ mod tests {
         assert!(read_request(&mut long.as_bytes()).is_err());
     }
 
+    /// Every request a paired program can send. None of them gives a pairing
+    /// more, changes a setting or a login's policy, or returns a secret. Read
+    /// docs/ai.md section 6 before adding one.
+    #[test]
+    fn the_pipe_takes_these_requests_and_no_others() {
+        let refused = serde_json::from_value::<Request>(json!({"method":"set_vault_policy"}));
+        let known = [
+            "status",
+            "tool",
+            "session_list",
+            "session_steer",
+            "session_stop",
+            "session_inspect",
+            "session_queue",
+            "session_archive",
+            "exec",
+            "repl",
+            "memory_search",
+            "memory_read",
+            "history_search",
+            "history_read",
+            "secret_set",
+            "secret_list",
+            "secret_clear",
+        ];
+        let known = known.map(|name| format!("`{name}`")).join(", ");
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            format!("unknown variant `set_vault_policy`, expected one of {known}")
+        );
+    }
+
     /// A fake jaal that answers each call from a script and a clock that
     /// moves only when the CLI sleeps.
     fn exec_with(

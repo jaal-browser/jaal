@@ -108,6 +108,7 @@ fn value(answer: Receiver<Reply>) -> Value {
 }
 
 mod secrets;
+mod vault;
 
 fn tabs() -> Request {
     Request::Tool {

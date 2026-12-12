@@ -32,11 +32,45 @@ pub(super) fn refused_line(approval: &Value) -> String {
     format!("{} {} · {why}", text("method"), text("url"))
 }
 
+/// How a request ended without an answer: for the run's receipt, the act
+/// that waited on it and an `open` that turned out to be a download.
+pub(super) struct Ended {
+    pub receipt: &'static str,
+    pub act: &'static str,
+    pub opened: &'static str,
+}
+
+/// Any outcome but "refused" ends a request the user may still be looking at,
+/// so one this build doesn't know takes the question away too.
+pub(super) fn ended(outcome: &str) -> Ended {
+    match outcome {
+        "timed_out" => Ended {
+            receipt: "denied (timed out)",
+            act: "The browser request was denied after the approval timed out",
+            opened: "The user didn't answer in time.",
+        },
+        "page_gone" => Ended {
+            receipt: "not sent (the page moved on)",
+            act: MOVED_ON,
+            opened: "The page moved on before the user answered.",
+        },
+        _ => {
+            crate::log(&format!("ui: a browser request ended as {outcome:?}"));
+            Ended {
+                receipt: "not sent",
+                act: "The browser dropped the request before the user answered. Read a fresh snapshot.",
+                opened: "The browser dropped it before the user answered.",
+            }
+        }
+    }
+}
+
 impl AgentTab {
     /// Free to send its next call.
     pub(super) fn ready(&self) -> bool {
         !self.opening
             && !self.paused
+            && !self.picturing.get()
             && self.active.is_none()
             && self.sign_in.is_none()
             && self.approvals.is_empty()
@@ -222,11 +256,10 @@ impl Shell {
     /// the batch that led there says so in its own reply.
     pub(super) fn approval_over(&mut self, tab: Tab, approval: &Value, cx: &mut Context<Self>) {
         match approval["outcome"].as_str() {
-            Some("timed_out") => return self.approval_timed_out(tab, &approval["id"], cx),
             Some("refused") => {}
-            other => {
-                crate::log(&format!("ui: a browser request ended as {other:?}"));
-                return;
+            outcome => {
+                let ended = ended(outcome.unwrap_or(""));
+                return self.approval_withdrawn(tab, &approval["id"], ended, cx);
             }
         }
         if let Some(owned) = self.thread_browser.tabs.get(&tab)
@@ -258,7 +291,8 @@ impl Shell {
         self.browser_reply(&frame, reply);
     }
 
-    fn approval_timed_out(&mut self, tab: Tab, id: &Value, cx: &mut Context<Self>) {
+    /// Takes back a question the browser no longer waits on.
+    fn approval_withdrawn(&mut self, tab: Tab, id: &Value, ended: Ended, cx: &mut Context<Self>) {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
@@ -270,20 +304,17 @@ impl Shell {
                 let url = request["url"].as_str().unwrap_or("");
                 let method = request["method"].as_str().unwrap_or("");
                 run.effects
-                    .push(format!("{method} {url} · denied (timed out)"));
+                    .push(format!("{method} {url} · {}", ended.receipt));
             }
         }
         if owned.approvals.is_empty()
             && owned.result.take().is_some()
             && let Some(frame) = owned.active.take()
         {
-            self.browser_reply(
-                &frame,
-                Err("The browser request was denied after the approval timed out".into()),
-            );
+            self.browser_reply(&frame, Err(ended.act.into()));
         }
         if opened_download {
-            self.opened_a_download(tab, Err("The user didn't answer in time."));
+            self.opened_a_download(tab, Err(ended.opened));
         }
         self.pump_browser_tab(tab, cx);
     }

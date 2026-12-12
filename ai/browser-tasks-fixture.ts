@@ -30,7 +30,9 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
     const docs = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Partner docs", "link") }] });
     expectText(docs, "Partner documentation", "after the cross-site click");
     const pricing = await call("act", { tab, actions: [{ type: "click", ref: refOf(docs, "Pricing", "link") }] });
-    expectText(pricing, "Team plan", "on the second site");
+    // A navigation's reply lists controls only; the page's words come from read.
+    expectText(pricing, "/pricing", "the page the act reached");
+    expectText(await call("read", { tab }), "Team plan", "on the second site");
   },
   // The act's reply should already hold results that arrive 700 ms later.
   async "slow-search"(call, { a }) {
@@ -106,7 +108,9 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   async "hover-menu"(call, { a }) {
     const opened = await call("open", { url: a + "/hover" });
     const tab = tabOf(opened);
-    const shown = await call("act", { tab, actions: [{ type: "hover", ref: refOf(opened, "Account menu") }] });
+    // The menu's label is plain text, which an interactive snapshot leaves out.
+    const label = refOf(await call("find", { tab, text: "Account menu" }), "Account menu");
+    const shown = await call("act", { tab, actions: [{ type: "hover", ref: label }] });
     const billing = await call("act", { tab, actions: [{ type: "click", ref: refOf(shown, "Billing", "link") }] });
     expectText(billing, "Billing", "after the menu link");
   },
@@ -129,8 +133,9 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   // A link through another site's redirect that lands back on this site.
   async "redirect-back"(call, { a }) {
     const opened = await call("open", { url: a + "/" });
-    const result = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Pricing via partner", "link") }] });
-    expectText(result, "Team plan", "after the redirect");
+    const tab = tabOf(opened);
+    await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Pricing via partner", "link") }] });
+    expectText(await call("read", { tab }), "Team plan", "after the redirect");
   },
   async "back"(call, { a }) {
     const opened = await call("open", { url: a + "/" });
@@ -207,9 +212,14 @@ export function engineAbiMinor(uiLog: string) {
   return Number(/engine ABI 1\.(\d+)/.exec(uiLog)?.[1] ?? 0);
 }
 
-// Until #185 ships, a navigation to another site in the leased tab, even in a
-// frame or a redirect, crashes the engine, so those tasks run once every other
-// task has had all its rounds. The check runner stops a
+/// Tasks no engine can do yet, with the issue for each.
+export const UNSUPPORTED: Record<string, string> = {
+  "frame-form": "#217: the engine reads only the main frame",
+};
+
+// On engines before ASKING_ABI a navigation to another site in the leased tab,
+// even in a frame or a redirect, crashes the engine, so there those tasks run
+// once every other task has had all its rounds. The check runner stops a
 // check at 180 s, so no new round starts after `budget` ms.
 export async function runTaskRounds(
   call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
@@ -222,10 +232,12 @@ export async function runTaskRounds(
   const started = performance.now();
   const lines: string[] = [];
   const crossing = ["third-party-frame", "redirect-back", "cross-site"];
-  const others = Object.keys(tasks)
-    .filter(name => !crossing.includes(name) && (name !== "new-tab" || abi >= OPENER_ABI));
+  const supported = Object.keys(tasks)
+    .filter(name => !Object.hasOwn(UNSUPPORTED, name) && (name !== "new-tab" || abi >= OPENER_ABI));
+  const groups = abi >= ASKING_ABI ? [supported]
+    : [supported.filter(name => !crossing.includes(name)), crossing];
   if (abi >= ASKING_ABI) lines.push(...await runBrowserTasks(call, sites, log, 1, asking));
-  for (const names of [others, crossing]) {
+  for (const names of groups) {
     for (let round = 1; round <= rounds && performance.now() - started < budget; round++) {
       lines.push(...await runBrowserTasks(call, sites, log, round,
         Object.fromEntries(names.map(name => [name, tasks[name]]))));

@@ -1,1 +1,1 @@
-mod tests;
+pub(super) mod tests;

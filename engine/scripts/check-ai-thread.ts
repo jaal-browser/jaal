@@ -56,17 +56,22 @@ async function start(theme: "light" | "dark") {
   return { main, views, side, scale, clickSidebar };
 }
 
-async function openedBar(window: Awaited<ReturnType<typeof start>>) {
-  const { main, scale, views } = window;
+// Opens the bar, by a click on New tab (the row before the first Today item)
+// unless `open` says otherwise. The bar is the window that brings up: an open thread page is as wide as the bar, so its
+// width alone can name the page while the bar is still on its way.
+async function openBar(window: Awaited<ReturnType<typeof start>>, open?: () => Promise<void>) {
+  const { main, scale, views, clickSidebar } = window;
+  const before = new Set(views().map((view) => view.hwnd));
+  if (open) await open();
+  else clickSidebar(68, 156);
   return waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar")
-    : views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
+    : views().find((view) => !before.has(view.hwnd) &&
+      Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
 }
 
 async function composer(window: Awaited<ReturnType<typeof start>>, theme: string) {
-  const { main, clickSidebar } = window;
-  // New tab occupies the row before the first Today item.
-  clickSidebar(68, 156);
-  const bar = await openedBar(window);
+  const { main } = window;
+  const bar = await openBar(window);
   ps("postchars", bar.hwnd, prompt);
   await waitFor("results for the typed text", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
   ps("postkey", bar.hwnd, "down");
@@ -80,8 +85,7 @@ async function composer(window: Awaited<ReturnType<typeof start>>, theme: string
 async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
   const mark = readLog(log).length;
   const since = () => readLog(log).slice(mark);
-  window.clickSidebar(68, 156);
-  let bar = await openedBar(window);
+  let bar = await openBar(window);
   const recent = await waitFor("Recent in the empty composer", 6_000, () =>
     since().match(/ui: bar empty: recent \[([^\]]*)\]/));
   await sleep(350);
@@ -103,8 +107,7 @@ async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
   record("Enter on the matched thread opens its page", true, artifacts);
 
   from = readLog(log).length;
-  window.clickSidebar(68, 156);
-  bar = await openedBar(window);
+  bar = await openBar(window);
   await waitFor("the composer to open again", 6_000, () => readLog(log).slice(from).includes("ui: command bar opened"));
   ps("postchars", bar.hwnd, "new thread");
   await waitFor("New thread as the top hit", 6_000, () =>
@@ -173,8 +176,7 @@ try {
   await waitFor("regular composer closed", 6_000, () => readLog(log).includes("ui: command bar closed"));
   const mark = readLog(log).length;
   const fresh = () => readLog(log).slice(mark);
-  await openAsk();
-  const bar = await openedBar(first);
+  const bar = await openBar(first, openAsk);
   await waitFor("Ctrl+J opens Ask with This tab", 6_000, () =>
     fresh().includes("ui: command bar opened (Ask)") &&
     fresh().includes('ui: bar first row "Ask about this page", This tab: true'));

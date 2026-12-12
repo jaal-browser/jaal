@@ -16,6 +16,10 @@ fn same_tab_calls_wait_for_input_and_approval() {
     tab.paused = false;
     assert_eq!(tab.next_call(), None);
     tab.approvals.clear();
+    // The user answered before the question's picture was in.
+    tab.picturing.set(true);
+    assert_eq!(tab.next_call(), None);
+    tab.picturing.set(false);
     assert_eq!(tab.next_call(), Some(second));
     assert_eq!(tab.next_call(), None);
 }
@@ -112,4 +116,60 @@ fn a_refused_file_goes_on_the_receipt_with_why() {
         leases::refused_line(&folder),
         "Upload https://example.com/form · refused"
     );
+}
+
+#[cfg(feature = "mock-test")]
+#[gpui::test]
+fn a_question_goes_away_when_the_browser_ends_its_request(cx: &mut gpui::TestAppContext) {
+    let (_mock, window) = crate::shell::mock::tests::browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            let tab = shell.tabs()[0].tab;
+            let lease = BrowserLease { tab, epoch: 1 };
+            let run = Run {
+                thread: "thread".into(),
+                space: 1,
+                browser: true,
+                rewind: false,
+                pages: Vec::new(),
+                effects: Vec::new(),
+                step: None,
+                outside: None,
+            };
+            shell.thread_browser.runs.insert("run".into(), run);
+            let mut owned = AgentTab::new("run".into(), "thread".into());
+            owned.lease = Some(lease);
+            shell.thread_browser.tabs.insert(tab, owned);
+            let mut say = |shell: &mut Shell, event: Value| {
+                let json = event.to_string();
+                shell.on_thread_browser_event(&Event::BrowserApproval { lease, json }, cx);
+                shell.thread_browser.tabs[&tab].approvals.len()
+            };
+            let url = "https://example.com/form";
+            let ask =
+                |id: &str| json!({"id": id, "kind": "upload", "method": "Upload", "url": url});
+            // A refused file was never held, so there is nothing to answer.
+            let mut refused = ask("refused");
+            refused["outcome"] = json!("refused");
+            assert_eq!(say(shell, refused), 0);
+            for outcome in ["timed_out", "page_gone", "an outcome from a newer engine"] {
+                assert_eq!(say(shell, ask("held")), 1);
+                assert_eq!(say(shell, json!({"id": "another", "outcome": outcome})), 1);
+                assert_eq!(
+                    say(shell, json!({"id": "held", "outcome": outcome})),
+                    0,
+                    "{outcome}"
+                );
+            }
+            assert_eq!(
+                shell.thread_browser.runs["run"].effects,
+                [
+                    "Upload https://example.com/form · refused",
+                    "Upload https://example.com/form · denied (timed out)",
+                    "Upload https://example.com/form · not sent (the page moved on)",
+                    "Upload https://example.com/form · not sent",
+                ]
+            );
+        })
+        .unwrap();
 }

@@ -2,7 +2,10 @@ import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-too
 import type { BrowserSandbox, HostCall, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import outsideBrowserTools from "./browser-tools.json";
-import { actResult, applyEngineDiffs, changes, find, read, snapshot, snapshotData, tabsResult, tokens, tree } from "./browser-format";
+import {
+  actResult, applyEngineDiffs, changes, dialogOf, dialogResult, find, read, snapshot, snapshotData, tabsResult, tokens, tree,
+  type Dialog,
+} from "./browser-format";
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
@@ -21,7 +24,8 @@ export type BrowserRequest = { title: string } & (
   | { method: "screenshot" | "list_accounts" | "request_takeover"; tab: string }
   | { method: "sign_in"; tab: string; hint?: string }
   | { method: "find"; tab: string; text: string }
-  | { method: "act"; tab: string; actions: Action[] });
+  | { method: "act"; tab: string; actions: Action[] }
+  | { method: "navigate"; tab: string; direction: "back" | "forward" });
 
 const string = { type: "string" };
 const number = { type: "number" };
@@ -29,6 +33,12 @@ const tab = { tab: string };
 const title = { type: "string", minLength: 1, maxLength: 40 };
 
 const refPattern = /^e[0-9]{1,20}$/;
+// What the engine stopped besides a URL whose scheme it names.
+const BLOCKED: Record<string, string> = {
+  form: "form not sent: jaal can't show the user what it sends",
+  download: "download refused: jaal saves no programs for agents, and no file it can't ask the user about",
+  upload: "no files given: jaal can't ask the user for a folder or for lasting access to a file",
+};
 const maxActions = 20;
 const snapshotOptions = {
   mode: { enum: ["interactive", "full"] },
@@ -43,14 +53,58 @@ function object(properties: Record<string, unknown>) {
 
 const actionArguments = {
   click: {},
+  hover: {},
   fill: { text: string },
   press: { key: string },
   select: { label: string },
   scroll: { delta_x: number, delta_y: number },
 };
 
+const historyAction = (type: string) => ({
+  type: "object", properties: { type: { const: type } }, required: ["type"], additionalProperties: false,
+});
+
+const waitAction = {
+  type: "object",
+  properties: { type: { const: "wait" }, text: { type: "string", description: "Holds until this text shows, up to 5 s" } },
+  required: ["type", "text"], additionalProperties: false,
+};
+
+const hoverAction = {
+  type: "object", properties: { type: { const: "hover" }, ref: string }, required: ["type", "ref"], additionalProperties: false,
+};
+
+const dialogAction = {
+  type: "object",
+  properties: {
+    type: { const: "dialog" }, accept: { type: "boolean" },
+    text: { type: "string", description: "Prompt answer" },
+  },
+  required: ["type", "accept"], additionalProperties: false,
+};
+
+/// Threads' act also takes actions outside callers don't: waits, history
+/// moves, hover and dialog answers.
+function threadActions(tool: (typeof outsideBrowserTools)[number]) {
+  if (tool.name !== "act") return tool;
+  const actions = tool.inputSchema.properties.actions;
+  if (!actions) return tool;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...tool.inputSchema.properties,
+        actions: { ...actions, items: { oneOf: [
+          ...actions.items.oneOf, hoverAction, dialogAction, waitAction, historyAction("back"), historyAction("forward"),
+        ] } },
+      },
+    },
+  };
+}
+
 export const browserTools = [
-  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover"),
+  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover").map(threadActions),
   { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
   {
     name: "sign_in",
@@ -155,6 +209,25 @@ export function parseBrowserTool(name: unknown, input: unknown, outside = false)
   const parsed = args.actions.map((input): Action => {
     const action = record(input);
     const { type, ref } = action;
+    if (type === "back" || type === "forward") {
+      exact(action, ["type"]);
+      return { type, ref: "" };
+    }
+    if (type === "dialog") {
+      exact(action, Object.hasOwn(action, "text") ? ["type", "accept", "text"] : ["type", "accept"]);
+      if (typeof action.accept !== "boolean" ||
+          action.text !== undefined && (typeof action.text !== "string" || action.text.length > 2000)) {
+        throw new Error("Answer a dialog with accept and optional text");
+      }
+      return { type, ref: "", accept: action.accept, ...typeof action.text === "string" && { text: action.text } };
+    }
+    if (type === "wait") {
+      exact(action, ["type", "text"]);
+      if (typeof action.text !== "string" || !action.text.trim() || action.text.length > 200) {
+        throw new Error("Wait for nonempty text of up to 200 characters");
+      }
+      return { type, ref: "", text: action.text };
+    }
     if (typeof type !== "string" || !Object.hasOwn(actionArguments, type) ||
         typeof ref !== "string" || !refPattern.test(ref)) {
       throw new Error("Expected a supported action and an element ref");
@@ -191,6 +264,11 @@ const signInStatuses = new Set([
   "no_account", "no_signin_form", "wrong_site", "locked",
 ]);
 
+function openedTabs(value: unknown) {
+  const ids = value && typeof value === "object" && "opened" in value ? value.opened : undefined;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+}
+
 const clip = (value: unknown, limit: number) =>
   typeof value === "string" ? value.slice(0, limit) : "";
 
@@ -226,10 +304,170 @@ export function browserToolHandler(
 ) {
   const pages = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
+  // Tabs whose last sample timed out with a snapshot still in flight. The
+  // engine's tree may be newer than ours, so engine diffs can't be applied.
+  const unsynced = new Set<string>();
   const pending = new Map<string, Promise<unknown>>();
 
+  type Page = NonNullable<ReturnType<typeof tree>>;
+
+  /// Samples the tab through its guarded queue until `done` accepts a sample
+  /// or `limit` passes. Without `done`, waits for two samples within 1%.
+  async function sampleTab(call: { tab: string; title: string }, previous: Page | undefined,
+      limit: number, done?: (page: Page) => boolean, seen?: (value: unknown) => void) {
+    const start = performance.now();
+    let after: Page | undefined;
+    let settled = false;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { timedOut = true; resolve(undefined); }, limit);
+    });
+    try {
+      while (!timedOut) {
+        const next = await Promise.race([deadline,
+          dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(value => {
+            seen?.(value);
+            // An open dialog blocks the page; the caller reports it.
+            return dialogOf(value) ? undefined : tree(value);
+          }, () => undefined),
+        ]);
+        if (!next) break;
+        settled = done ? done(next) : !!previous && changes(previous, next) <= 0.01;
+        previous = after = next;
+        if (settled) break;
+        await Bun.sleep(Math.min(100, Math.max(0, limit - (performance.now() - start))));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (timedOut) unsynced.add(call.tab);
+    else unsynced.delete(call.tab);
+    return { after, settled };
+  }
+
+  /// Runs an act batch. A `wait` action splits it: the actions before it run,
+  /// then the tab is sampled until the text shows. The reply is one net diff.
+  async function act(call: Extract<BrowserRequest, { method: "act" }>): Promise<BrowserToolResult> {
+    const before = pages.get(call.tab);
+    const start = performance.now();
+    const outcomes: string[] = [];
+    let after = samples.get(call.tab);
+    let settled = false;
+    // Tabs the page opened, which the browser put under this thread, and a
+    // dialog the page opened.
+    const opened = new Set<string>();
+    let dialog: Dialog | undefined;
+    const seen = (value: unknown) => {
+      for (const id of openedTabs(value)) opened.add(id);
+      dialog ??= dialogOf(value);
+    };
+    const segments: Action[][] = [[]];
+    for (const action of call.actions) {
+      if (["wait", "back", "forward"].includes(action.type)) segments.push([action], []);
+      else segments[segments.length - 1].push(action);
+    }
+    for (const segment of segments.filter(segment => segment.length)) {
+      if (segment[0].type === "wait") {
+        const text = String(segment[0].text);
+        const found = (page: Page) => find(page, text) !== "No matches.";
+        ({ after, settled } = await sampleTab(call, after, 5000, found, seen));
+        outcomes.push(settled ? `ok wait ${JSON.stringify(text)}` : "stopped: wait_timed_out");
+        if (!settled) break;
+        continue;
+      }
+      if (segment[0].type === "back" || segment[0].type === "forward") {
+        const moved = await dispatch({ method: "navigate", tab: call.tab, title: call.title, direction: segment[0].type })
+          .then(() => true, () => false);
+        outcomes.push(moved ? `ok ${segment[0].type}` : `stopped: ${segment[0].type}_unavailable`);
+        if (!moved) break;
+        ({ after, settled } = await sampleTab(call, undefined, 5000, undefined, seen));
+        continue;
+      }
+      let result: unknown;
+      try {
+        result = await dispatch({ ...call, actions: segment });
+      } catch (error) {
+        // Earlier parts of the batch ran, so the reply must say so: the
+        // agent would repeat them after a bare error.
+        if (!outcomes.length) throw error;
+        outcomes.push(`stopped: ${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`);
+        after = undefined;
+        break;
+      }
+      seen(result);
+      if (!result || typeof result !== "object" || !("diffs" in result) || !Array.isArray(result.diffs)) {
+        const text = JSON.stringify(result) ?? "null";
+        return textResult([tokens(text) <= 500 ? text : "[? truncated]", ...outcomes].join("\n"));
+      }
+      outcomes.push(...segment.slice(0, result.diffs.length).map(action => action.type === "dialog"
+        ? `ok dialog ${action.accept ? "accepted" : "dismissed"}` : `ok ${action.type} ${action.ref}`));
+      const stop = "stopped" in result ? String(result.stopped) : "";
+      if (stop === "Use sign_in") return { ...textResult(["Use sign_in", ...outcomes].join("\n")), isError: true };
+      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
+        return textResult([`Browser action blocked (${stop}). Do not try another route.`, ...outcomes].join("\n"));
+      }
+      const approved = "approval" in result && result.approval === "approved";
+      // Engines before the dialog support time out while a dialog blocks the page.
+      if (stop) outcomes.push(stop === "timed_out" ? "stopped: timed_out. The page may be showing a dialog. Ask the user to close it."
+        : `stopped: ${stop}`);
+      if (approved) outcomes.push("approval: approved");
+      if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
+        const blocked = result.navigation_blocked;
+        outcomes.push(Object.hasOwn(BLOCKED, blocked) ? BLOCKED[blocked] : `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
+      }
+      // A4 already waits for navigation before reporting its last action.
+      // Sample the AX tree through the same guarded tab queue to detect late changes.
+      const previous = !stop && after ? applyEngineDiffs(after, result.diffs) : undefined;
+      // An engine that settles on DOM quiet read each diff once the page
+      // stopped changing, so its diffs are the page. Older engines don't, so
+      // the page is sampled until it holds still.
+      if (!stop && after && previous && !unsynced.has(call.tab) && "settle" in result && result.settle === "dom") {
+        const url = "url" in result && typeof result.url === "string" ? result.url : after.url;
+        after = { ...after, ...previous, url };
+        settled = true;
+      // site_changed: the click led to another site and the lease followed
+      // it (left_site: older engines, where the browser leases the tab
+      // again). Either way the reply shows the new page.
+      } else if (!stop || ["stale_ref", "site_changed", "left_site"].includes(stop) || approved) {
+        ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
+      } else {
+        after = undefined;
+      }
+      if (stop) break;
+    }
+    if (after) {
+      pages.set(call.tab, after);
+      samples.set(call.tab, after);
+    } else {
+      pages.delete(call.tab);
+      samples.delete(call.tab);
+    }
+    outcomes.push(...Array.from(opened, id => `opened tab ${id}`));
+    const elapsed = Math.round(performance.now() - start);
+    if (dialog) {
+      pages.delete(call.tab);
+      samples.delete(call.tab);
+      return textResult(dialogResult([...outcomes, `settled: false · ${elapsed} ms`].join("\n"), dialog));
+    }
+    return textResult(actResult(before, after, outcomes, elapsed, settled));
+  }
+
+  /// The browser names a new tab once, on the run's next reply, which can be
+  /// a read of another tab that ran alongside the click.
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
-    let result = await dispatch(call);
+    if (call.method === "act") return act(call);
+    const result = await dispatch(call);
+    const reply = answer(call, result);
+    const opened = openedTabs(result).map(id => `opened tab ${id}`);
+    const first = reply.content[0];
+    if (first?.type === "text") first.text = [first.text, ...opened].join("\n");
+    return reply;
+  }
+
+  function answer(call: Exclude<BrowserRequest, { method: "act" }>, result: unknown): BrowserToolResult {
+    const dialog = dialogOf(result);
+    if (dialog) return textResult(dialogResult("", dialog));
     if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);
     if (call.method === "screenshot" && typeof result === "string") {
       return { content: [{ type: "image", mimeType: "image/png", data: result }] };
@@ -241,7 +479,10 @@ export function browserToolHandler(
       samples.set(page.tab, page);
       return textResult(snapshot(page));
     }
-    if (page && "tab" in call) samples.set(call.tab, page);
+    if (page && "tab" in call) {
+      samples.set(call.tab, page);
+      unsynced.delete(call.tab);
+    }
     if (call.method === "snapshot" && page) {
       if (!call.within) pages.set(call.tab, page);
       return textResult(snapshot(page, call.mode, call.within, call.max_bytes));
@@ -252,57 +493,6 @@ export function browserToolHandler(
     if (call.method === "request_takeover") {
       pages.delete(call.tab);
       samples.delete(call.tab);
-    }
-    if (call.method === "act" && result && typeof result === "object") {
-      const stop = "stopped" in result ? String(result.stopped) : "";
-      if (stop === "Use sign_in") return { ...textResult("Use sign_in"), isError: true };
-      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
-        return textResult(`Browser action blocked (${stop}). Do not try another route.`);
-      }
-      if ("diffs" in result && Array.isArray(result.diffs)) {
-        const before = pages.get(call.tab);
-        const outcomes = call.actions.slice(0, result.diffs.length).map(action =>
-          `ok ${action.type} ${action.ref}`);
-        const approved = "approval" in result && result.approval === "approved";
-        if (stop) outcomes.push(`stopped: ${stop}`);
-        if (approved) outcomes.push("approval: approved");
-        // A4 already waits for navigation before reporting its last action.
-        // Sample the AX tree through the same guarded tab queue to detect late changes.
-        const start = performance.now();
-        let after: ReturnType<typeof tree>;
-        const sample = samples.get(call.tab);
-        let previous = !stop && sample ? applyEngineDiffs(sample, result.diffs) : undefined;
-        let settled = false;
-        if (!stop || stop === "stale_ref" || approved) {
-          let timedOut = false;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const deadline = new Promise<undefined>(resolve => {
-            timer = setTimeout(() => { timedOut = true; resolve(undefined); }, 5000);
-          });
-          try {
-            while (!timedOut) {
-              const next = await Promise.race([deadline,
-                dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(tree, () => undefined),
-              ]);
-              if (!next) break;
-              settled = !!previous && changes(previous, next) <= 0.01;
-              previous = after = next;
-              if (settled) break;
-              await Bun.sleep(Math.min(100, Math.max(0, 5000 - (performance.now() - start))));
-            }
-          } finally {
-            clearTimeout(timer);
-          }
-        }
-        if (after) {
-          pages.set(call.tab, after);
-          samples.set(call.tab, after);
-        } else {
-          pages.delete(call.tab);
-          samples.delete(call.tab);
-        }
-        return textResult(actResult(before, after, outcomes, Math.round(performance.now() - start), settled));
-      }
     }
     const text = JSON.stringify(result) ?? "null";
     const budget = call.method === "sign_in" ? 40 : call.method === "request_takeover" ? 60 : 500;

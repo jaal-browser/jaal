@@ -12,20 +12,61 @@ pub(super) struct Fact {
     pub hidden: bool,
 }
 
+/// What the browser holds until the user decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Something the page would send.
+    Write,
+    /// A file the page would save.
+    Download,
+    /// Files the page asks for, which only the user can pick.
+    Upload { multiple: bool },
+}
+
+pub(super) fn kind(request: &Value) -> Kind {
+    match request["kind"].as_str() {
+        Some("download") => Kind::Download,
+        Some("upload") => Kind::Upload {
+            multiple: request["upload"]["multiple"] == true,
+        },
+        _ => Kind::Write,
+    }
+}
+
+/// A download's name and the site it comes from. The middle of a long name
+/// goes, so its type stays in sight.
+pub(super) fn file(request: &Value) -> (String, String) {
+    let file = &request["file"];
+    let name: Vec<char> = file["name"].as_str().unwrap_or("a file").chars().collect();
+    let name = if name.len() <= NAME {
+        name.into_iter().collect()
+    } else {
+        let start: String = name[..NAME - 13].iter().collect();
+        let end: String = name[name.len() - 12..].iter().collect();
+        format!("{start}\u{2026}{end}")
+    };
+    let from = file["host"].as_str().filter(|host| !host.is_empty());
+    (name, from.map_or_else(|| host(request), str::to_owned))
+}
+
 const NAME: usize = 40;
 const PATH: usize = 56;
 
 pub(super) fn host(request: &Value) -> String {
-    let url = request["url"].as_str().unwrap_or_default();
-    match url::Url::parse(url) {
-        Ok(url) => {
-            let host = url.host_str().unwrap_or_default();
-            let host = host.strip_prefix("www.").unwrap_or(host);
+    let site = |key: &str| {
+        let url = url::Url::parse(request[key].as_str()?).ok()?;
+        let host = url.host_str()?;
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        Some(
             url.port()
-                .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"))
-        }
-        Err(_) => url.to_owned(),
-    }
+                .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}")),
+        )
+    };
+    // A frame the page wrote itself has no address. Its origin is the page
+    // that gets what it's given.
+    site("url")
+        .or_else(|| site("origin"))
+        .unwrap_or_else(|| request["url"].as_str().unwrap_or_default().to_owned())
 }
 
 /// The address it goes to, when that says more than the site.
@@ -44,6 +85,7 @@ pub(super) fn button(request: &Value) -> Option<String> {
 }
 
 pub(super) fn facts(request: &Value) -> Vec<Fact> {
+    let kind = kind(request);
     let mut facts: Vec<(bool, Fact)> = request["fields"]
         .as_array()
         .into_iter()
@@ -51,11 +93,16 @@ pub(super) fn facts(request: &Value) -> Vec<Fact> {
         .filter_map(|field| {
             let name = field["label"].as_str().or_else(|| field["name"].as_str())?;
             let value = field["value"].as_str()?;
+            // The question itself names a file and where it comes from.
+            if kind != Kind::Write && !matches!(name, "Size" | "Type" | "Accepts") {
+                return None;
+            }
             let hidden = field["sensitive"] == true || value == "[redacted]";
             let machine = value.is_empty() || machine_name(name);
             let value = match value {
                 _ if hidden => "Hidden".into(),
                 "" => "Empty".into(),
+                value if kind != Kind::Write => file_types(value),
                 value => value.split_whitespace().collect::<Vec<_>>().join(" "),
             };
             let fact = Fact {
@@ -68,6 +115,24 @@ pub(super) fn facts(request: &Value) -> Vec<Fact> {
         .collect();
     facts.sort_by_key(|(machine, _)| *machine);
     facts.into_iter().map(|(_, fact)| fact).collect()
+}
+
+/// "application/pdf" as "PDF", and "image/*" as "images".
+fn file_types(types: &str) -> String {
+    types
+        .split(',')
+        .map(str::trim)
+        .map(|kind| match kind.split_once('/') {
+            Some(("image", "*")) => "images".into(),
+            Some(("video", "*")) => "videos".into(),
+            Some(("audio", "*")) => "audio".into(),
+            Some(("application" | "image", name @ ("pdf" | "zip" | "png" | "jpeg" | "gif"))) => {
+                name.to_uppercase()
+            }
+            _ => kind.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A token the site put in its own form, which tells the user nothing.
@@ -123,6 +188,19 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_frame_without_an_address_names_the_page_it_is_in() {
+        let request = json!({ "url": "about:", "origin": "https://www.olin.edu" });
+        assert_eq!(host(&request), "olin.edu");
+    }
+
+    #[test]
+    fn file_types_read_as_words() {
+        assert_eq!(file_types("application/pdf"), "PDF");
+        assert_eq!(file_types(".docx, image/*"), ".docx, images");
+        assert_eq!(file_types("application/x-tar"), "application/x-tar");
+    }
+
+    #[test]
     fn a_form_reads_as_its_fields_with_the_tokens_last() {
         let request = json!({ "fields": [
             { "name": "csrf_token", "value": "a81f" },
@@ -159,6 +237,28 @@ mod tests {
         let home = json!({ "url": "http://127.0.0.1:8080/" });
         assert_eq!(host(&home), "127.0.0.1:8080");
         assert_eq!(path(&home), None);
+    }
+
+    #[test]
+    fn a_file_shows_its_size_and_type_and_keeps_its_ending() {
+        let request = json!({
+            "kind": "download",
+            "url": "https://files.example.com/x",
+            "file": { "name": format!("{}.pdf", "statement-".repeat(12)), "host": "bank.example" },
+            "fields": [
+                { "name": "File", "value": "statement.pdf" },
+                { "name": "Size", "value": "1.2 MB" },
+                { "name": "Type", "value": "application/pdf" },
+                { "name": "From", "value": "bank.example" },
+            ],
+        });
+        assert_eq!(kind(&request), Kind::Download);
+        let (name, from) = file(&request);
+        assert!(name.starts_with("statement-") && name.ends_with(".pdf"));
+        assert_eq!(name.chars().count(), NAME);
+        assert_eq!(from, "bank.example");
+        let names: Vec<String> = facts(&request).into_iter().map(|fact| fact.name).collect();
+        assert_eq!(names, ["Size", "Type"]);
     }
 
     #[test]

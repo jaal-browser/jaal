@@ -1,0 +1,400 @@
+repo	patch	decision	reason	drop
+helium	upstream-fixes/missing-dependencies.patch	take	Missing BUILD deps and an include that later patches' code needs	
+helium	upstream-fixes/wasm-interpreter-fixes.patch	skip	Fixes V8's DrumBrake interpreter, which jaal doesn't build	
+helium	inox-patchset/fix-building-without-safebrowsing.patch	skip	Safe Browsing stays compiled in (decision 1)	
+helium	inox-patchset/disable-autofill-download-manager.patch	take	Stops sending form signatures to Google's autofill crowdsourcing server; local autofill keeps working	
+helium	inox-patchset/disable-update-pings.patch	take	Chromium's own updater (`chrome/updater`) has no URL; jaal updates through Velopack	
+helium	inox-patchset/disable-rlz.patch	take	No RLZ promotion tracking	
+helium	iridium-browser/safe-browsing-disable-reporting.patch	take	Safe Browsing never uploads reports or incidents	
+helium	ungoogled-chromium/disable-google-host-detection.patch	take	No X-Client-Data header and no Google-only request rewriting; Google stays a normal search engine for the composer	
+helium	ungoogled-chromium/toggle-translation-via-switch.patch	skip	Keeps Chrome's page translation (decision 2)	
+helium	ungoogled-chromium/disable-untraceable-urls.patch	take	RLZ financial ping URLs, with disable-rlz	
+helium	ungoogled-chromium/disable-profile-avatar-downloading.patch	take	No avatar downloads from Google	
+helium	ungoogled-chromium/disable-gcm.patch	take	No Google Cloud Messaging connection. Web Push needs GCM and Google API keys, which jaal doesn't have	
+helium	ungoogled-chromium/disable-domain-reliability.patch	take	No domain reliability beacons to Google	
+helium	ungoogled-chromium/block-trk-and-subdomains.patch	take	Blocks the trk: scheme and qjz9zk hosts that other taken patches point dead URLs at	
+helium	ungoogled-chromium/disable-gaia.patch	take	No browser-level Google sign-in calls; signing in to Google websites is unaffected	
+helium	ungoogled-chromium/disable-fonts-googleapis-references.patch	take	Reader mode and internal pages stop loading fonts.googleapis.com	
+helium	ungoogled-chromium/disable-webstore-urls.patch	skip	Breaks Web Store update checks and the store's dedicated process	
+helium	ungoogled-chromium/fix-learn-doubleclick-hsts.patch	skip	Only needed with domain substitution, which jaal doesn't run	
+helium	ungoogled-chromium/disable-webrtc-log-uploader.patch	take	No WebRTC log uploads	
+helium	ungoogled-chromium/disable-ai.patch	take	Removes Chrome's on-device AI, Glic and actor hooks. The A6 spike found jaal's vault uses its own filler, not `ActorLoginService` ([docs/ai.md](ai.md) section 6). Checked alone on the locked tree with jaal's patches on 2026-12-07; step 1's refresh confirms it in series order	
+helium	ungoogled-chromium/fix-building-with-prunned-binaries.patch	skip	Only needed after binary pruning, which jaal doesn't run	
+helium	ungoogled-chromium/disable-network-time-tracker.patch	take	No time checks against Google servers	
+helium	ungoogled-chromium/disable-mei-preload.patch	skip	Local data, no network; keeps the MEIPreload folder package.ts expects	
+helium	ungoogled-chromium/fix-building-without-safebrowsing.patch	skip	Safe Browsing stays compiled in (decision 1)	
+helium	ungoogled-chromium/remove-unused-preferences-fields.patch	skip	Safe Browsing compile-out companion: 232 files, the biggest patch-rot risk in the series	
+helium	ungoogled-chromium/block-requests.patch	skip	Blocks password affiliation and spellcheck dictionary downloads, which jaal keeps; its other targets (NTP, One Google bar) never run in jaal	
+helium	ungoogled-chromium/disable-privacy-sandbox.patch	adapt	Drops the Privacy Sandbox attestation bundle; remove `PrivacySandboxAttestationsPreloaded` from `WINDOWS_APP_FOLDERS` in lib.ts in the same change	
+helium	ungoogled-chromium/extensions-manifestv2.patch	take	Keeps user-installed MV2 extensions loading and drops the deprecation warnings	
+helium	ungoogled-chromium/remove-f1-shortcut.patch	skip	jaal owns shortcuts in GPUI	
+helium	ungoogled-chromium/move-js-optimizer-unfamiliar-sites.patch	skip	Safe Browsing compile-out companion	
+helium	ungoogled-chromium/remove-navigation-source-param.patch	take	Removes the tracking parameter Chrome adds to searches from the omnibox	
+helium	ungoogled-chromium/bundle-hyphenation-patterns.patch	skip	The component updater still delivers hyphenation data	
+helium	ungoogled-chromium/disable-tos-dialog.patch	skip	jaal never shows Chrome's first-run UI	
+helium	bromite/disable-fetching-field-trials.patch	take	No variations seed fetch from Google	
+helium	ungoogled-chromium/add-ungoogled-flag-headers.patch	take	Flag tables that the taken flag patches add to	
+helium	inox-patchset/modify-default-prefs.patch	adapt	Takes the privacy defaults (third-party cookies blocked, hyperlink auditing off, background mode off, no alternate error pages, no payment probing, no translate offer). Leaves out the files that turn off password saving, address and card autofill, search suggestions, preloading and add the bookmarks bar	components/password_manager/core/browser/password_manager.cc,components/autofill/core/common/autofill_prefs.cc,chrome/browser/profiles/profile.cc,chrome/browser/preloading/preloading_prefs.h,components/bookmarks/browser/bookmark_utils.cc
+helium	inox-patchset/disable-battery-status-service.patch	take	Battery Status API off (fingerprinting)	
+helium	debian/disable-google-api-warning.patch	take	No "Google API keys are missing" infobar	
+helium	iridium-browser/updater-disable-auto-update.patch	take	Mac: Chromium's own auto-update stays off; jaal has its own updater	
+helium	iridium-browser/browser-disable-profile-auto-import-on-first-run.patch	take	jaal runs import itself from onboarding	
+helium	bromite/fingerprinting-flags-client-rects-and-measuretext.patch	take	Off-by-default fingerprinting noise flags for client rects and measureText	
+helium	bromite/flag-max-connections-per-host.patch	skip	No jaal use	
+helium	ungoogled-chromium/add-components-ungoogled.patch	take	`components/ungoogled` switches that taken patches use	
+helium	ungoogled-chromium/add-ipv6-probing-option.patch	take	No IPv6 reachability probe to Google's DNS address	
+helium	ungoogled-chromium/disable-intranet-redirect-detector.patch	take	No random-hostname DNS probes	
+helium	ungoogled-chromium/fix-building-without-mdns-and-service-discovery.patch	skip	Cast needs mDNS; jaal keeps enable_mdns	
+helium	ungoogled-chromium/add-flag-to-configure-extension-downloading.patch	skip	Only changes CRX files downloaded outside the store; no jaal use	
+helium	ungoogled-chromium/add-flag-for-search-engine-collection.patch	skip	No jaal use yet	
+helium	ungoogled-chromium/add-flag-to-disable-beforeunload.patch	skip	No jaal use	
+helium	ungoogled-chromium/add-flag-to-force-punycode-hostnames.patch	take	Off-by-default homograph protection a Privacy setting can expose	
+helium	ungoogled-chromium/add-flag-to-show-avatar-button.patch	skip	Chrome's toolbar, which jaal doesn't show	
+helium	ungoogled-chromium/add-suggestions-url-field.patch	skip	chrome://settings search engine dialog; jaal has its own Settings	
+helium	ungoogled-chromium/add-flag-to-hide-crashed-bubble.patch	skip	Chrome infobar UI	
+helium	ungoogled-chromium/add-flag-to-scroll-tabs.patch	skip	Chrome's tab strip	
+helium	ungoogled-chromium/enable-paste-and-go-new-tab-button.patch	skip	Chrome's tab strip	
+helium	ungoogled-chromium/add-flag-for-bookmark-bar-ntp.patch	skip	Chrome's bookmarks bar	
+helium	ungoogled-chromium/enable-menu-on-reload-button.patch	skip	Chrome's toolbar	
+helium	ungoogled-chromium/add-flag-for-omnibox-autocomplete-filtering.patch	skip	The composer picks its own providers (suggestions.cc)	
+helium	ungoogled-chromium/disable-dial-repeating-discovery.patch	take	No repeating SSDP discovery; Cast still discovers when opened	
+helium	ungoogled-chromium/remove-uneeded-ui.patch	skip	Text in Chrome's WebUI pages	
+helium	ungoogled-chromium/add-flag-to-close-window-with-last-tab.patch	skip	jaal owns window lifetime	
+helium	ungoogled-chromium/add-flag-to-convert-popups-to-tabs.patch	skip	No jaal use	
+helium	ungoogled-chromium/add-flag-to-disable-local-history-expiration.patch	take	`--keep-old-history` keeps imported history older than 90 days (decision 3)	
+helium	ungoogled-chromium/prepopulated-search-engines.patch	skip	Keeps the @history, @tabs and @bookmarks starter pack the composer can match	
+helium	ungoogled-chromium/add-flag-to-clear-data-on-exit.patch	skip	Would clear data when jaal unloads an idle profile (Ardia skipped Helium's equivalent for this)	
+helium	ungoogled-chromium/add-flag-for-close-confirmation.patch	skip	jaal owns quit and close	
+helium	ungoogled-chromium/add-flag-for-custom-ntp.patch	skip	jaal has its own new tab	
+helium	ungoogled-chromium/add-flag-for-tab-hover-cards.patch	skip	Chrome's tab strip	
+helium	ungoogled-chromium/add-flag-to-hide-tab-close-buttons.patch	skip	Chrome's tab strip	
+helium	ungoogled-chromium/add-flag-to-disable-tls-grease.patch	skip	No jaal use; turning GREASE off makes jaal easier to fingerprint	
+helium	ungoogled-chromium/add-flag-to-change-http-accept-header.patch	skip	No jaal use	
+helium	ungoogled-chromium/add-flag-for-disabling-link-drag.patch	skip	No jaal use	
+helium	ungoogled-chromium/add-flag-to-hide-extensions-menu.patch	skip	Chrome's toolbar	
+helium	ungoogled-chromium/add-flag-to-hide-fullscreen-exit-ui.patch	skip	Chrome's frame	
+helium	ungoogled-chromium/add-flag-for-incognito-themes.patch	skip	Chrome's frame	
+helium	ungoogled-chromium/add-flags-for-referrer-customization.patch	take	Off-by-default referrer trimming a Privacy setting can expose	
+helium	ungoogled-chromium/add-flags-for-existing-switches.patch	take	Inert (lists existing switches in chrome://flags); taken because flags-setup's about_flags.cc hunk is written on top of it	
+helium	ungoogled-chromium/add-flag-to-reduce-system-info.patch	take	Off-by-default: less system detail in the user agent and navigator	
+helium	ungoogled-chromium/add-flag-to-remove-client-hints.patch	take	Off-by-default client hint removal	
+helium	ungoogled-chromium/remove-pac-size-limit.patch	skip	No jaal use	
+helium	ungoogled-chromium/enable-certificate-transparency-and-add-flag.patch	take	Turns on Certificate Transparency enforcement, which unbranded Chromium leaves off	
+helium	ungoogled-chromium/add-flag-to-spoof-webgl-renderer-info.patch	take	Off-by-default generic WebGL renderer strings	
+helium	ungoogled-chromium/add-flag-to-increase-incognito-storage-quota.patch	take	Private windows can't be detected by their storage quota	
+helium	ungoogled-chromium/add-credits.patch	take	ungoogled-chromium's license in chrome://credits	
+helium	ungoogled-chromium/disable-ai-search-shortcuts.patch	take	Removes the @gemini and AI Mode shortcuts	
+helium	ungoogled-chromium/add-flag-to-hide-window-buttons.patch	skip	Chrome's frame	
+helium	brave/chrome-importer-files.patch	skip	jaal imports Chromium-family browsers, Arc and Zen itself (engine/src/jaal/importer.cc, import_sources.cc)	
+helium	brave/custom-importer.patch	skip	Same; it also changes ImporterList and importer_type.h, which jaal's Firefox import uses	
+helium	brave/fix-component-content-settings-store.patch	skip	uBlock Origin doesn't use chrome.contentSettings	
+helium	brave/tab-cycling-mru-impl.patch	skip	Chrome's tab strip shortcuts; jaal owns Ctrl+Tab	
+helium	helium/core/add-zen-importer.patch	skip	jaal's importer reads Zen already; this changes the Firefox importer jaal's password import uses	
+helium	helium/core/add-arc-importer.patch	skip	jaal's importer reads Arc's sidebar already	
+helium	helium/core/disable-unsupported-importers.patch	skip	Strips password import, which jaal needs	
+helium	helium/core/fix-building-without-safebrowsing.patch	skip	Safe Browsing stays compiled in (decision 1)	
+helium	helium/core/services-prefs.patch	skip	Helium's own services and their consent page; jaal uses none	
+helium	helium/core/services-schema-nag.patch	skip	Helium services	
+helium	helium/core/override-chrome-protocol.patch	skip	helium:// scheme alias	
+helium	helium/core/onboarding-page.patch	skip	jaal has its own onboarding window	
+helium	helium/core/change-chromium-branding.patch	skip	jaal's branding-jaal.patch owns BRANDING; the two conflict	
+helium	helium/core/scan-chrome-native-messaging-hosts.patch	take	Mac and Linux find native messaging hosts registered for Chrome (password manager apps); no effect on Windows	
+helium	helium/core/search/restore-google.patch	skip	Edits Helium's non-free search engine data, which jaal doesn't download	
+helium	helium/core/search/engine-defaults.patch	skip	Same	
+helium	helium/core/search/fix-search-engine-icons.patch	skip	Same	
+helium	helium/core/search/force-eu-search-features.patch	skip	Changes default search engine choice; out of scope	
+helium	helium/core/search/remove-description-snippet-deps.patch	skip	Non-free search data	
+helium	helium/core/search/break-favicons.patch	skip	Non-free search data	
+helium	helium/core/search/omnibox-default-search-icon.patch	skip	Chrome's omnibox view	
+helium	helium/core/search/add-kagi-image-search.patch	skip	Non-free search data	
+helium	helium/core/search/fix-brave-name.patch	skip	Non-free search data	
+helium	helium/core/sync/engine-interface.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/service-backends.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/datatype-policy.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/vault-format.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/vault-encryption.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/vault-transport.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/vault-store.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/loopback-server-in-memory.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/history-expiration-threshold.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/vault-engine-backend.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/api.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/manifest-handler.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/service.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/profile-prefs.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/repository.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/provider/exclude-from-vault.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/core/sync/disable-google-backed-sync-integrations.patch	skip	Helium sync vault and its extension provider (6,000+ lines); sync is outside alpha scope (docs/plan.md). history-expiration-threshold only matters with Helium sync	
+helium	helium/settings/setup-behavior-settings-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/core/keyboard-shortcuts.patch	skip	jaal owns shortcuts	
+helium	helium/core/update-default-browser-prefs.patch	skip	jaal asks about the default browser in onboarding	
+helium	helium/core/add-default-browser-reject-button.patch	skip	Chrome infobar	
+helium	helium/core/proxy-extension-downloads.patch	skip	Sends Web Store downloads through Helium's proxy; jaal installs straight from Google	
+helium	helium/core/reenable-update-checks.patch	skip	Helium services	
+helium	helium/core/add-native-bangs.patch	skip	The composer does bangs itself; Helium's fetches its list from Helium services	
+helium	helium/core/disable-bookmarks-bar.patch	skip	Chrome's bookmarks bar	
+helium	helium/core/reenable-spellcheck-downloads.patch	skip	Helium services	
+helium	helium/core/prefer-https-by-default.patch	take	HTTPS-First balanced mode on by default	
+helium	helium/core/enable-tab-hover-cards.patch	skip	Chrome's tab strip	
+helium	helium/core/memory-saving-by-default.patch	skip	jaal owns tab unloading (discarded-tab-is-unloaded.patch)	
+helium	helium/core/disable-history-clusters.patch	take	No Journeys clustering; the Library has its own History	
+helium	helium/core/unbreak-chromium-link.patch	skip	A link on Chrome's About page	
+helium	helium/core/update-credits.patch	skip	Credits for Helium's onboarding assets, which jaal doesn't ship	
+helium	helium/core/disable-user-education-nags.patch	take	No in-product help promos; one already crashed without a BrowserView (address-promo-without-browser-view.patch)	
+helium	helium/core/replace-default-profile-name.patch	skip	jaal names profiles per space	
+helium	helium/core/disable-live-caption-completely.patch	skip	Keeps Live Caption, an accessibility feature	
+helium	helium/core/spoof-extension-downloader-platform.patch	skip	Depends on Helium's extension proxy	
+helium	helium/core/spoof-chrome-ua-brand.patch	take	UA client hints say Google Chrome, as Helium and Ardia do; sites that check for Chrome stop treating jaal as unsupported	
+helium	helium/core/add-helium-versioning.patch	skip	Helium's version scheme	
+helium	helium/core/degoogle-context-menu.patch	take	Removes Lens and Google-only entries from the page context menu	
+helium	helium/core/fix-tab-sync-unreached-error.patch	take	Saved tab groups stop logging an error when sync can't run	
+helium	helium/core/fix-instance-id-stuck.patch	take	Instance ID requests no longer hang with GCM disabled	
+helium	helium/core/flags-setup.patch	adapt	Helium's flag tables that the noise and network patches add to. jaal/helium-fixups.patch drops its include of channel_selection.h, which comes from the skipped add-update-channel-flag	
+helium	helium/core/add-low-power-framerate-flag.patch	skip	No jaal use	
+helium	helium/core/bookmark-open-all-confirmation-flag.patch	skip	Chrome's bookmarks UI	
+helium	helium/core/add-update-channel-flag.patch	skip	Helium updater	
+helium	helium/core/add-updater-preference.patch	skip	Helium services	
+helium	helium/core/add-middle-click-autoscroll-flag.patch	skip	No jaal use	
+helium	helium/core/exclude-irrelevant-flags.patch	skip	Hides flags in chrome://flags; 647 lines of rot for no user effect	
+helium	helium/core/disable-outdated-build-detector.patch	take	No "outdated build" detection; Velopack updates jaal	
+helium	helium/core/remove-dead-toolbar-actions.patch	skip	Chrome's toolbar	
+helium	helium/core/add-component-l10n-support.patch	skip	For uBO packed into resource paks; jaal loads it from disk, and this patch broke uBO's strings when Ardia did that	
+helium	helium/core/add-component-managed-schema-support.patch	skip	For Helium's packed uBO	
+helium	helium/core/prioritize-platform-policy-loading.patch	skip	For Helium's packed uBO	
+helium	helium/core/ublock-setup-sources.patch	skip	Packs Helium's uBO into the build; jaal ships upstream uBO beside the engine	
+helium	helium/core/ublock-install-as-component.patch	skip	Same	
+helium	helium/core/ublock-reconfigure-defaults.patch	rewrite	Rewritten as jaal/ublock-component.patch: the same checks, keyed to jaal's hook instead of Helium's id	
+helium	helium/core/ublock-helium-services.patch	skip	Routes filter lists through Helium services	
+helium	helium/core/ublock-dns-uncloaking.patch	skip	Needs a uBO build that calls chrome.dns; upstream's Chromium build never sets canUncloakCnames	
+helium	helium/core/clean-omnibox-suggestions.patch	skip	Removes omnibox pedals; the composer filters results itself	
+helium	helium/core/increase-incognito-storage-quota.patch	take	With the ungoogled quota flag	
+helium	helium/core/noise/core.patch	take	Per-site fingerprinting noise (canvas, audio, hardware concurrency); Settings â€º Privacy owns the switch	
+helium	helium/core/noise/canvas.patch	take	Canvas noise	
+helium	helium/core/noise/audio.patch	take	Audio noise	
+helium	helium/core/noise/hardware-concurrency.patch	take	Hardware concurrency noise	
+helium	helium/core/network/disable-ech-flag.patch	skip	A flag to turn ECH off; no jaal use	
+helium	helium/core/network/global-privacy-control-pref.patch	take	Global Privacy Control pref, off by default, for Settings â€º Privacy	
+helium	helium/core/network/quic-v2-flag.patch	skip	No jaal use	
+helium	helium/core/network/split-clienthello.patch	skip	Patches BoringSSL for censorship circumvention; no jaal use	
+helium	helium/core/network/dns-providers.patch	take	More Secure DNS providers for Settings â€º Privacy	
+helium	helium/core/network/ignore-system-proxy-server-flag.patch	skip	No jaal use	
+helium	helium/core/reduce-accept-language-headers.patch	take	Sends one Accept-Language value	
+helium	helium/core/disable-ad-topics-and-etc.patch	take	Topics, FLEDGE and ad measurement APIs off	
+helium	helium/core/infinite-tab-freezing.patch	skip	jaal owns background tab state	
+helium	helium/core/disable-touch-ui.patch	skip	Chrome's Views UI	
+helium	helium/core/open-new-tabs-next-to-active-tab-option.patch	skip	jaal puts new tabs at the top	
+helium	helium/core/disable-update-toast.patch	skip	Chrome's Views UI	
+helium	helium/core/disable-fedcm-bubble.patch	skip	FedCM prompts need checking in jaal's window first	
+helium	helium/core/webrtc-default-handling-policy.patch	take	WebRTC uses only the default public interface, so pages can't read local IPs	
+helium	helium/core/browser-window-context-menu.patch	skip	Chrome's frame	
+helium	helium/core/disable-ntp-footer.patch	skip	Chrome's NTP	
+helium	helium/core/tab-cycling-mru.patch	skip	Chrome's tab strip	
+helium	helium/core/component-updates.patch	skip	Helium services	
+helium	helium/core/fixups-component-setup.patch	skip	Helium's Web Store fix-up extension; jaal's store installs already pass check-extension-install	
+helium	helium/core/fixups-chrome-webstore-script.patch	skip	Same	
+helium	helium/core/hibernate-tab-context-menu.patch	skip	Chrome's tab context menu	
+helium	helium/core/disable-side-panel-flyover.patch	skip	Chrome's side panel	
+helium	helium/core/custom-profile-avatar.patch	skip	jaal draws profiles	
+helium	helium/core/close-tabs-to-left.patch	skip	Chrome's tab context menu	
+helium	helium/core/custom-keyboard-shortcuts.patch	skip	jaal owns shortcuts	
+helium	helium/core/copy-url-tab-context-menu.patch	skip	Chrome's tab context menu	
+helium	helium/core/mute-tab-context-menu.patch	skip	Chrome's tab context menu	
+helium	helium/core/simplify-context-menu.patch	skip	Page context menu layout; out of scope	
+helium	helium/core/disable-annoying-infobars.patch	skip	Chrome infobars	
+helium	helium/core/enable-screenshots.patch	skip	Chrome's sharing hub	
+helium	helium/core/enable-glow-up-features.patch	skip	Chrome's Views UI	
+helium	helium/core/force-paste-action.patch	skip	Context menu command	
+helium	helium/core/shift-right-click-context-menu.patch	skip	No jaal use	
+helium	helium/core/crash-reporter-privacy-tweaks.patch	skip	Helium's crash server	
+helium	helium/core/crash-reporting-prefs.patch	skip	Helium's crash server	
+helium	helium/core/remove-unused-ai-resources.patch	skip	Companion of disable-ai that only deletes resources; disable-ai works without it	
+helium	helium/core/remove-experimental-webui.patch	skip	Touches omnibox code the composer relies on	
+helium	helium/core/rbe-nativelink-config.patch	skip	Helium's remote build	
+helium	helium/core/disable-non-standard-auth-features.patch	take	WebOTP, Digital Credentials and email verification off; WebAuthn and passkeys unchanged	
+helium	helium/core/use-system-python3.patch	skip	Helium's build setup	
+helium	helium/core/lazy-session-restore.patch	skip	jaal restores through Chrome's session restore and its own unloaded state; a second lazy policy needs its own design	
+helium	helium/core/enable-back-to-opener.patch	skip	Chrome's tab strip	
+helium	helium/core/ridiculous-google-compat-exceptions.patch	skip	Only needed with domain substitution	
+helium	helium/core/disable-password-manager.patch	skip	jaal uses Chrome's password manager	
+helium	helium/settings/settings-page-icons.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/move-search-suggest.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/remove-autofill.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/remove-profile-page-sections.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/fix-page-names.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/disable-safety-hub-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/remove-results-help-link.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/about-page-tweaks.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/remove-translate-section.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/remove-safety-hub-entry-points.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/reenable-update-status.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/privacy-page-tweaks.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/fix-section-separators.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/fix-text-on-cookies-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/update-search-suggest-text.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/fix-appearance-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/reorder-settings-menu.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/add-search-engine-button.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/custom-profile-avatar-ui.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/custom-keyboard-shortcuts-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/clear-browsing-data-popup.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/crash-reporting-settings.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/helium-noise-settings.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/network-and-security-page.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/settings/sync-setup-contract.patch	skip	chrome://settings pages; jaal has its own Settings and PR #76 edits the same strings provider	
+helium	helium/ui/layout-constants.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout-provider.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/update-cr-components.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/always-use-better-ntp.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/clean-new-tab-page.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-toolbar-corners.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/location-bar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/location-bar-page-action.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/tabs.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/tab-icon.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/tab-favicon-retention.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/tab-strip-controls.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/toolbar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-toolbar-dividers.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/toolbar-window-frame-hit-test.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/toolbar-button-prefs.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/tab-search-in-toolbar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/omnibox.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/app-menu-style.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/app-menu-model.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/app-menu-button.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-reading-list-from-app-menu.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-split-view-mini-toolbar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/split-view.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/frame-radius-helper.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/multi-contents-view.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/rounded-frame-corners.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/fix-layout-separators.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/multi-contents-drop-target.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/fix-customize-side-panel.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/side-panel.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-dead-toolbar-actions.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-dead-profile-actions.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/clean-up-installed-extension-bubble.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/add-specific-error-for-disabled-extension-downloads.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/selected-keyword-view.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/bookmark-button-bg-fix.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/restyle-ntp-tiles.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/side-panel-webui-general.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/side-panel-webui-customize.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/helium-logo-icons.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/square-ntp-monograms.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/default-theme.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/toast.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/square-interstitial-buttons.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/center-window-on-launch.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-devtools-annoyances.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-google-promotional-resources.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/bookmarks-bar-padding.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/profile-picker-cleanup.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/disable-tab-group-editor-footer.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/profile-customization-cleanup.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/bangs-ui.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/infobar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/reduce-text-button-height.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/pwa-toolbar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/helium-color-mixers.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/frame-background.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/status-bubble.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/clean-incognito-guest-ntp.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/enable-fluent-scrollbar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/helium-color-scheme.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/improve-flags-webui.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/ublock-show-in-settings.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/licenses-in-credits.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/remove-autofill-link-to-password-manager.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/fix-caption-button-bounds.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/find-bar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/custom-keyboard-shortcuts-wiring.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/crash-dialog.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/crashes-webui-fixes.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/core.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/settings.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/context-menu.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/shortcuts.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/centered-address-bar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/frame-grab-handle.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/horizontal-tabs.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/toolbar-layout.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/minimal-location-bar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/dynamic.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/compact.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/vertical.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/toolbar-overflow.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/toolbar-actions.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/zen-mode-wiring.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/zen-caption-buttons.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/zen-mode.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/layout/min-window-width.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/generate-standard-qr-codes.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/pdf-viewer.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/hide-pip-live-caption-button.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/disable-ink-ripple-effect.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/dont-antialias-rects.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/fix-windows-ui-position.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/native-frame-materials.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/page-zoom-indicator.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/add-more-zoom-presets.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/helium-noise-page-info.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/show-tabs-from-non-account-backends.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/compact-debugger-warning.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/progress-bar.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/exclusive-access-bubble.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium	helium/ui/hide-page-actions-flag.patch	skip	Chrome's Views and WebUI chrome (tab strip, toolbar, omnibox, frame, NTP); jaal draws its own UI in GPUI	
+helium-windows	ungoogled-chromium/windows/windows-disable-reorder-fix-linking.patch	skip	Only needed after binary pruning	
+helium-windows	ungoogled-chromium/windows/windows-disable-win-build-output.patch	skip	Only needed after binary pruning	
+helium-windows	ungoogled-chromium/windows/windows-disable-encryption.patch	skip	Stores cookies and passwords unencrypted	
+helium-windows	ungoogled-chromium/windows/windows-disable-machine-id.patch	take	No machine ID generation	
+helium-windows	ungoogled-chromium/windows/windows-compile-mini-installer.patch	skip	jaal ships with Velopack	
+helium-windows	ungoogled-chromium/windows/windows-disable-event-log.patch	skip	Workaround for a pruned build	
+helium-windows	ungoogled-chromium/windows/windows-disable-rlz.patch	take	Windows half of disable-rlz	
+helium-windows	ungoogled-chromium/windows/windows-fix-command-ids.patch	skip	Command ID clashes from ungoogled UI patches jaal skips	
+helium-windows	ungoogled-chromium/windows/windows-disable-download-warning-prompt.patch	skip	Marks every download safe	
+helium-windows	ungoogled-chromium/windows/windows-fix-building-without-safebrowsing.patch	skip	Safe Browsing stays compiled in	
+helium-windows	ungoogled-chromium/windows/windows-fix-remove-unused-preferences-fields.patch	skip	Safe Browsing compile-out companion	
+helium-windows	ungoogled-chromium/windows/windows-fix-missing-includes.patch	skip	Take only if the build reports the missing include	
+helium-windows	helium/windows/change-branding.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/helium-versioning.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/setup-chromium-version-migration.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/bundle-elevation-service.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/rbe-linux-workers.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/honor-swiftshader-buildflag.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/drm/mf-fix-resize-cache.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/drm/mf-fix-geometry.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/drm/playready-sl2k-support.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/drm/playready-persistent-license-support.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/winsparkle-drop-3rdparty-deps.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/winsparkle-api-extensions.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/winsparkle-headless-ui.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/glue.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/build-wiring.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/register.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/helper.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-windows	helium/windows/updater/update-notifications.patch	skip	Helium's Windows branding, installer, build setup, PlayReady DRM and WinSparkle updater; jaal has its own branding, Velopack and Widevine	
+helium-macos	ungoogled-chromium/macos/fix-disabling-safebrowsing.patch	skip	Safe Browsing stays compiled in	
+helium-macos	ungoogled-chromium/macos/fix-dsymutil.patch	skip	Helium's symbol build; jaal builds with symbol_level 0	
+helium-macos	ungoogled-chromium/macos/no-unknown-warnings.patch	skip	Helium's compiler setup	
+helium-macos	helium/macos/fix-rust-allocator-in-component-builds.patch	skip	Component builds only; jaal sets is_component_build = false	
+helium-macos	helium/macos/move-macos-settings.patch	skip	Chrome's Mac menus; the Mac port designs jaal's	
+helium-macos	helium/macos/change-keychain-name.patch	skip	Would encrypt cookies and passwords under a different Keychain item	
+helium-macos	helium/macos/change-product-dir-name.patch	skip	Helium's product folder	
+helium-macos	helium/macos/rust-dep.patch	skip	Adds a Rust allocator dep for Helium's Mac config; take only if the Mac build reports it	
+helium-macos	helium/macos/rbe-linux-clang-wrapper.patch	skip	Helium's remote build	
+helium-macos	helium/macos/clean-main-menu.patch	skip	Chrome's Mac menu; the Mac port designs jaal's	
+helium-macos	rebel/macos/sparkle-integration.patch	skip	Sparkle updater; jaal has its own	
+helium-macos	helium/macos/updater/fixup-sparkle-glue.patch	skip	Sparkle updater	
+helium-macos	helium/macos/updater/sparkle2-integration.patch	skip	Sparkle updater	
+helium-macos	helium/macos/updater/disable-default-updater.patch	skip	Sparkle setup	
+helium-macos	helium/macos/applescript-tab-select-command.patch	skip	No jaal use	
+helium-macos	helium/macos/open-shortcuts-settings-action.patch	skip	Helium's shortcuts page	
+helium-macos	helium/macos/native-translation-context-option.patch	skip	Context menu entry; out of scope	
+helium-macos	helium/macos/prevent-reset-on-keychain-unavailability.patch	take	A locked or unavailable Keychain no longer makes Chrome replace the key that encrypts saved passwords and cookies (Mac port)	
+helium-macos	helium/macos/chromium-signing.patch	skip	Helium's signing; jaal signs its own bundles	
+helium-macos	helium/macos/lockdown-mode-imageio.patch	skip	No jaal use yet	
+helium-macos	helium/macos/disable-chromium-immersive-fullscreen.patch	skip	Chrome's Mac fullscreen UI	
+helium-macos	helium/macos/helium-immersive-fullscreen.patch	skip	Chrome's Mac fullscreen UI	
+helium-macos	helium/macos/fix-history-swiper-lifetime.patch	skip	Chrome's BrowserView swipe; the Mac port uses jaal's window	

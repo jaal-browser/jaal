@@ -22,7 +22,7 @@ use crate::{
 mod facts;
 mod parts;
 
-use facts::{Fact, facts};
+use facts::{Fact, Kind, facts};
 pub(crate) use parts::{Pill, pill};
 
 /// A held write's rows before "more".
@@ -176,8 +176,13 @@ pub(crate) struct Around {
 impl Waiting {
     /// The trail's last line while this waits.
     pub fn now(&self) -> &'static str {
-        match self.ask {
-            Ask::Held { .. } | Ask::Tool { .. } => "Waiting for your OK",
+        match &self.ask {
+            Ask::Held { request, .. } => match facts::kind(request) {
+                Kind::Upload { multiple: false } => "Needs a file from you",
+                Kind::Upload { multiple: true } => "Needs files from you",
+                Kind::Write | Kind::Download => "Waiting for your OK",
+            },
+            Ask::Tool { .. } => "Waiting for your OK",
             Ask::SignIn(_) => "Needs your login",
             Ask::HandBack { .. } => "Waiting for the tab",
         }
@@ -192,7 +197,11 @@ impl Waiting {
     /// a button shows nowhere else.
     fn shows_body(&self, place: Place) -> bool {
         match &self.ask {
-            Ask::Held { request, .. } => place != Place::Tab || facts::button(request).is_none(),
+            Ask::Held { request, .. } => {
+                place != Place::Tab
+                    || facts::kind(request) != Kind::Write
+                    || facts::button(request).is_none()
+            }
             _ => true,
         }
     }
@@ -287,15 +296,27 @@ impl Waiting {
         let line = match &self.ask {
             Ask::Held { request, .. } => {
                 let host = facts::host(request);
-                match facts::button(request) {
-                    Some(button) => line
+                match (facts::kind(request), facts::button(request)) {
+                    (Kind::Download, _) => {
+                        let (name, from) = facts::file(request);
+                        line.child(icon())
+                            .child(format!("Save {name} from {from}?"))
+                    }
+                    (Kind::Upload { multiple }, _) => {
+                        let what = if multiple { "files" } else { "a file" };
+                        line.child(icon())
+                            .child(format!("Choose {what} for {host}?"))
+                    }
+                    (Kind::Write, Some(button)) => line
                         .child("Press")
                         .child(parts::site_button(button, self.icon.as_deref(), theme))
                         .child(format!("on {host}?")),
-                    None if request["worker"].is_string() => line
+                    (Kind::Write, None) if request["worker"].is_string() => line
                         .child(icon())
                         .child(format!("Let {host} send this in the background?")),
-                    None => line.child(icon()).child(format!("Send this to {host}?")),
+                    (Kind::Write, None) => {
+                        line.child(icon()).child(format!("Send this to {host}?"))
+                    }
                 }
             }
             Ask::SignIn(pending) => line
@@ -328,9 +349,18 @@ impl Waiting {
 
     fn why(&self, who: &str) -> String {
         match &self.ask {
-            Ask::Held { request, .. } => match facts::path(request) {
-                Some(path) => format!("Nothing has been sent yet. It goes to {path}"),
-                None => "Nothing has been sent yet.".into(),
+            Ask::Held { request, .. } => match facts::kind(request) {
+                Kind::Download => "Nothing has been saved yet. It goes to your Downloads.".into(),
+                Kind::Upload { .. } if request["missing"] == true => {
+                    "That file isn\u{2019}t there any more. Choose another.".into()
+                }
+                Kind::Upload { .. } => {
+                    format!("The site gets only what you choose. {who} can\u{2019}t pick for you.")
+                }
+                Kind::Write => match facts::path(request) {
+                    Some(path) => format!("Nothing has been sent yet. It goes to {path}"),
+                    None => "Nothing has been sent yet.".into(),
+                },
             },
             Ask::SignIn(_) => {
                 format!("jaal types the password. {who} only hears that you\u{2019}re signed in.")
@@ -433,7 +463,17 @@ impl Waiting {
         let on_tab = place == Place::Tab;
         let mut actions: Vec<AnyElement> = Vec::new();
         match &self.ask {
-            Ask::Held { taken_over, .. } => {
+            Ask::Held {
+                request,
+                taken_over,
+            } => {
+                let approve = match facts::kind(request) {
+                    Kind::Write => "Approve",
+                    Kind::Download => "Save",
+                    Kind::Upload { .. } if request["choosing"] == true => "Choosing\u{2026}",
+                    Kind::Upload { multiple: false } => "Choose file\u{2026}",
+                    Kind::Upload { multiple: true } => "Choose files\u{2026}",
+                };
                 if !on_tab {
                     actions.push(if *taken_over {
                         quiet("Go to the tab", Answer::GoToTab).into_any_element()
@@ -441,9 +481,13 @@ impl Waiting {
                         take_over().into_any_element()
                     });
                 }
-                actions.push(quiet("Deny", Answer::Deny).into_any_element());
                 actions.push(
-                    button("Approve", Answer::Approve, Pill::Main)
+                    quiet("Deny", Answer::Deny)
+                        .children(fixture_target("deny"))
+                        .into_any_element(),
+                );
+                actions.push(
+                    button(approve, Answer::Approve, Pill::Main)
                         // The page has the keyboard over a tab.
                         .when(!on_tab, |approve| {
                             approve.child(parts::key("Ctrl Enter", theme))
@@ -482,16 +526,6 @@ impl Waiting {
                     .push(button("Give it back", Answer::GiveBack, Pill::Main).into_any_element());
             }
         }
-        let lead = match &self.ask {
-            Ask::SignIn(pending) => Some(parts::scopes(
-                pending.scope,
-                pending.scopes(),
-                theme,
-                choose,
-            )),
-            Ask::Held { .. } => Some(assurance("Asks again if anything changes", theme)),
-            Ask::Tool { .. } | Ask::HandBack { .. } => None,
-        };
         div()
             .flex_none()
             .pl(px(space::S3))
@@ -502,9 +536,30 @@ impl Waiting {
             .flex_wrap()
             .items_center()
             .gap(px(space::S1))
-            .children(lead)
+            .children(self.lead(theme, choose))
             .child(div().flex_1())
             .children(actions)
+    }
+
+    /// What sits left of the buttons: how far a sign-in's yes goes, or when
+    /// a held step asks again.
+    fn lead(&self, theme: &Theme, choose: &Choose) -> Option<AnyElement> {
+        match &self.ask {
+            Ask::SignIn(pending) => Some(
+                parts::scopes(pending.scope, pending.scopes(), theme, choose).into_any_element(),
+            ),
+            Ask::Held { request, .. } => Some(
+                assurance(
+                    match facts::kind(request) {
+                        Kind::Write => "Asks again if anything changes",
+                        Kind::Download | Kind::Upload { .. } => "Asks every time",
+                    },
+                    theme,
+                )
+                .into_any_element(),
+            ),
+            Ask::Tool { .. } | Ask::HandBack { .. } => None,
+        }
     }
 }
 

@@ -1,7 +1,10 @@
+mod answers;
 mod dispatch;
+mod leases;
 #[cfg(windows)]
 mod outside;
 mod over_tabs;
+mod popups;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
 #[cfg(windows)]
@@ -89,6 +92,8 @@ pub(super) struct AgentTab {
     /// The page's address and title. An outside agent's tab lives in the
     /// Agent window, which has no sidebar rows to read them from.
     pub(super) page: Option<(String, String)>,
+    /// False for a tab a page opened until a reply to its run names it.
+    announced: bool,
 }
 
 impl AgentTab {
@@ -107,19 +112,8 @@ impl AgentTab {
             approvals: Vec::new(),
             result: None,
             page: None,
+            announced: true,
         }
-    }
-
-    pub(super) fn next_call(&mut self) -> Option<Value> {
-        if self.opening
-            || self.paused
-            || self.active.is_some()
-            || self.sign_in.is_some()
-            || !self.approvals.is_empty()
-        {
-            return None;
-        }
-        self.queue.pop_front()
     }
 }
 
@@ -282,10 +276,7 @@ impl Shell {
                 Err(BLOCKED.into())
             };
         }
-        let lease = self
-            .engine
-            .browser_lease_start_guarded(tab)
-            .map_err(|_| BLOCKED)?;
+        let lease = self.lease_agent_tab(tab).map_err(|_| BLOCKED)?;
         Ok(self.add_browser_tab(run, thread, space, lease, false))
     }
 
@@ -298,6 +289,7 @@ impl Shell {
         call: &Value,
     ) -> Result<Tab, String> {
         let url = call["url"].as_str().ok_or("Missing browser URL")?;
+        self.release_idle_leases(url, None);
         let lease = self
             .engine
             .browser_open_leased(outside.unwrap_or(self.engine_window), url)
@@ -332,20 +324,23 @@ impl Shell {
         entry.opening = opening;
         let id = entry.id.clone();
         self.thread_browser.tabs.insert(lease.tab, entry);
-        let owner = u128::from_str_radix(&thread.replace('-', ""), 16)
-            .ok()
-            .map(u128::to_be_bytes);
-        if let Some(owner) = owner {
-            self.places
-                .insert(lease.tab, Place::Thread { space, owner });
+        if let Some(place) = popups::thread_place(thread, space) {
+            self.places.insert(lease.tab, place);
             self.save_layout();
         }
         json!({"tab": id})
     }
 
     pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let Some(frame) = self.next_browser_call(tab) else {
+        let needs_lease =
+            self.thread_browser.tabs.get(&tab).is_some_and(|owned| {
+                owned.lease.is_none() && owned.ready() && !owned.queue.is_empty()
+            });
+        if needs_lease && !self.site_ready(tab) {
             return;
+        }
+        let Some(frame) = self.next_browser_call(tab) else {
+            return self.pump_waiting_tabs(cx);
         };
         #[cfg(windows)]
         let Ok(secret_steps) = self.secret_steps_or_refuse(tab, &frame) else {
@@ -355,7 +350,11 @@ impl Shell {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
-        let actions = frame["call"]["actions"].clone();
+        let actions = if method == "navigate" {
+            frame["call"]["direction"].clone()
+        } else {
+            frame["call"]["actions"].clone()
+        };
         let engine = self.engine;
         let lease = owned.lease;
         let identity = owned.id.clone();
@@ -441,8 +440,10 @@ impl Shell {
         mut result: Result<Value, Error>,
         cx: &mut Context<Self>,
     ) {
+        // Act replies too: with DOM-quiet engines the agent builds the page
+        // from their diffs and reads no snapshot.
         if let Ok(value) = &mut result
-            && value["nodes"].is_array()
+            && (value["nodes"].is_array() || value["diffs"].is_array())
             && let Some(row) = self.tabs().iter().find(|row| row.tab == tab)
         {
             value["url"] = json!(row.url);
@@ -455,11 +456,28 @@ impl Shell {
         else {
             return;
         };
-        if let Ok(result) = &result
-            && result["stopped"] == "approval_required"
+        let stopped = result
+            .as_ref()
+            .map_or("", |value| value["stopped"].as_str().unwrap_or(""))
+            .to_owned();
+        // The engine ended the lease; the next call leases the new site. An
+        // outside agent loses the tab when BrowserLeaseEnded arrives.
+        if stopped == "left_site"
+            && let Some(run) = self.thread_browser.runs.get(&owned.run)
+            && run.outside.is_none()
         {
-            owned.result = Some(result.clone());
-            return;
+            owned.lease = None;
+        }
+        if stopped == "approval_required" {
+            if owned.lease.is_some() {
+                owned.result = result.ok();
+                return;
+            }
+            // The lease ended first, which denied the request.
+            if let Some(frame) = owned.active.take() {
+                self.browser_reply(&frame, Err(leases::MOVED_ON.into()));
+            }
+            return self.pump_browser_tab(tab, cx);
         }
         if owned.paused {
             owned.result = result.ok();
@@ -478,8 +496,10 @@ impl Shell {
                 .and_then(|frame| frame["call"]["hint"].as_str().map(str::to_owned));
             return self.begin_sign_in(tab, hint, result, cx);
         }
+        let run = owned.run.clone();
         if let Some(frame) = owned.active.take() {
-            let result = result.map(|raw| {
+            let result = result.map(|mut raw| {
+                self.announce_opened(&run, &mut raw);
                 if method == "list_accounts" {
                     super::vault_ops::accounts_for_agent(raw)
                 } else {
@@ -554,6 +574,7 @@ impl Shell {
         for tab in tabs {
             self.clear_browser_tab(tab);
         }
+        self.pump_waiting_tabs(cx);
         self.update_thread(cx);
         cx.notify();
     }
@@ -602,33 +623,8 @@ impl Shell {
                     .get_mut(&lease.tab)
                     .filter(|owned| owned.lease == Some(*lease))
                 {
-                    if approval["outcome"] == "timed_out" {
-                        if let Some(index) = owned
-                            .approvals
-                            .iter()
-                            .position(|item| item["id"] == approval["id"])
-                        {
-                            let request = owned.approvals.remove(index);
-                            if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
-                                let url = request["url"].as_str().unwrap_or("");
-                                let method = request["method"].as_str().unwrap_or("");
-                                run.effects
-                                    .push(format!("{method} {url} · denied (timed out)"));
-                            }
-                        }
-                        if owned.approvals.is_empty()
-                            && owned.result.take().is_some()
-                            && let Some(frame) = owned.active.take()
-                        {
-                            self.browser_reply(
-                                &frame,
-                                Err(
-                                    "The browser request was denied after the approval timed out"
-                                        .into(),
-                                ),
-                            );
-                        }
-                        self.pump_browser_tab(lease.tab, cx);
+                    if approval["outcome"].is_string() {
+                        self.approval_over(lease.tab, &approval, cx);
                     } else {
                         owned.approvals.push(approval);
                     }
@@ -643,6 +639,7 @@ impl Shell {
                 {
                     owned.paused = true;
                 }
+                self.pump_waiting_tabs(cx);
             }
             Event::BrowserLeaseEnded(lease)
                 if self
@@ -651,81 +648,14 @@ impl Shell {
                     .get(&lease.tab)
                     .is_some_and(|owned| owned.lease == Some(*lease)) =>
             {
-                self.clear_browser_tab(lease.tab)
+                self.browser_lease_ended(lease.tab, cx)
             }
-            Event::TabRemoved { tab, .. } => self.clear_browser_tab(*tab),
+            Event::TabRemoved { tab, .. } => {
+                self.clear_browser_tab(*tab);
+                self.pump_waiting_tabs(cx);
+            }
             _ => return,
         }
-        self.update_thread(cx);
-        cx.notify();
-    }
-
-    pub(crate) fn decide_browser_request(
-        &mut self,
-        thread: &str,
-        tab: Tab,
-        id: &str,
-        decision: crate::thread_browser_view::Decision,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(owned) = self
-            .thread_browser
-            .tabs
-            .get_mut(&tab)
-            .filter(|owned| owned.thread == thread)
-        else {
-            return;
-        };
-        let Some(lease) = owned.lease else {
-            return;
-        };
-        let Some(index) = owned.approvals.iter().position(|item| item["id"] == id) else {
-            return;
-        };
-        use crate::thread_browser_view::Decision;
-        if decision == Decision::TakeOver {
-            if self.engine.browser_lease_pause(lease).is_err() {
-                return;
-            }
-            owned.paused = true;
-            self.activate_tab(tab, cx);
-            cx.notify();
-            return;
-        }
-        let approved = decision == Decision::Approve;
-        let resolution = self.engine.browser_approval_resolve(lease, id, approved);
-        let request = owned.approvals.remove(index);
-        if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
-            let url = request["url"].as_str().unwrap_or("");
-            let method = request["method"].as_str().unwrap_or("");
-            let outcome = if resolution.is_err() {
-                "failed"
-            } else if approved {
-                "approved, outcome uncertain"
-            } else {
-                "denied"
-            };
-            run.effects.push(format!("{method} {url} · {outcome}"));
-        }
-        if owned.approvals.is_empty()
-            && owned.result.is_some()
-            && let Some(frame) = owned.active.take()
-        {
-            let mut result = owned.result.take().unwrap_or_default();
-            let outcome = if let Err(error) = resolution {
-                Err(error.to_string())
-            } else if approved {
-                if !result.is_object() {
-                    result = json!({});
-                }
-                result["approval"] = json!("approved");
-                Ok(result)
-            } else {
-                Err("The user denied the browser request".into())
-            };
-            self.browser_reply(&frame, outcome);
-        }
-        self.pump_browser_tab(tab, cx);
         self.update_thread(cx);
         cx.notify();
     }
@@ -784,6 +714,17 @@ async fn dispatch_tab_call(
         })?,
         "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
         "act" => engine.browser_act(lease, actions, reply)?,
+        // History moves go through the tab like the back button. The lease
+        // stays on a same-origin page; the next snapshot waits for the load.
+        "navigate" => {
+            let action = match actions.as_str() {
+                Some("back") => jaal_engine::NavAction::Back,
+                Some("forward") => jaal_engine::NavAction::Forward,
+                _ => return Err(Error::Invalid),
+            };
+            engine.navigate(lease.tab, action)?;
+            return Ok(json!({"navigated": true}));
+        }
         "screenshot" => engine.browser_screenshot(lease, move |png| {
             reply(png.map(Value::String));
         })?,

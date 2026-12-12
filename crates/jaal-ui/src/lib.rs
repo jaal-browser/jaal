@@ -34,6 +34,8 @@
 //!   UI settings used by `engine/scripts/bench.ts`.
 
 mod agent_bar;
+#[cfg(target_os = "windows")]
+mod agent_guard_check;
 mod ai;
 mod ask;
 mod bar_model;
@@ -73,6 +75,8 @@ pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
+#[cfg(target_os = "windows")]
+mod sub_profile_check;
 mod swipe;
 mod tab_ask;
 #[cfg(windows)]
@@ -371,6 +375,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         Ok(engine) => engine,
         Err(error) => return log(&format!("no engine: {error}")),
     };
+    // The browser checks read which engine they run on from this line.
+    log(&format!("engine ABI 1.{}", engine.abi_minor()));
     let args: Vec<String> = std::env::args().collect();
     let config = launch_config(&args);
     let profile = onboarding::first_run::profile_dir(&args);

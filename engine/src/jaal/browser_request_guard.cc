@@ -16,11 +16,14 @@
 #include "base/task/single_thread_task_runner.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/common/constants.h"
 #include "jaal/browser_approval_navigation.h"
 #include "jaal/browser_service.h"
 #include "jaal/fetch_detach_policy.h"
+#include "jaal/site_worker_guard.h"
 #include "net/base/schemeful_site.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -58,54 +61,37 @@ std::optional<std::string> RequestBytes(const base::DictValue& request) {
 
 }  // namespace
 
-BrowserRequestGuard::BrowserRequestGuard(BrowserService& service,
-                                         content::WebContents& contents,
-                                         url::Origin origin)
-    : service_(&service),
-      context_(contents.GetBrowserContext()),
-      page_(content::DevToolsAgentHost::GetOrCreateFor(&contents)),
-      origin_(std::move(origin)) {}
+FetchGuard::FetchGuard(content::BrowserContext* context, url::Origin origin)
+    : context_(context), origin_(std::move(origin)) {
+  content::SetFailClosedFetchDetach(this, true);
+}
 
-BrowserRequestGuard::~BrowserRequestGuard() {
-  if (observing_) {
-    content::DevToolsAgentHost::RemoveObserver(this);
-    content::EndGuardingServiceWorkers(context_, origin_);
-  }
-  DenyHeldRequests();
-  auto targets = std::move(targets_);
-  for (auto& [host, target] : targets) {
-    host->DetachClient(this);
-  }
+FetchGuard::~FetchGuard() {
   content::SetFailClosedFetchDetach(this, false);
 }
 
-void BrowserRequestGuard::Start() {
-  if (!content::BeginGuardingServiceWorkers(context_, origin_)) {
-    failed_ = true;
-    return;
-  }
-  content::SetFailClosedFetchDetach(this, true);
-  failed_ = !Attach(page_.get());
-  observing_ = true;
-  content::DevToolsAgentHost::AddObserver(this);
-}
-
-bool BrowserRequestGuard::Ready() const {
-  return !failed_ && workers_to_attach_.empty() &&
-         targets_.contains(page_.get()) &&
-         std::ranges::all_of(
-             targets_, [](const auto& entry) { return entry.second.ready; });
-}
-
-void BrowserRequestGuard::DenyHeldRequests() {
+void FetchGuard::Release() {
   for (auto& [host, target] : targets_) {
     while (!target.held.empty()) {
       Resolve(host, *target.held.begin(), false);
     }
   }
+  auto targets = std::move(targets_);
+  for (auto& [host, target] : targets) {
+    host->DetachClient(this);
+  }
 }
 
-bool BrowserRequestGuard::Attach(content::DevToolsAgentHost* host) {
+bool FetchGuard::Attached(content::DevToolsAgentHost* host) const {
+  return targets_.contains(host);
+}
+
+bool FetchGuard::TargetsReady() const {
+  return std::ranges::all_of(
+      targets_, [](const auto& entry) { return entry.second.ready; });
+}
+
+bool FetchGuard::Attach(content::DevToolsAgentHost* host) {
   if (targets_.contains(host)) {
     return true;
   }
@@ -123,58 +109,49 @@ bool BrowserRequestGuard::Attach(content::DevToolsAgentHost* host) {
   return true;
 }
 
-void BrowserRequestGuard::ObserveWorker(content::DevToolsAgentHost* host) {
-  if (host->GetType() != content::DevToolsAgentHost::kTypeServiceWorker ||
-      host->GetBrowserContext() != context_ ||
-      url::Origin::Create(host->GetURL()) != origin_ ||
-      targets_.contains(host) || !workers_to_attach_.insert(host->GetId()).second) {
-    return;
+bool AgentMayAttachToURL(const GURL& url, bool is_webui) {
+  if (is_webui) {
+    return false;
   }
-  // Creation notifications can arrive inside the worker host constructor,
-  // before Chromium binds its factory updater. Attach on the next UI task.
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&BrowserRequestGuard::AttachWorker,
-                                weak_factory_.GetWeakPtr(),
-                                base::RetainedRef(host)));
-}
-
-void BrowserRequestGuard::AttachWorker(content::DevToolsAgentHost* host) {
-  if (workers_to_attach_.erase(host->GetId()) &&
-      (host->GetBrowserContext() != context_ || !Attach(host))) {
-    failed_ = true;
+  if (url.is_empty() || url.IsAboutBlank() || url.SchemeIs(url::kDataScheme)) {
+    return true;
   }
+  // The PDF viewer's frame, which the navigation throttle lets in: refusing
+  // it would detach the session of the page that embeds the file.
+  if (url.SchemeIs(extensions::kExtensionScheme) &&
+      url.host() == extension_misc::kPdfExtensionId) {
+    return true;
+  }
+  // A blob: URL belongs to the origin that made it.
+  const GURL site = url.SchemeIsBlob() ? url::Origin::Create(url).GetURL() : url;
+  return site.SchemeIsHTTPOrHTTPS() &&
+         !site.DomainIs("chromewebstore.google.com") &&
+         !site.DomainIs("chrome.google.com") && site.host() != "jaal";
 }
 
-void BrowserRequestGuard::DevToolsAgentHostCreated(
-    content::DevToolsAgentHost* host) {
-  ObserveWorker(host);
+bool FetchGuard::MayAttachToURL(const GURL& url, bool is_webui) {
+  return AgentMayAttachToURL(url, is_webui);
 }
 
-bool BrowserRequestGuard::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui &&
-         (url.IsAboutBlank() || url.is_empty() ||
-          (url.SchemeIsHTTPOrHTTPS() && url::Origin::Create(url) == origin_));
-}
-
-bool BrowserRequestGuard::IsTrusted() {
+bool FetchGuard::IsTrusted() {
   return false;
 }
 
-bool BrowserRequestGuard::MayReadLocalFiles() {
+bool FetchGuard::MayReadLocalFiles() {
   return false;
 }
 
-bool BrowserRequestGuard::MayWriteLocalFiles() {
+bool FetchGuard::MayWriteLocalFiles() {
   return false;
 }
 
-void BrowserRequestGuard::AgentHostClosed(content::DevToolsAgentHost* host) {
+void FetchGuard::AgentHostClosed(content::DevToolsAgentHost* host) {
   if (targets_.erase(host)) {
-    failed_ = true;
+    Fail();
   }
 }
 
-void BrowserRequestGuard::DispatchProtocolMessage(
+void FetchGuard::DispatchProtocolMessage(
     content::DevToolsAgentHost* host,
     base::span<const uint8_t> message) {
   auto target = targets_.find(host);
@@ -184,7 +161,7 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   auto parsed = base::JSONReader::ReadDict(base::as_string_view(message),
                                            base::JSON_PARSE_RFC);
   if (!parsed) {
-    failed_ = true;
+    Fail();
     return;
   }
   const auto reply_id = parsed->FindInt("id");
@@ -194,7 +171,9 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   }
   if (reply_id == target->second.enable_id) {
     target->second.ready = parsed->FindDict("result") != nullptr;
-    failed_ |= !target->second.ready;
+    if (!target->second.ready) {
+      Fail();
+    }
   }
   const auto* method = parsed->FindString("method");
   auto* params = parsed->FindDict("params");
@@ -217,13 +196,13 @@ void BrowserRequestGuard::DispatchProtocolMessage(
     // The next DevTools command may deliver a reply inline.
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
-        base::BindOnce(&BrowserRequestGuard::RequestPaused,
+        base::BindOnce(&FetchGuard::RequestPaused,
                        weak_factory_.GetWeakPtr(), base::RetainedRef(host),
-                       service_->RequiresApproval(), std::move(*params)));
+                       Controlled(), std::move(*params)));
   }
 }
 
-void BrowserRequestGuard::RequestPaused(content::DevToolsAgentHost* host,
+void FetchGuard::RequestPaused(content::DevToolsAgentHost* host,
                                         bool controlled,
                                         base::DictValue params) {
   auto target = targets_.find(host);
@@ -268,19 +247,12 @@ void BrowserRequestGuard::RequestPaused(content::DevToolsAgentHost* host,
   auto summary =
       bytes ? SummarizeApproval(*method, url, origin_, *bytes, content_type)
             : std::nullopt;
-  if (summary && host != page_.get()) {
-    summary->Set("worker", host->GetURL().spec());
-  }
-  if (!summary ||
-      !service_->HoldApproval(std::move(*summary),
-                              base::BindOnce(&BrowserRequestGuard::Resolve,
-                                             weak_factory_.GetWeakPtr(),
-                                             base::RetainedRef(host), *id))) {
+  if (!summary || !Ask(host, *id, std::move(*summary))) {
     Resolve(host, *id, false);
   }
 }
 
-void BrowserRequestGuard::Resolve(content::DevToolsAgentHost* host,
+void FetchGuard::Resolve(content::DevToolsAgentHost* host,
                                   std::string id,
                                   bool allow) {
   const auto target = targets_.find(host);
@@ -295,7 +267,7 @@ void BrowserRequestGuard::Resolve(content::DevToolsAgentHost* host,
        std::move(params));
 }
 
-void BrowserRequestGuard::Send(content::DevToolsAgentHost* host,
+void FetchGuard::Send(content::DevToolsAgentHost* host,
                                int id,
                                std::string_view method,
                                base::DictValue params) {
@@ -311,10 +283,54 @@ void BrowserRequestGuard::Send(content::DevToolsAgentHost* host,
                                    .Set("method", method)
                                    .Set("params", std::move(params)),
                                &json)) {
-    failed_ = true;
+    Fail();
     return;
   }
   host->DispatchProtocolMessage(this, base::as_byte_span(json));
+}
+
+BrowserRequestGuard::BrowserRequestGuard(BrowserService& service,
+                                         content::WebContents& contents,
+                                         url::Origin origin)
+    : FetchGuard(contents.GetBrowserContext(), std::move(origin)),
+      service_(&service),
+      page_(content::DevToolsAgentHost::GetOrCreateFor(&contents)) {}
+
+BrowserRequestGuard::~BrowserRequestGuard() {
+  if (workers_) {
+    workers_.ExtractAsDangling()->Leave(this);
+  }
+  Release();
+}
+
+void BrowserRequestGuard::Start() {
+  workers_ = SiteWorkerGuard::Join(this, context_, origin_);
+  if (workers_->Failed() || !Attach(page_.get())) {
+    Fail();
+  }
+}
+
+bool BrowserRequestGuard::Ready() const {
+  return !failed_ && Attached(page_.get()) && TargetsReady() && workers_ &&
+         workers_->Ready();
+}
+
+void BrowserRequestGuard::Fail() {
+  failed_ = true;
+  service_->GuardFailed();
+}
+
+bool BrowserRequestGuard::Controlled() const {
+  return service_->RequiresApproval();
+}
+
+bool BrowserRequestGuard::Ask(content::DevToolsAgentHost* host,
+                              const std::string& id,
+                              base::DictValue summary) {
+  return service_->HoldApproval(
+      std::move(summary),
+      base::BindOnce(&BrowserRequestGuard::Resolve, weak_factory_.GetWeakPtr(),
+                     base::RetainedRef(host), id));
 }
 
 }  // namespace jaal

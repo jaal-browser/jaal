@@ -106,6 +106,9 @@ bool BrowserService::Hold(base::DictValue request,
             }
           },
           base::Unretained(this), epoch_, id));
+  if (capturing_ && approval->files) {
+    Finish(JAAL_ERR_CANCELLED);
+  }
   approvals_.emplace(std::move(id), std::move(approval));
   if (!actions_.empty()) {
     FinishBatch("approval_required");

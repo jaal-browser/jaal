@@ -102,6 +102,10 @@ impl AgentGuardCheck {
         }
         let lease = *self.leases.borrow().get(name).ok_or(Error::Gone)?;
         match command["do"].as_str() {
+            Some("activate") => {
+                self.engine.activate_tab(lease.tab)?;
+                return Ok(Some(json!("activated")));
+            }
             Some("read") => self
                 .engine
                 .browser_snapshot(lease, move |result| answer(number, &result))?,

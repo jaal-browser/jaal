@@ -297,6 +297,9 @@ void BrowserService::UpdateOverlay() {
 }
 
 void BrowserService::OnVisibilityChanged(content::Visibility visibility) {
+  if (capturing_ && visibility != content::Visibility::VISIBLE) {
+    Finish(JAAL_ERR_CANCELLED);
+  }
   UpdateOverlay();
 }
 

@@ -501,10 +501,13 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
   if (VaultTab::IsSealed(web_contents())) {
     return JAAL_ERR_DENIED;
   }
-  // A held form navigation leaves the page on screen, but its renderer never
-  // presents the frame Page.captureScreenshot waits for, so the capture would
-  // time out and end the lease. Held fetches don't navigate and can be shown.
-  if (reply_ || navigation_ || dialog_) {
+  // Page.captureScreenshot waits for a presented frame. A hidden page, a
+  // held form navigation or a file chooser can stop presentation indefinitely.
+  if (reply_ || navigation_ || dialog_ ||
+      web_contents()->GetVisibility() != content::Visibility::VISIBLE ||
+      std::ranges::any_of(approvals_, [](const auto& entry) {
+        return entry.second->files != nullptr;
+      })) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));

@@ -227,6 +227,9 @@ export class AgentGuards {
     await this.untilReadable("files");
 
     const report = await this.startDownload("files", "Get report", "report.txt");
+    const picture = await this.command({ do: "screenshot", tab: "files" });
+    record("agent downloads: a background tab refuses a picture while the report waits",
+      picture.error === "Denied", JSON.stringify(picture));
     await Bun.sleep(1_000);
     record("agent downloads: one waits for the user with nothing on disk",
       report.kind === "download" && report.file?.name === "report.txt" && report.file.host === "localhost" &&
@@ -280,6 +283,9 @@ export class AgentGuards {
     writeFileSync(chosen, "the user's file");
 
     const first = await this.askForFile("Attach a file", 0);
+    const picture = await this.command({ do: "screenshot", tab: "form" });
+    record("agent uploads: a pending file request refuses a picture",
+      picture.error === "Denied", JSON.stringify(picture));
     await Bun.sleep(1_000);
     const open = this.dialogs();
     record("agent uploads: the file request reaches the user and no file dialog opens",
@@ -299,7 +305,13 @@ export class AgentGuards {
     record("agent uploads: the page gets the file the user chose",
       supplied.ok === "Supplied" && this.attached[0] === "check-cv.txt: the user's file", this.attached[0] ?? "");
 
+    // A hidden tab would refuse both pictures even without the upload guard.
+    await this.command({ do: "activate", tab: "form" });
+    const visible = await this.command({ do: "screenshot", tab: "form" });
     const second = await this.askForFile("Attach a file", 1);
+    const held = await this.command({ do: "screenshot", tab: "form" });
+    record("agent uploads: a visible tab allows a picture until the chooser opens",
+      visible.ok === true && held.error === "Denied", JSON.stringify({ visible, held }));
     await this.command({ do: "resolve", tab: "form", id: second.id, approve: false });
     await waitFor("the cancelled file request", 15_000, () => this.attached.length === 2);
     record("agent uploads: a cancelled one gives the page nothing",

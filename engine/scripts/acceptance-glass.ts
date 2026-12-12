@@ -57,7 +57,9 @@ const fixture = Bun.spawn([
 function sidebarColor(hwnd: string): number[] {
   const client = rectOf(ps("client", hwnd));
   const x = client.left + 55;
-  const y = Math.round(client.top + (client.bottom - client.top) * 0.65);
+  // At 200% scaling the active tab reaches 416 physical pixels. Stay
+  // below its shadow and above the space switcher at the foot.
+  const y = Math.round(client.top + (client.bottom - client.top) * 0.76);
   const samples = [-8, -4, 0, 4, 8].map(offset => pixel(x + offset, y));
   return [0, 1, 2].map(channel => samples.map(sample => sample[channel]).sort((a, b) => a - b)[2]);
 }
@@ -86,7 +88,7 @@ async function check(mode: Mode, opacity: 0 | 1, background: string, other: stri
   try {
     const main = await waitFor("the browser", 20_000, () => topLevel(browser.pid).find(window => window.owner === "0"));
     const area = rectOf(ps("rect", background));
-    ps("place", main.hwnd, area.left + 70, area.top + 60, Math.min(850, area.right - area.left - 240), Math.min(650, area.bottom - area.top - 100));
+    ps("place", main.hwnd, area.left + 70, area.top + 60, Math.min(850, area.right - area.left - 240), Math.min(900, area.bottom - area.top - 100));
     ps("front", main.hwnd);
     await waitFor("jaal takes the foreground", 5_000, () => ps("foreground").trim() === main.hwnd);
     await sleep(650);

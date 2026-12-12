@@ -37,6 +37,57 @@ thread_local! {
 }
 
 impl Shell {
+    /// WS_CLIPSIBLINGS cuts the sidebar's entire rectangular window out of
+    /// the page below it. Paint through its clear margins and rounded corners
+    /// while editing, then restore the engine's normal clipping on close.
+    pub(super) fn clip_page_behind_editor(view: jaal_engine::NativeView, clip: bool) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_CHILD, WS_CLIPSIBLINGS,
+        };
+        let page = view.as_ptr() as HWND;
+        // SAFETY: the shell owns this attached GPUI page on the UI thread.
+        unsafe {
+            let style = GetWindowLongW(page, GWL_STYLE);
+            if style & WS_CHILD as i32 != 0 && (style & WS_CLIPSIBLINGS as i32 != 0) != clip {
+                SetWindowLongW(page, GWL_STYLE, style ^ WS_CLIPSIBLINGS as i32);
+                SetWindowPos(
+                    page,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
+    /// Settings, Library and thread pages attach after the sidebar. The engine
+    /// restores that order on layout, even when the editor extends over a page.
+    pub(super) fn raise_space_editor(&self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GW_HWNDPREV, GetWindow, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+        };
+        let sidebar = self.view.as_ptr() as HWND;
+        // SAFETY: this is the live sidebar child, on its own UI thread. Only
+        // its sibling order changes. Leave keyboard focus in the name field.
+        unsafe {
+            if !GetWindow(sidebar, GW_HWNDPREV).is_null() {
+                SetWindowPos(
+                    sidebar,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+        }
+    }
+
     pub(super) fn watch_page_input_window(&mut self, cx: &mut Context<Self>) {
         let (sender, mut shown) = mpsc::unbounded();
         SHELLS.with_borrow_mut(|shells| {

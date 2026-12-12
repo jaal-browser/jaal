@@ -255,7 +255,7 @@ export class AgentGuards {
     const open = this.dialogs();
     record("agent uploads: the file request reaches the user and no file dialog opens",
       first.kind === "upload" && first.upload?.multiple === false &&
-      first.upload.accept.join() === ".txt,text/plain" && open === 0 && this.attached.length === 0,
+      [...first.upload.accept].sort().join() === ".txt,text/plain" && open === 0 && this.attached.length === 0,
       JSON.stringify({ first, open }));
     const id = first.id;
     const approved = await this.command({ do: "resolve", tab: "form", id, approve: true });

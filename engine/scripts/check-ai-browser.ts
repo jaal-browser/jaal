@@ -79,9 +79,21 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     const main = await waitFor("browser window", 15_000, () =>
       topLevel(browser.pid).find((item) => item.owner === "0"));
     const views = () => children(main.hwnd).filter((item) => item.visible && item.className === "Zed::Window");
-    const sidebar = await waitFor("sidebar", 10_000, () => shared
-      ? sharedRegion(main.hwnd, log, "sidebar") :
-      views().find((item) => item.rect.right - item.rect.left < 300 * scale));
+    // The sidebar lays itself out over its first frames, so a click as it
+    // appears can miss. Wait for its size to hold for a second.
+    let seen = "";
+    let since = performance.now();
+    const sidebar = await waitFor("sidebar", 10_000, () => {
+      const found = shared
+        ? sharedRegion(main.hwnd, log, "sidebar") :
+        views().find((item) => item.rect.right - item.rect.left < 300 * scale);
+      const rect = found ? JSON.stringify(found.rect) : "";
+      if (rect !== seen) {
+        seen = rect;
+        since = performance.now();
+      }
+      return found && performance.now() - since >= 1_000 ? found : undefined;
+    });
     const click = (hwnd: string, x: number, y: number) =>
       ps("postclick", hwnd, Math.round(x * scale), Math.round(y * scale));
     const latest = (name: string) => [...readLog(log).matchAll(new RegExp(

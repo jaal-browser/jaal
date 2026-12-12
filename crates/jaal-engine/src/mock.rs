@@ -590,6 +590,7 @@ impl State {
                 height: 36.,
             }),
             accounts,
+            onepassword: false,
         })
     }
 

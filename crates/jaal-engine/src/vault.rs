@@ -58,6 +58,10 @@ pub struct VaultAccounts {
     pub field: Option<FieldBox>,
     #[serde(default)]
     pub accounts: Vec<VaultAccount>,
+    /// Whether the engine can call 1Password's agent API for this tab. No
+    /// engine reports it yet.
+    #[serde(default)]
+    pub onepassword: bool,
 }
 
 /// A saved login as Settings lists it.

@@ -175,6 +175,7 @@ impl Shell {
                 height: 36.,
             }),
             accounts,
+            onepassword: false,
         };
         let listed = serde_json::to_value(listed).map_err(|_| Error::Internal);
         self.begin_sign_in(tab, None, listed, cx);

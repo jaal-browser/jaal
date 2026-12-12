@@ -12,6 +12,10 @@ const ASK_FIRST: Access = Access {
 /// An outside session on a site with two saved logins that then calls
 /// `sign_in` with a hint that fits one of them.
 fn sign_in(cx: &mut TestAppContext, access: Option<Access>) -> (Browser, Tab) {
+    sign_in_at(cx, "https://github.com/login", access)
+}
+
+fn sign_in_at(cx: &mut TestAppContext, url: &str, access: Option<Access>) -> (Browser, Tab) {
     let browser = paired(cx);
     let rules = Grants::path(&browser.profile.join("agent-rules"));
     let tab = browser
@@ -22,7 +26,7 @@ fn sign_in(cx: &mut TestAppContext, access: Option<Access>) -> (Browser, Tab) {
                 shell.thread_browser.vault.agent_grants = Grants::load_with(rules, access);
             }
             let tab = shell.tabs()[0].tab;
-            shell.engine.load(tab, "https://github.com/login").unwrap();
+            shell.engine.load(tab, url).unwrap();
             tab
         })
         .unwrap();
@@ -72,6 +76,17 @@ fn a_login_saved_for_agents_signs_in_without_a_prompt(cx: &mut TestAppContext) {
             assert_eq!(statuses(shell), ["signed_in"]);
             assert_eq!(kinds(shell), [(Kind::Filled, "Claude Code".into())]);
             assert!(shell.thread_browser.vault.seals.is_sealed(tab));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_site_without_a_login_says_so_while_1password_is_unavailable(cx: &mut TestAppContext) {
+    let (browser, _) = sign_in_at(cx, "https://example.net/login", None);
+    let window = browser.window;
+    window
+        .update(cx, |shell, _, _| {
+            assert_eq!(statuses(shell), ["no_account"]);
         })
         .unwrap();
 }

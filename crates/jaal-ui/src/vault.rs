@@ -5,6 +5,7 @@
 
 pub(crate) mod grants;
 pub(crate) mod log;
+pub(crate) mod onepassword;
 pub(crate) mod seal;
 pub(crate) mod status;
 pub(crate) mod submit;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 pub(crate) use grants::{Access, Decision, Grant, Grants, Policy, Request, Scope};
 pub(crate) use log::{Entry, Kind, Log};
+pub(crate) use onepassword::OnePassword;
 pub(crate) use seal::Seals;
 pub(crate) use status::Status;
 

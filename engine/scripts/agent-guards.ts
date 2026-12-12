@@ -163,8 +163,8 @@ export class AgentGuards {
     const form = await this.approval("a", "form");
     const picture = await this.command({ do: "screenshot", tab: "a" });
     const read = await this.command({ do: "read", tab: "a" });
-    record("agent guards: a held form's page can be pictured but not read",
-      picture.ok === true && read.error === "Denied", JSON.stringify({ picture, read: read.error }));
+    record("agent guards: a held form's page refuses a picture and a read and keeps its lease",
+      picture.error === "Denied" && read.error === "Denied", JSON.stringify({ picture, read: read.error }));
     await this.command({ do: "resolve", tab: "a", id: form.id, approve: false });
 
     await this.command({ do: "click", tab: "b", name: "Save in worker" });

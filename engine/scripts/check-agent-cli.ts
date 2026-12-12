@@ -334,7 +334,7 @@ async function scriptCard(main: Window, sidebar: Window, scale: number) {
   if (!pairing.stderr.includes("Pairing approved")) throw new Error(`The reader could not pair: ${pairing.stderr}`);
   const script = [
     "const page = openTab(\"https://example.com/\");",
-    "const rows = page.snapshot().split(\"\n\").filter((row) => row.includes(\"link\"));",
+    'const rows = page.snapshot().split("\\n").filter((row) => row.includes("link"));',
     "for (const row of rows.slice(0, 3)) {",
     "\tconsole.log(row.trim());",
     "}",
@@ -348,7 +348,9 @@ async function scriptCard(main: Window, sidebar: Window, scale: number) {
   ps("print", main.hwnd, shot);
   refuse();
   const refused = await asked;
-  if (refused.code === 0) throw new Error("A refused script ran");
+  if (refused.code === 0 || !refused.stderr.includes("Outside task refused in jaal")) {
+    throw new Error(`The refused script said ${refused.stderr}`);
+  }
   record("jaal repl asks a read-only client first", true, shot);
 }
 

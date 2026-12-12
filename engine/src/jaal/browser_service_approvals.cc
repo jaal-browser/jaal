@@ -14,6 +14,8 @@
 #include "base/uuid.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/visibility.h"
+#include "content/public/browser/web_contents.h"
 #include "jaal/agent_files.h"
 #include "jaal/agent_overlay.h"
 #include "jaal/browser_request_guard.h"
@@ -106,7 +108,8 @@ bool BrowserService::Hold(base::DictValue request,
             }
           },
           base::Unretained(this), epoch_, id));
-  if (capturing_ && approval->files) {
+  if (capturing_ && (approval->files || web_contents()->GetVisibility() !=
+                                            content::Visibility::VISIBLE)) {
     Finish(JAAL_ERR_CANCELLED);
   }
   approvals_.emplace(std::move(id), std::move(approval));

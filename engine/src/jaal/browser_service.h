@@ -221,6 +221,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ResetEditTracking();
 
   void Begin(Reply reply);
+  void CopyHiddenFrame(uint64_t document, bool submitted);
+  void FinishScreenshot(uint64_t document, std::string png);
   void Finish(jaal_status status, base::DictValue result = {});
   void FinishBatch(std::string_view stopped = {});
   void Send(std::string_view method,

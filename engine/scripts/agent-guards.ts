@@ -226,6 +226,9 @@ export class AgentGuards {
     await this.command({ do: "open", tab: "files", url: `${site}/agents/page?tab=files` });
     await this.untilReadable("files");
 
+    const background = await this.command({ do: "screenshot", tab: "files" });
+    record("agent screenshots: a background tab returns a viewport PNG before the download",
+      background.ok === true, JSON.stringify(background));
     const report = await this.startDownload("files", "Get report", "report.txt");
     const picture = await this.command({ do: "screenshot", tab: "files" });
     record("agent downloads: a background tab refuses a picture while the report waits",

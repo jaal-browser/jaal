@@ -276,12 +276,6 @@ void BrowserService::Begin(Reply reply) {
   timeout_.Start(FROM_HERE, kRequestTimeout,
                  base::BindOnce(
                      [](BrowserService* service) {
-                       // A late picture cannot dispatch input. Finish drops its
-                       // reply without abandoning the user's pending decision.
-                       if (service->capturing_) {
-                         service->Finish(JAAL_ERR_CANCELLED);
-                         return;
-                       }
                        if (!service->actions_.empty()) {
                          service->FinishBatch("timed_out");
                        }
@@ -420,6 +414,9 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
   if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
       navigation->IsSameDocument()) {
     return;
+  }
+  if (capturing_) {
+    Finish(JAAL_ERR_CANCELLED);
   }
   navigation_ = navigation->GetNavigationId();
   if (!paused_ && initial_url_.is_valid() &&

@@ -165,8 +165,9 @@ fn a_dropped_tab_flies_in_from_the_card_and_is_clickable_at_once(cx: &mut TestAp
     release(window, over, cx);
     assert_eq!(today_rows(window, cx).first(), Some(&bottom));
 
-    // It is drawn on its way in from the card, part of the way already...
-    draw(window, cx);
+    // The release drew the drop's first two frames. The springs step at most
+    // 20 ms a frame, so however slow the frames, it is drawn on its way in
+    // from the card, part of the way already...
     let from_place = drawn(window, bottom, cx).left() - place.left();
     assert!(
         from_place >= px(100.) && from_place <= px(310.),

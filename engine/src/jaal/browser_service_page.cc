@@ -488,7 +488,10 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
   if (VaultTab::IsSealed(web_contents())) {
     return JAAL_ERR_DENIED;
   }
-  if (reply_ || Navigating() || dialog_) {
+  // A held form navigation leaves the page on screen, but its renderer never
+  // presents the frame Page.captureScreenshot waits for, so the capture would
+  // time out and end the lease. Held fetches don't navigate and can be shown.
+  if (reply_ || navigation_ || dialog_) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));

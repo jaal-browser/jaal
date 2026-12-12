@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkServer, resolveServer, signIn } from "./mcp-check";
-import { fill, foundInAgents, importServer, parseAiFile, serversFor, spaceKey, toClaude, toCodex } from "./mcp";
+import { alreadyAdded, fill, foundInAgents, importServer, parseAiFile, serversFor, spaceKey, toClaude, toCodex } from "./mcp";
 import { chunked, memoryStore, split } from "./secrets";
 import { changeSecrets } from "./settings-commands";
 import { withExtra } from "./codex";
@@ -96,6 +96,41 @@ test("servers in Claude Code and Codex configs are found, and literal secrets mo
   expect(importServer(found[0]!, "stripe", secrets)).toEqual({ type: "http", url: "https://mcp.stripe.com", headers: { Authorization: "${AUTHORIZATION}" } });
   expect(secrets.get("mcp/stripe/AUTHORIZATION")).toBe("Bearer sk_live_1");
   expect(importServer(found[2]!, "figma", secrets)).toMatchObject({ headers: { Authorization: "Bearer ${FIGMA_TOKEN}" } });
+});
+
+test("tokens in a command line or an address move to the store on import, and never show in the found row", () => {
+  const home = mkdtempSync(join(tmpdir(), "jaal-found-"));
+  writeFileSync(join(home, ".claude.json"), JSON.stringify({
+    mcpServers: {
+      brave: { command: "npx", args: ["-y", "@x/brave-mcp", "--api-key", "BSA-1234567890", "--name", "work"] },
+      notion: { command: "npx", args: ["-y", "@x/notion-mcp", "--token=ntn_abcdefghijkl", "ghp_abcdefghijklmnop"] },
+      zapier: { url: "https://mcp.zapier.com/api/mcp?api_key=zp-123456&region=us#top" },
+      kept: { command: "npx", args: ["--key-file", "C:\keys\a.pem", "--token", "${MY_TOKEN}"] },
+    },
+  }));
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = join(home, "none");
+  const found = foundInAgents(home);
+  if (previous === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = previous;
+  expect(found.map(({ summary }) => summary)).toEqual([
+    "npx -y @x/brave-mcp --api-key ${API_KEY} --name work",
+    "npx -y @x/notion-mcp --token=${TOKEN} ${TOKEN_2}",
+    "https://mcp.zapier.com/api/mcp?api_key=${API_KEY}&region=us#top",
+    "npx --key-file C:\keys\a.pem --token ${MY_TOKEN}",
+  ]);
+  const secrets = memoryStore();
+  const brave = importServer(found[0]!, "brave", secrets);
+  expect(brave).toEqual({ command: "npx", args: ["-y", "@x/brave-mcp", "--api-key", "${API_KEY}", "--name", "work"] });
+  expect(secrets.get("mcp/brave/API_KEY")).toBe("BSA-1234567890");
+  importServer(found[1]!, "notion", secrets);
+  expect([secrets.get("mcp/notion/TOKEN"), secrets.get("mcp/notion/TOKEN_2")]).toEqual(["ntn_abcdefghijkl", "ghp_abcdefghijklmnop"]);
+  const zapier = importServer(found[2]!, "zapier", secrets);
+  expect(secrets.get("mcp/zapier/API_KEY")).toBe("zp-123456");
+  expect(fill("zapier", zapier, secrets).server).toMatchObject({ url: "https://mcp.zapier.com/api/mcp?api_key=zp-123456&region=us#top" });
+  expect(fill("brave", brave, secrets).server).toMatchObject({ args: ["-y", "@x/brave-mcp", "--api-key", "BSA-1234567890", "--name", "work"] });
+  expect(importServer(found[3]!, "kept", secrets)).toEqual(found[3]!.config);
+  expect(alreadyAdded(found[0]!.config, { brave })).toBe(true);
 });
 
 test("long secrets are split into parts Credential Manager can hold, and read back whole", () => {

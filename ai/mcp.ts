@@ -106,7 +106,7 @@ export function fill(name: string, server: McpServerConfig, secrets: SecretStore
   });
   const map = (values?: Record<string, string>) => values && Object.fromEntries(Object.entries(values).map(([key, value]) => [key, sub(value)]));
   const filled: McpServerConfig = isHttp(server)
-    ? { ...server, ...(server.headers ? { headers: map(server.headers) } : {}) }
+    ? { ...server, url: sub(server.url), ...(server.headers ? { headers: map(server.headers) } : {}) }
     : { ...server, ...(server.args ? { args: server.args.map(sub) } : {}), ...(server.env ? { env: map(server.env) } : {}) };
   return { server: filled, missing: [...missing] };
 }
@@ -204,7 +204,7 @@ function codexServers(home: string): FoundServer[] {
 }
 
 function found(from: FoundServer["from"], scope: string, name: string, config: McpServerConfig): FoundServer {
-  return { id: `${from}:${scope}:${name}`, name, from, scope, summary: summary(config), sse: isHttp(config) && config.type === "sse", config };
+  return { id: `${from}:${scope}:${name}`, name, from, scope, summary: summary(scrub(config).config), sse: isHttp(config) && config.type === "sse", config };
 }
 
 /** Servers in the user's agents' own configs, user scope and every project. */
@@ -214,22 +214,67 @@ export function foundInAgents(home = agentsHome()): FoundServer[] {
 
 /** jaal already has a server at the same address or command line. */
 export function alreadyAdded(config: McpServerConfig, servers: Record<string, McpServerConfig>) {
-  return Object.values(servers).some((server) => summary(server) === summary(config));
+  const found = summary(scrub(config).config);
+  return Object.values(servers).some((server) => summary(server) === found);
+}
+
+const REFERENCE = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/;
+/** A flag or query parameter whose value is a credential, by the names servers give them. */
+const SECRET_NAME = /^(?:[a-z0-9]+[-_])*(?:token|key|apikey|secret|password|pat)$/i;
+/** Values that are credentials whatever they are passed as. */
+const SECRET_VALUE = /^(?:sk-|sk_live_|sk_test_|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abpors]-|lin_api_|ntn_|secret_)[A-Za-z0-9_-]{8,}$/;
+
+const variableFor = (name: string) => name.replace(/^-+/, "").toUpperCase().replace(/[^A-Z0-9_]/g, "_").replace(/^(?=\d)/, "_");
+
+/**
+ * The config with every literal secret replaced by a `${NAME}` reference,
+ * and the values those names stand for: header and env values, values after
+ * flags like `--api-key`, `--token=…`, known token shapes in the arguments,
+ * and query parameters like `?token=` in the URL.
+ */
+export function scrub(config: McpServerConfig): { config: McpServerConfig; secrets: Record<string, string> } {
+  const secrets: Record<string, string> = {};
+  const hide = (name: string, value: string) => {
+    let variable = variableFor(name) || "TOKEN";
+    for (let n = 2; variable in secrets && secrets[variable] !== value; n++) variable = `${variableFor(name) || "TOKEN"}_${n}`;
+    secrets[variable] = value;
+    return `\${${variable}}`;
+  };
+  const keep = (values: Record<string, string> | undefined) => values && Object.fromEntries(Object.entries(values).map(([key, value]) =>
+    REFERENCE.test(value) || /^Bearer \$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value) ? [key, value] : [key, hide(key, value)]));
+  if (isHttp(config)) {
+    const [address, hash = ""] = config.url.split("#", 2);
+    const [base, query] = address.split(/\?(.*)/s, 2);
+    const params = query === undefined ? undefined : query.split("&").map((pair) => {
+      const [key, value] = pair.split(/=(.*)/s, 2);
+      let name = key;
+      try {
+        name = decodeURIComponent(key);
+      } catch {}
+      return value && SECRET_NAME.test(name) && !REFERENCE.test(value) ? `${key}=${hide(name, value)}` : pair;
+    }).join("&");
+    const url = `${base}${params === undefined ? "" : `?${params}`}${hash ? `#${hash}` : ""}`;
+    return { config: { ...config, url, ...(config.headers ? { headers: keep(config.headers) } : {}) }, secrets };
+  }
+  const args = config.args?.map((arg, index, all) => {
+    const [flag, value] = arg.split(/=(.*)/s, 2);
+    if (value !== undefined && flag.startsWith("-") && SECRET_NAME.test(flag.replace(/^-+/, "")) && value && !REFERENCE.test(value)) {
+      return `${flag}=${hide(flag, value)}`;
+    }
+    const before = all[index - 1];
+    if (before?.startsWith("-") && !before.includes("=") && SECRET_NAME.test(before.replace(/^-+/, ""))
+      && !arg.startsWith("-") && !REFERENCE.test(arg)) return hide(before, arg);
+    return SECRET_VALUE.test(arg) ? hide("TOKEN", arg) : arg;
+  });
+  return { config: { ...config, ...(args ? { args } : {}), ...(config.env ? { env: keep(config.env) } : {}) }, secrets };
 }
 
 /**
- * Copies a found server in as `name`. Header and variable values that aren't
- * `${NAME}` references move to the secret store; the config keeps references.
+ * Copies a found server in as `name`. Its literal secrets move to the secret
+ * store; the config keeps `${NAME}` references to them.
  */
 export function importServer(found: FoundServer, name: string, secrets: SecretStore): McpServerConfig {
-  const keep = (values: Record<string, string> | undefined) => values && Object.fromEntries(Object.entries(values).map(([key, value]) => {
-    if (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value) || /^Bearer \$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value)) return [key, value];
-    const variable = key.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
-    secrets.set(secretKey(name, variable), value);
-    return [key, `\${${variable}}`];
-  }));
-  const config = found.config;
-  return isHttp(config)
-    ? { ...config, ...(config.headers ? { headers: keep(config.headers) } : {}) }
-    : { ...config, ...(config.env ? { env: keep(config.env) } : {}) };
+  const scrubbed = scrub(found.config);
+  for (const [variable, value] of Object.entries(scrubbed.secrets)) secrets.set(secretKey(name, variable), value);
+  return scrubbed.config;
 }

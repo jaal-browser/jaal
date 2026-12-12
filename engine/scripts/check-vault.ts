@@ -169,7 +169,7 @@ async function agentPages(run: Run, theme: "light" | "dark") {
   ps("postkey", bar.hwnd, "enter");
   await waitFor("Settings", 10_000, () => readLog(run.log).slice(before).includes("ui: settings opened"));
   const settings = await waitFor("the settings view", 8_000, () =>
-    run.views().find((view) => !baseline.has(view.hwnd) && view.rect.right - view.rect.left > 600 * run.scale));
+    run.views().find((view) => !baseline.has(view.hwnd) && view.hwnd !== bar.hwnd && view.rect.right - view.rect.left > 600 * run.scale));
   // Targets are logged in the view's own pixels; click the latest frame.
   const click = async (target: string, after: number) => {
     const line = await waitFor(target, 8_000, () => readLog(run.log).slice(after).split(/\r?\n/)

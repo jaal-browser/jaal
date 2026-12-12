@@ -137,6 +137,7 @@ impl Shell {
                     username: username.into(),
                     label: label.into(),
                     source: "jaal".into(),
+                    password_changed: None,
                 };
                 agent.sign_in = Some(crate::shell::vault_ops::PendingSignIn {
                     agent: "Sol".into(),
@@ -149,6 +150,8 @@ impl Shell {
                     selected: 0,
                     scope: crate::vault::Scope::Once,
                     confirming: false,
+                    once_only: Vec::new(),
+                    asked: std::time::Instant::now(),
                 });
             }
             "back" => agent.paused = true,

@@ -2,11 +2,12 @@
 // (JAAL_ENGINE_OUT is <install>\current) it checks that a new terminal finds
 // `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
 // jaal.exe. Then it pairs through the card, runs
-// `jaal status`, lists the MCP tools and calls `tabs` through `jaal mcp`,
+// `jaal status`, lists and calls each MCP mode's tools through `jaal mcp`,
 // the way `claude mcp add jaal -- jaal mcp` runs it, fills a page field with a
 // `jaal secret` the replies never show, and takes one `jaal exec` task through
-// every `jaal session` command.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+// every `jaal session` command. A second, read-only client's script waits on
+// the approval card, which is saved before the check refuses it.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
@@ -74,8 +75,8 @@ async function commandIn(conversation: string, ...args: string[]) {
 }
 const command = (...args: string[]) => commandIn("check", ...args);
 
-async function mcp() {
-  const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+async function mcp(flags: string[], check: (names: string[], call: (name: string, args: Frame) => Promise<Frame>) => Promise<string>) {
+  const server = Bun.spawn([cli, "mcp", ...flags], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const pending = new Map<number, (frame: Frame) => void>();
   let id = 0;
   const drain = (async () => {
@@ -100,18 +101,40 @@ async function mcp() {
     });
     server.stdin.write(line({ jsonrpc: "2.0", method: "notifications/initialized" }));
     const names = (await rpc("tools/list")).tools.map((tool: { name: string }) => tool.name);
-    for (const name of ["tabs", "open", "snapshot", "act", "read", "find"]) {
-      if (!names.includes(name)) throw new Error(`jaal mcp lists no ${name} tool: ${names.join(", ")}`);
-    }
-    const result = await rpc("tools/call", { name: "tabs", arguments: { title: "List tabs" } });
-    if (result.isError) throw new Error(`tabs failed: ${result.content[0].text}`);
-    JSON.parse(result.content[0].text);
-    record("jaal mcp", true, `${names.length} tools; tabs returned ${result.content[0].text.slice(0, 80)}`);
+    record(["jaal mcp", ...flags].join(" "), true, await check(names, (name, args) => rpc("tools/call", { name, arguments: args })));
   } finally {
     server.stdin.end();
     if (server.exitCode === null) server.kill();
     await server.exited;
   }
+}
+
+async function mcpModes() {
+  await mcp(["--fixed"], async (names, call) => {
+    for (const name of ["tabs", "open", "snapshot", "act", "read", "find"]) {
+      if (!names.includes(name)) throw new Error(`jaal mcp --fixed lists no ${name} tool: ${names.join(", ")}`);
+    }
+    const result = await call("tabs", { title: "List tabs" });
+    if (result.isError) throw new Error(`tabs failed: ${result.content[0].text}`);
+    JSON.parse(result.content[0].text);
+    return `${names.length} tools; tabs returned ${result.content[0].text.slice(0, 80)}`;
+  });
+  await mcp([], async (names, call) => {
+    if (names.join() !== "browser_profiles,repl,exec,memory_search") throw new Error(`jaal mcp lists ${names.join(", ")}`);
+    const [profile] = JSON.parse((await call("browser_profiles", {})).content[0].text);
+    const sum = await call("repl", { code: "var kept = 41; kept + 1", profile_id: profile.profile_id });
+    const kept = await call("repl", { code: "kept" });
+    if (sum.content[0].text !== "42" || kept.content[0].text !== "41") throw new Error(`repl returned ${JSON.stringify([sum, kept])}`);
+    const refused = await call("repl", { code: "1", profile_id: "Default" });
+    if (!refused.isError) throw new Error("repl ran in the user's own profile");
+    return `${names.length} tools; repl keeps its bindings in ${profile.name}`;
+  });
+  await mcp(["--memory"], async (names, call) => {
+    const memory = await call("memory_search", { queries: ["mugs"] });
+    const history = await call("history_search", { queries: ["mugs"] });
+    if (memory.isError || !history.isError) throw new Error(`Memory said ${JSON.stringify([memory, history])}`);
+    return `${names.length} tools; history is refused without its grant`;
+  });
 }
 
 /** Runs `jaal` and fails unless it exits with `code`. */
@@ -207,12 +230,21 @@ async function secrets() {
   await say(1, "screenshot", opened.tab);
   const password = await say(1, "act", opened.tab, fill("Password"));
   if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  const scripted = await say(1, "repl", `tab("${opened.tab}").fill({ ${ref("Password")}: secret("FIXTURE_KEY") })`);
+  if (!scripted.stderr.includes("Use sign_in")) throw new Error(`A password field in repl said ${scripted.stderr}`);
+  const echoed = await say(0, "repl", `tab("${opened.tab}").snapshot()`);
+  if (!echoed.stdout.includes("[secret FIXTURE_KEY]")) throw new Error(`repl hid nothing: ${echoed.stdout.slice(0, 400)}`);
+  await say(1, "repl", 'String(secret("FIXTURE_KEY"))');
+  const elsewhere = await say(1, "repl", 'fetch("https://api.example.com/", { headers: { A: secret("FIXTURE_KEY") } })');
+  if (!elsewhere.stderr.includes("another host")) throw new Error(`fetch to another host said ${elsewhere.stderr}`);
   const free = Bun.spawn([cli, "secret", "set", "FREE_KEY"], {
     env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
   });
   if (await free.exited) throw new Error(`jaal secret set failed: ${await new Response(free.stderr).text()}`);
   const unbound = await say(1, "act", opened.tab, JSON.stringify([{ type: "fill", ref: ref("Key"), text: { secret: "FREE_KEY" } }]));
   if (!unbound.stderr.includes("--host")) throw new Error(`A secret without a host filled, or said ${unbound.stderr}`);
+  const unboundFetch = await say(1, "repl", 'fetch("https://api.example.com/", { headers: { A: secret("FREE_KEY") } })');
+  if (!unboundFetch.stderr.includes("has no host")) throw new Error(`fetch with an unbound secret said ${unboundFetch.stderr}`);
   await say(0, "secret", "clear", "FREE_KEY");
   await say(0, "secret", "clear", "FIXTURE_KEY");
   const gone = await say(1, "act", opened.tab, fill("Key"));
@@ -232,6 +264,27 @@ async function secrets() {
   });
   if (leaks.length) throw new Error(`The secret's value is in ${leaks.join(", ")}`);
   record("jaal secret", true, `fills a field; out of ${replies.length / 2} replies, the log and ${written.length} jaal files`);
+}
+
+/** Bindings stay from one `jaal repl` to the next and end with the session. */
+async function repl() {
+  // Engines before ABI 1.31 lease one tab per site, and the secrets check still
+  // holds its page.
+  await expect(0, "repl", `const page = openTab("http://127.0.0.1:${fixture.port}/"); let calls = 1;`);
+  const listed = await json("repl", "calls += 1; JSON.stringify({ calls, open: listBrowserTabs().map(({ id, title }) => [id === page.id, title]) })");
+  if (listed.calls !== 2 || !listed.open.some(([mine, title]: [boolean, string]) => mine && title === "Secret fixture")) {
+    throw new Error(`repl kept ${JSON.stringify(listed)}`);
+  }
+  const [{ id }] = await json("session", "list");
+  if ((await expect(0, "repl", "--session", id, "calls")).stdout.trim() !== "2") throw new Error("--session lost the bindings");
+  const stuck = await expect(1, "repl", "while (true) {}");
+  if (!stuck.stderr.includes("250 ms")) throw new Error(`A stuck script said ${stuck.stderr}`);
+  if ((await expect(0, "repl", "calls")).stdout.trim() !== "2") throw new Error("A stuck script took the bindings");
+  await expect(0, "session", "stop", id);
+  await expect(1, "repl", "--session", id, "calls");
+  const fresh = await expect(1, "repl", "calls");
+  if (!fresh.stderr.includes("calls")) throw new Error(`A new session said ${fresh.stderr}`);
+  record("jaal repl", true, "bindings last until the session stops");
 }
 
 /** One delegated task, from a timeout through queue, resume and archive. */
@@ -277,6 +330,54 @@ async function sessions() {
   await expect(0, "session", "archive", id);
   await expect(1, "session", "inspect", id);
   record("jaal session archive", true, "the archived session is out of reach");
+}
+
+type Window = { hwnd: string };
+
+/**
+ * A client paired read-only asks before each script, and the card shows the
+ * script whole. jaal knows a client by its executable's path, so a copy of
+ * the command is a second client.
+ */
+async function scriptCard(main: Window, sidebar: Window, scale: number) {
+  const reader = join(profile, "..", "reader", "jaal.exe");
+  mkdirSync(dirname(reader), { recursive: true });
+  copyFileSync(cli, reader);
+  const call = async (...args: string[]) => {
+    const child = Bun.spawn([reader, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    return { code, stderr };
+  };
+  const target = async (name: string, after: number) => {
+    const found = await waitFor(name, 15_000, () => [...readLog(log).slice(after).matchAll(
+      new RegExp(`^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm"))].at(-1));
+    return () => ps("postclick", sidebar.hwnd, Math.round(Number(found[1]) * scale), Math.round(Number(found[2]) * scale));
+  };
+  let before = readLog(log).length;
+  const paired = call("status");
+  (await target("pair-read", before))();
+  const pairing = await paired;
+  if (!pairing.stderr.includes("Pairing approved")) throw new Error(`The reader could not pair: ${pairing.stderr}`);
+  const script = [
+    "const page = openTab(\"https://example.com/\");",
+    'const rows = page.snapshot().split("\\n").filter((row) => row.includes("link"));',
+    "for (const row of rows.slice(0, 3)) {",
+    "\tconsole.log(row.trim());",
+    "}",
+    "rows.length",
+  ].join("\n");
+  before = readLog(log).length;
+  const asked = call("repl", script);
+  const refuse = await target("task-refuse", before);
+  await Bun.sleep(300);
+  const shot = join(profile, "..", "repl-card.png");
+  ps("print", main.hwnd, shot);
+  refuse();
+  const refused = await asked;
+  if (refused.code === 0 || !refused.stderr.includes("Outside task refused in jaal")) {
+    throw new Error(`The refused script said ${refused.stderr}`);
+  }
+  record("jaal repl asks a read-only client first", true, shot);
 }
 
 async function main() {
@@ -329,9 +430,11 @@ async function main() {
     const value = JSON.parse(status.stdout);
     if (value.profile !== "Agent") throw new Error(`jaal status names profile ${value.profile}`);
     record("jaal status", true, status.stdout.trim().slice(0, 120));
-    await mcp();
+    await mcpModes();
     await separate();
     await secrets();
+    await repl();
+    await scriptCard(main, sidebar, scale);
     await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

@@ -33,6 +33,11 @@ pub struct VaultAccount {
     pub label: String,
     #[serde(default)]
     pub source: String,
+    /// When the saved password last changed, in seconds since the Unix epoch.
+    /// No engine reports it yet, so an agent's access outlives a password
+    /// change until one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_changed: Option<i64>,
 }
 
 /// The sign-in field's box in page DIPs, where the account picker opens.
@@ -53,6 +58,10 @@ pub struct VaultAccounts {
     pub field: Option<FieldBox>,
     #[serde(default)]
     pub accounts: Vec<VaultAccount>,
+    /// Whether the engine can call 1Password's agent API for this tab. No
+    /// engine reports it yet.
+    #[serde(default)]
+    pub onepassword: bool,
 }
 
 /// A saved login as Settings lists it.

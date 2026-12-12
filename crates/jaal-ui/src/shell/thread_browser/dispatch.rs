@@ -70,9 +70,6 @@ impl Shell {
                     .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
                 {
                     match method {
-                        Some("sign_in") if outside.is_some() => {
-                            self.browser_reply(&frame, Ok(json!({"status":"needs_user"})))
-                        }
                         Some("request_takeover") => {
                             let paused = owned
                                 .lease
@@ -101,6 +98,8 @@ impl Shell {
                     self.browser_reply(&frame, Err(BLOCKED.into()));
                 }
             }
+            #[cfg(windows)]
+            Some("fetch") => self.outside_fetch(frame, cx),
             _ => self.browser_reply(&frame, Err("Unknown browser tool".into())),
         }
         self.update_thread(cx);
@@ -116,7 +115,10 @@ impl Shell {
             .tabs
             .values()
             .filter(|tab| tab.run == run)
-            .map(|tab| json!({"tab":tab.id}))
+            .map(|tab| {
+                let (url, title) = tab.page.clone().unwrap_or_default();
+                json!({"tab":tab.id, "title":title, "url":url})
+            })
             .collect();
         Ok(json!(tabs))
     }

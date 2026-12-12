@@ -527,7 +527,12 @@ impl Waiting {
             }
         }
         let lead = match &self.ask {
-            Ask::SignIn(pending) => Some(parts::scopes(pending.scope, theme, choose)),
+            Ask::SignIn(pending) => Some(parts::scopes(
+                pending.scope,
+                pending.scopes(),
+                theme,
+                choose,
+            )),
             Ask::Held { request, .. } => Some(assurance(
                 match facts::kind(request) {
                     Kind::Write => "Asks again if anything changes",

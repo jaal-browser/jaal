@@ -7,8 +7,7 @@ use std::{
 };
 
 use jaal_cli::{
-    CallError, Request, TaskEnd, call, callers::Origin, console, secrets, serve_mcp, tools,
-    wait_for_task,
+    CallError, Request, TaskEnd, call, callers::Origin, console, mcp, secrets, tools, wait_for_task,
 };
 use serde_json::{Value, json};
 
@@ -26,13 +25,14 @@ Usage:
   jaal sign_in TAB
   jaal request_takeover TAB
   jaal exec TASK [--json] [--timeout SECONDS] [--session ID] [--title TITLE]
+  jaal repl [CODE | -] [--session ID] [--title TITLE] [--secret NAME=-]
   jaal session resume ID TEXT [--json] [--timeout SECONDS] [--title TITLE]
   jaal session list | inspect ID | stop ID | archive ID
   jaal session steer ID TEXT | queue ID TEXT
   jaal secret set NAME [--host HOST]    (the value comes from standard input)
   jaal secret list | clear [NAME]
   jaal guide
-  jaal mcp
+  jaal mcp [--memory | --fixed]
   jaal skills install --target claude-code|codex
   jaal --help
 ";
@@ -52,11 +52,19 @@ enum Command {
         title: Option<String>,
         json: bool,
     },
+    Repl {
+        /// None reads it from standard input.
+        code: Option<String>,
+        session: Option<String>,
+        title: Option<String>,
+        /// A secret to read from standard input and keep first.
+        secret: Option<String>,
+    },
     SetSecret {
         name: String,
         host: Option<String>,
     },
-    Mcp,
+    Mcp(mcp::Mode),
     Install(&'static str),
 }
 
@@ -64,11 +72,14 @@ fn parse(args: &[&str]) -> Result<Command, String> {
     let request = match args {
         [] | ["--help" | "-h" | "help"] => return Ok(Command::Help),
         ["guide"] => return Ok(Command::Guide),
-        ["mcp"] => return Ok(Command::Mcp),
+        ["mcp"] => return Ok(Command::Mcp(mcp::Mode::Default)),
+        ["mcp", "--memory"] => return Ok(Command::Mcp(mcp::Mode::Memory)),
+        ["mcp", "--fixed"] => return Ok(Command::Mcp(mcp::Mode::Fixed)),
         ["exec", rest @ ..] => return parse_exec(rest, None),
         ["session", "resume", session, rest @ ..] => return parse_exec(rest, Some(session)),
         ["skills", "install", "--target", "claude-code"] => return Ok(Command::Install(".claude")),
         ["skills", "install", "--target", "codex"] => return Ok(Command::Install(".codex")),
+        ["repl", rest @ ..] => return parse_repl(rest),
         ["secret", rest @ ..] => return parse_secret(rest),
         ["status"] => Request::Status {},
         ["session", "list"] => Request::SessionList {},
@@ -135,6 +146,47 @@ fn parse_secret(args: &[&str]) -> Result<Command, String> {
         _ => Err("Invalid secret command. Run jaal --help"),
     }
     .map_err(str::to_owned)
+}
+
+fn parse_repl(args: &[&str]) -> Result<Command, String> {
+    let (mut code, mut session, mut title, mut secret) = (None, None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = |message: &str| {
+            args.next()
+                .map(|value| (*value).to_owned())
+                .ok_or(message.to_owned())
+        };
+        match *arg {
+            "--session" if session.is_none() => {
+                session = Some(value("--session needs a session ID")?);
+            }
+            "--title" if title.is_none() => title = Some(value("--title needs a title")?),
+            "--secret" if secret.is_none() => {
+                // Never echo it: a value given here would be the secret.
+                let given = value("--secret needs NAME=-")?;
+                let name = given.strip_suffix("=-");
+                let name = name.filter(|name| secrets::valid_name(name).is_ok());
+                secret = Some(
+                    name.ok_or("Give --secret as NAME=- and its value on standard input")?
+                        .to_owned(),
+                );
+            }
+            "--" if code.is_none() => code = Some(value("Give repl its code after --")?),
+            text if code.is_none() && !text.starts_with("--") => code = Some(text.to_owned()),
+            _ => return Err("Invalid repl arguments. Quote the code, and run jaal --help".into()),
+        }
+    }
+    let code = code.filter(|code| code != "-");
+    if secret.is_some() && code.is_none() {
+        return Err("Give the code as an argument when --secret reads standard input".into());
+    }
+    Ok(Command::Repl {
+        code,
+        session,
+        title,
+        secret,
+    })
 }
 
 /// `exec`'s arguments, or `session resume`'s after its session ID.
@@ -266,16 +318,55 @@ fn origin() -> Origin {
     Origin::from_env(|key| env::var(key).ok())
 }
 
-/// An MCP host that gives no conversation ID gets one per `jaal mcp`.
-fn mcp_origin() -> Origin {
-    let mut origin = origin();
+/// An MCP host that gives no conversation ID gets one per `jaal mcp`, and
+/// whether jaal made it up.
+fn mcp_origin(mut origin: Origin) -> (Origin, bool) {
+    let generated = origin.conversation.is_none();
     origin.conversation.get_or_insert_with(|| {
         let started = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
         format!("mcp-{}-{}", std::process::id(), started.as_nanos())
     });
-    origin
+    (origin, generated)
+}
+
+fn run_mcp(mode: mcp::Mode) -> Result<(), String> {
+    let (origin, generated) = mcp_origin(origin());
+    let mut last = None;
+    let served = mcp::serve(
+        io::stdin().lock(),
+        io::stdout().lock(),
+        origin,
+        mode,
+        |request, origin| {
+            last = Some(origin.clone());
+            call(request, None, origin)
+        },
+    );
+    end_mcp(last.filter(|_| generated), |request, origin| {
+        call(request, None, origin)
+    });
+    served.map_err(|error| error.to_string())
+}
+
+/// Stops the sessions of a conversation jaal named itself, once its host
+/// has gone. Nothing can name it again, and each session would hold one of
+/// the pairing's places until it idled out.
+fn end_mcp(
+    origin: Option<Origin>,
+    mut call: impl FnMut(Request, &Origin) -> Result<Value, CallError>,
+) {
+    let Some(origin) = origin else { return };
+    let Ok(Value::Array(sessions)) = call(Request::SessionList {}, &origin) else {
+        return;
+    };
+    for session in sessions {
+        if let Some(session) = session["id"].as_str().map(str::to_owned) {
+            // One that already ended answers an error, which changes nothing.
+            let _ = call(Request::SessionStop { session }, &origin);
+        }
+    }
 }
 
 /// A call that stops waiting after `limit`. jaal answers within `exec`'s own
@@ -299,8 +390,46 @@ fn call_within(
     })
 }
 
+fn run_repl(
+    code: Option<String>,
+    session: Option<String>,
+    title: Option<String>,
+    secret: Option<String>,
+) -> Result<(), String> {
+    let mut origin = origin();
+    origin.session_title = title.or(origin.session_title);
+    let call = |request, id| call(request, id, &origin).map_err(|error| error.to_string());
+    if let Some(name) = secret {
+        let value = console::read_secret(&name)?;
+        let host = None;
+        call(Request::SecretSet { name, host, value }, None)?;
+    }
+    let code = match code {
+        Some(code) => code,
+        None => io::read_to_string(io::stdin().lock()).map_err(|error| error.to_string())?,
+    };
+    let request = Request::Repl {
+        code,
+        title: None,
+        session,
+    };
+    let reply = call(request, request_id()?)?;
+    let text = reply.as_str().map(str::to_owned);
+    let text = text.unwrap_or_else(|| reply.to_string());
+    if !text.is_empty() {
+        println!("{text}");
+    }
+    Ok(())
+}
+
 fn run(command: Command) -> Result<u8, String> {
     match command {
+        Command::Repl {
+            code,
+            session,
+            title,
+            secret,
+        } => run_repl(code, session, title, secret)?,
         Command::Guide => print!("{}", include_str!("guide.md")),
         Command::Exec {
             task,
@@ -359,15 +488,7 @@ fn run(command: Command) -> Result<u8, String> {
                 call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
             println!("{value}");
         }
-        Command::Mcp => {
-            serve_mcp(
-                io::stdin().lock(),
-                io::stdout().lock(),
-                mcp_origin(),
-                |request, origin| call(request, None, origin).map_err(|error| error.to_string()),
-            )
-            .map_err(|error| error.to_string())?;
-        }
+        Command::Mcp(mode) => run_mcp(mode)?,
         Command::Install(target) => {
             let home = env::home_dir().ok_or("Could not find the home directory")?;
             let override_dir = (target == ".codex")
@@ -407,6 +528,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_mcp_conversation_jaal_named_ends_with_its_host() {
+        let (named, generated) = mcp_origin(Origin::default());
+        assert!(generated);
+        let id = named.conversation.clone().unwrap();
+        assert!(id.starts_with("mcp-"), "{id}");
+        let given = Origin {
+            conversation: Some("host-7".into()),
+            ..Origin::default()
+        };
+        assert_eq!(mcp_origin(given.clone()), (given, false));
+
+        let mut sent = Vec::new();
+        end_mcp(Some(named.clone()), |request, origin| {
+            assert_eq!(origin, &named);
+            let answer = match request {
+                Request::SessionList {} => Ok(json!([{"id":"t1"}, {"id":"t2"}])),
+                Request::SessionStop { ref session } if session == "t1" => {
+                    Err(CallError::Refused("Not running".into()))
+                }
+                _ => Ok(json!({"status":"stopped"})),
+            };
+            sent.push(request);
+            answer
+        });
+        let stop = |session: &str| Request::SessionStop {
+            session: session.into(),
+        };
+        assert_eq!(sent, [Request::SessionList {}, stop("t1"), stop("t2")]);
+
+        end_mcp(None, |request, _| panic!("{request:?} was sent"));
+    }
+
+    #[test]
     fn parses_session_commands_and_rejects_extra_arguments() {
         assert_eq!(
             parse(&["session", "stop", "s1"]),
@@ -436,6 +590,12 @@ mod tests {
         assert!(parse(&["status", "extra"]).is_err());
         assert!(parse(&["act", "t1", "{}"]).is_err());
         assert!(parse(&["run", "code"]).is_err());
+        assert_eq!(parse(&["mcp"]), Ok(Command::Mcp(mcp::Mode::Default)));
+        assert_eq!(
+            parse(&["mcp", "--fixed"]),
+            Ok(Command::Mcp(mcp::Mode::Fixed))
+        );
+        assert!(parse(&["mcp", "--computer-use"]).is_err());
     }
 
     #[test]
@@ -458,6 +618,37 @@ mod tests {
             &["secret", "set", "KEY", "--host", "a.example", "hunter-22"],
             &["secret", "clear", "hunter-22"],
             &["secret", "hunter-22"],
+        ] {
+            let error = parse(args).unwrap_err();
+            assert!(!error.contains("hunter"), "{args:?} {error}");
+        }
+    }
+
+    #[test]
+    fn repl_takes_code_from_an_argument_or_standard_input() {
+        let repl = |code: Option<&str>, secret: Option<&str>| {
+            Ok(Command::Repl {
+                code: code.map(str::to_owned),
+                session: None,
+                title: None,
+                secret: secret.map(str::to_owned),
+            })
+        };
+        assert_eq!(parse(&["repl"]), repl(None, None));
+        assert_eq!(parse(&["repl", "-"]), repl(None, None));
+        assert_eq!(parse(&["repl", "--", "--x"]), repl(Some("--x"), None));
+        assert_eq!(
+            parse(&["repl", "--secret", "KEY=-", "fill()"]),
+            repl(Some("fill()"), Some("KEY"))
+        );
+        for args in [
+            &["repl", "--secret", "KEY=-"][..],
+            &["repl", "--secret", "KEY=-", "-"],
+            &["repl", "--secret", "KEY=hunter-22", "1"],
+            &["repl", "--secret", "hunter-22", "1"],
+            &["repl", "1", "hunter-22"],
+            &["repl", "--session"],
+            &["repl", "--profile", "hunter-22", "1"],
         ] {
             let error = parse(args).unwrap_err();
             assert!(!error.contains("hunter"), "{args:?} {error}");

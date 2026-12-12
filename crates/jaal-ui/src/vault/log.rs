@@ -1,4 +1,4 @@
-//! The vault's activity log: one JSON line per event, kept 90 days, shown
+//! The vault's activity log: one JSON line per event, kept 30 days, shown
 //! in Settings › Passwords › Agent activity and the thread's receipt.
 //!
 //! An entry holds names only: the agent, the site's origin, the login's
@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{Scope, Status};
 
-pub(crate) const KEEP_SECS: i64 = 90 * 24 * 60 * 60;
+pub(crate) const KEEP_SECS: i64 = 30 * DAY_SECS;
+const DAY_SECS: i64 = 24 * 60 * 60;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +62,7 @@ impl Log {
         profile.join("jaal-vault-log.jsonl")
     }
 
-    /// Reads the log and drops what is older than 90 days.
+    /// Reads the log and drops what is older than 30 days.
     pub fn open(path: PathBuf, now: i64) -> Self {
         let entries = std::fs::read_to_string(&path)
             .map(|text| {
@@ -89,7 +90,20 @@ impl Log {
         &self.entries
     }
 
+    /// Recent activity: what happened in the 30 days before `now`, newest
+    /// first.
+    pub fn recent(&self, now: i64) -> impl Iterator<Item = &Entry> {
+        let newest = self.entries().iter().rev();
+        newest.filter(move |entry| now - entry.at <= KEEP_SECS)
+    }
+
     pub fn append(&mut self, entry: Entry) {
+        // A browser can stay open for longer than the log keeps. The spare
+        // day means one rewrite of the file a day, not one per entry.
+        let oldest = self.entries.first().map_or(entry.at, |oldest| oldest.at);
+        if entry.at - oldest > KEEP_SECS + DAY_SECS {
+            self.prune(entry.at);
+        }
         if let Some(path) = &self.path
             && let Ok(line) = serde_json::to_string(&entry)
             && let Ok(mut file) = std::fs::OpenOptions::new()
@@ -102,7 +116,7 @@ impl Log {
         self.entries.push(entry);
     }
 
-    /// Keeps 90 days. Rewrites the file only when something went.
+    /// Keeps 30 days. Rewrites the file only when something went.
     pub fn prune(&mut self, now: i64) {
         let before = self.entries.len();
         self.entries.retain(|entry| now - entry.at <= KEEP_SECS);

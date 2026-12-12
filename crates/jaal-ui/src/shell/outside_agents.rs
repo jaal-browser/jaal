@@ -1,9 +1,12 @@
 mod card;
+mod fetch;
 mod groups;
+mod memory;
 #[cfg(all(test, feature = "mock-test"))]
 mod mock;
 mod secrets;
 mod sessions;
+mod vault;
 mod window;
 
 use std::{
@@ -417,7 +420,22 @@ impl Shell {
                     Err(error) => reply.error(error),
                 };
             }
-            Request::Status {} | Request::Tool { .. } | Request::Exec { .. } => {}
+            Request::MemorySearch { .. }
+            | Request::MemoryRead { .. }
+            | Request::HistorySearch { .. }
+            | Request::HistoryRead { .. } => {
+                return match self.accept_outside_request(&caller.pairing, request_id, &request) {
+                    Ok(()) => match memory::answer(&request) {
+                        Ok(value) => reply.ok(value),
+                        Err(error) => reply.error(error),
+                    },
+                    Err(error) => reply.error(error),
+                };
+            }
+            Request::Status {}
+            | Request::Tool { .. }
+            | Request::Exec { .. }
+            | Request::Repl { .. } => {}
             // These start nothing, so they must not reopen an Agent window
             // the user closed.
             _ => {
@@ -489,6 +507,28 @@ impl Shell {
             Request::Tool { name, arguments } => {
                 self.run_outside_tool(caller, (window, space), (name, arguments), reply, cx);
             }
+            Request::Repl {
+                code,
+                title,
+                session,
+            } => {
+                if let Some(session) = session
+                    && !self.outside_agents.callers.drives(caller, &session)
+                {
+                    return reply.error(
+                        "This session isn't running, and its bindings ended with it. \
+                         Run the script without a session",
+                    );
+                }
+                let title = session_title(title.as_deref());
+                let title = title.unwrap_or_else(|| "Running a script".into());
+                let title: String = title.chars().take(40).collect();
+                let script = (
+                    "repl".into(),
+                    json!({"title":title.trim_end(), "code":code}),
+                );
+                self.run_outside_tool(caller, (window, space), script, reply, cx);
+            }
             request => self.outside_session_request(caller, request, (reply, arrived), cx),
         }
     }
@@ -510,6 +550,12 @@ impl Shell {
             Ok(session) => session,
             Err(error) => return reply.error(error),
         };
+        if name == "repl"
+            && let Some(sessions) = self.outside_agents.callers.sessions_mut(caller)
+            && let Some(session) = sessions.driven_mut()
+        {
+            session.scripted = true;
+        }
         let picture = name == "screenshot";
         let (send, result) = oneshot::channel();
         self.dispatch_outside_browser(&session.run, name, arguments, send, cx);
@@ -660,6 +706,7 @@ impl Shell {
                 return;
             };
             client.grant.revoke();
+            self.end_outside_grants(id);
             self.refuse_outside_task_for(|caller| caller.pairing == key, cx);
             for session in self.outside_agents.callers.forget_pairing(&key) {
                 self.stop_outside_browser(&session.run, session.delegated, cx);

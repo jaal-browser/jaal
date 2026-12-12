@@ -55,6 +55,16 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
     expect(second.error).toBeUndefined();
     expect(duplicate.error).toBe("Wait for the current reply in this thread to finish");
 
+    // Stop sent right behind the prompt, before its tools are ready.
+    const stopped = crypto.randomUUID();
+    const asked = ask(stopped);
+    const stop = crypto.randomUUID();
+    const stopResult = new Promise<Frame>((resolve) => requests.set(stop, resolve));
+    socket.write(line({ version: 1, method: "interrupt", id: stop, threadId: stopped }));
+    expect((await Promise.race([stopResult, disconnected])).error).toBeUndefined();
+    expect((await asked).error).toBeUndefined();
+    expect((await ask(stopped)).error).toBeUndefined();
+
     const browserThread = crypto.randomUUID();
     expect((await ask(browserThread, true)).error).toBeUndefined();
     const frame = await Promise.race([browserCall, disconnected]);

@@ -40,6 +40,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(target_os = "windows")'.dependencies]
 jaal-cli = { path = "../jaal-cli" }
 velopack.workspace = true
+# An outside agent's `fetch` (shell/outside_agents/fetch.rs). Velopack's own
+# HTTPS client, so it adds no crate.
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls"] }
 windows = { version = "0.61", features = ["Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = [

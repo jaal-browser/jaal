@@ -90,9 +90,9 @@ extern JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window;
 using JaalNavigationThrottleHook = void (*)(content::NavigationThrottleRegistry&);
 extern JaalNavigationThrottleHook g_jaal_navigation_throttle;
 
-// chrome/browser/file_select_helper.cc: asked before a page's file dialog
-// opens. True takes `listener`, which must hear one answer, and no dialog
-// opens.
+// content/browser/web_contents/web_contents_impl.cc: asked before a page's
+// file dialog opens, ahead of the rule that background tabs get none. True
+// takes `listener`, which must hear one answer, and no dialog opens.
 using JaalRunFileChooserHook =
     bool (*)(content::RenderFrameHost*,
              scoped_refptr<content::FileSelectListener>& listener,

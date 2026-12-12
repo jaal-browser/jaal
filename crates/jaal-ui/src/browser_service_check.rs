@@ -1,8 +1,12 @@
 //! Drives the public ABI for engine/scripts/check-browser-service.ts.
 //! Only runs with setup skipped and the named loopback fixture open.
 
+use crate::agent_guard_check::AgentGuardCheck;
 use crate::log;
-use jaal_engine::{BrowserLease, Engine, Error, Event, Tab, Window};
+use crate::sub_profile_check::SubProfileCheck;
+use jaal_engine::{
+    AgentOverlay, BrowserActionPhase, BrowserLease, Engine, Error, Event, Tab, Window,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,6 +26,8 @@ pub(crate) struct Check {
     held_id: Option<String>,
     restart_approval: bool,
     initial: Option<(Window, BrowserLease, bool)>,
+    sub_profile: Option<SubProfileCheck>,
+    agents: Option<AgentGuardCheck>,
 }
 
 impl Check {
@@ -45,38 +51,21 @@ impl Check {
                 held_id: None,
                 restart_approval: false,
                 initial: None,
+                sub_profile: None,
+                agents: None,
             })
     }
 
     pub(crate) fn on_event(&mut self, event: &Event) {
+        if let Some(jars) = &mut self.sub_profile {
+            check(jars.on_event(event));
+        }
+        if let Some(agents) = &mut self.agents {
+            agents.on_event(event);
+        }
         match event {
             Event::TabState(state) | Event::TabInserted(state) if !state.loading => {
-                if !self.started
-                    && state.url == self.first
-                    && state.title == "Browser service fixture"
-                {
-                    self.started = true;
-                    check(self.start(state.tab));
-                    if let Some(window) = state.window {
-                        check(self.start_initial(window, true));
-                    }
-                } else if state.url == self.next && state.title == "New fixture document" {
-                    let pending = self.navigating.borrow_mut().take();
-                    if let Some((lease, old_ref)) = pending {
-                        self.takeover = Some(lease);
-                        let engine = self.engine;
-                        check(engine.browser_snapshot(lease, move |result| {
-                            check(check_after_navigation(engine, lease, old_ref, result));
-                        }));
-                    }
-                } else if state.url == self.approval_url
-                    && state.title == "Browser approval fixture"
-                    && self.approval.is_none()
-                {
-                    check(self.start_approval(state.tab));
-                } else if state.url == self.approval_url && self.approval.is_some() {
-                    self.approval_fixture_command(state.window, &state.title);
-                }
+                self.on_page(state);
             }
             Event::BrowserLeasePaused(lease) if Some(*lease) == self.takeover => {
                 log(&format!("browser-service: paused {}", lease.epoch));
@@ -88,9 +77,39 @@ impl Check {
                     log("browser-service: error paused snapshot callback");
                 });
                 log(&format!("browser-service: paused snapshot {refused:?}"));
-                check(self.engine.browser_lease_end(*lease));
             }
-            Event::BrowserLeaseEnded(lease) if Some(*lease) == self.takeover => {
+            Event::BrowserAction(action)
+                if Some(action.lease) == self.takeover
+                    && action.phase == BrowserActionPhase::Dispatched =>
+            {
+                log(&format!("browser-service: live target {:?}", action.rect));
+            }
+            Event::BrowserUserEdit { lease, count }
+                if Some(*lease) == self.takeover && *count > 0 =>
+            {
+                let engine = self.engine;
+                let paused = *lease;
+                check(engine.browser_lease_changes(paused, move |result| {
+                    check(result.and_then(|changes| {
+                        log(&format!("browser-service: changes {changes}"));
+                        let resumed = engine.browser_lease_resume(paused)?;
+                        log(&format!("browser-service: resumed {}", resumed.epoch));
+                        let stale = engine.browser_snapshot(paused, |_| {
+                            log("browser-service: error stale snapshot callback");
+                        });
+                        log(&format!("browser-service: stale lease {stale:?}"));
+                        engine.browser_snapshot(resumed, move |result| {
+                            check(result.and_then(|snapshot| {
+                                log(&format!("browser-service: resumed snapshot {snapshot}"));
+                                engine.browser_lease_end(resumed)
+                            }))
+                        })
+                    }))
+                }));
+            }
+            Event::BrowserLeaseEnded(lease)
+                if self.takeover.is_some_and(|paused| paused.tab == lease.tab) =>
+            {
                 log(&format!("browser-service: ended {}", lease.epoch));
                 self.takeover = None;
                 check(self.engine.load(lease.tab, &self.approval_url));
@@ -131,6 +150,50 @@ impl Check {
                 log("browser-service: approval rearmed true");
             }
             _ => {}
+        }
+    }
+
+    fn on_page(&mut self, state: &jaal_engine::TabState) {
+        if !self.started && state.url == self.first && state.title == "Browser service fixture" {
+            self.started = true;
+            check(self.start(state.tab));
+            if let Some(window) = state.window {
+                check(self.start_initial(window, true));
+                let base = self.approval_url.trim_end_matches("/approval");
+                check(
+                    SubProfileCheck::start(self.engine, base, window)
+                        .map(|jars| self.sub_profile = Some(jars)),
+                );
+                check(
+                    AgentGuardCheck::start(self.engine, base, window)
+                        .map(|agents| self.agents = Some(agents)),
+                );
+            }
+        } else if state.url == self.next && state.title == "New fixture document" {
+            let pending = self.navigating.borrow_mut().take();
+            if let Some((lease, old_ref)) = pending {
+                self.takeover = Some(lease);
+                let engine = self.engine;
+                check(engine.browser_snapshot(lease, move |result| {
+                    check(check_after_navigation(engine, lease, old_ref, result));
+                }));
+            }
+        } else if state.url == self.next && state.title == "Start takeover batch" {
+            if let Some(lease) = self.takeover {
+                let engine = self.engine;
+                check(engine.browser_snapshot(lease, move |result| {
+                    check(
+                        result.and_then(|snapshot| start_takeover_batch(engine, lease, &snapshot)),
+                    );
+                }));
+            }
+        } else if state.url == self.approval_url
+            && state.title == "Browser approval fixture"
+            && self.approval.is_none()
+        {
+            check(self.start_approval(state.tab));
+        } else if state.url == self.approval_url && self.approval.is_some() {
+            self.approval_fixture_command(state.window, &state.title);
         }
     }
 
@@ -294,10 +357,42 @@ fn check_after_navigation(
                 engine.browser_snapshot(lease, move |result| {
                     check(result.map(|value| {
                         log(&format!("browser-service: before takeover {value}"));
-                        log(&format!("browser-service: armed {}", lease.epoch));
                     }));
                 })
             }));
+        },
+    )
+}
+
+fn start_takeover_batch(
+    engine: Engine,
+    lease: BrowserLease,
+    snapshot: &Value,
+) -> Result<(), Error> {
+    let click = find(snapshot, "button", "Takeover target")?;
+    let next = find(snapshot, "button", "Mark ready")?;
+    engine.browser_lease_set_overlay(
+        lease,
+        Some(AgentOverlay {
+            accent: 0xff5064dc,
+            on_accent: 0xffffffff,
+            wait: 0xffedac39,
+            wait_fill: 0x38edac39,
+            label: "Fixture",
+            dark: false,
+        }),
+    )?;
+    log(&format!("browser-service: armed {}", lease.epoch));
+    engine.browser_act(
+        lease,
+        &json!([
+            {"type": "click", "ref": click},
+            {"type": "click", "ref": next},
+        ]),
+        |result| {
+            check(result.map(|batch| {
+                log(&format!("browser-service: interrupted batch {batch}"));
+            }))
         },
     )
 }

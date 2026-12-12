@@ -2,11 +2,11 @@
 // engine archive.
 
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { displayVersion, jaalVersion } from "./lib";
-import { appName, archiveName, listFiles } from "./package";
+import { appName, archiveName, copyWindowsEngine, listFiles } from "./package";
 
 test("the archive name follows docs/engine.md", () => {
   expect(archiveName("156.0.8078.88", "3", "windows", "x64")).toBe("jaal-engine-156.0.8078.88-3-windows-x64");
@@ -36,6 +36,30 @@ test("every file is listed once, sorted, with forward slashes and its SHA-256", 
       { path: "chrome.exe", size: 0, sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
       { path: "locales/en-US.pak", size: 6, sha256: "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03" },
     ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Windows packaging preserves VMP signatures when present", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaal-package-vmp-"));
+  try {
+    const out = join(dir, "out");
+    const stage = join(dir, "stage");
+    mkdirSync(out);
+    mkdirSync(stage);
+    for (const name of ["chrome.exe", "chrome.dll", "chrome_elf.dll"]) {
+      writeFileSync(join(out, name), name);
+    }
+    const unsigned = copyWindowsEngine(out, stage);
+    expect(unsigned).not.toContain("chrome.exe.sig");
+    expect(unsigned).not.toContain("chrome.dll.sig");
+    for (const name of ["chrome.exe.sig", "chrome.dll.sig"]) {
+      writeFileSync(join(out, name), name);
+    }
+    copyWindowsEngine(out, stage);
+    expect(readFileSync(join(stage, "chrome.exe.sig"), "utf8")).toBe("chrome.exe.sig");
+    expect(readFileSync(join(stage, "chrome.dll.sig"), "utf8")).toBe("chrome.dll.sig");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,0 +1,87 @@
+diff --git a/chrome/browser/about_flags.cc b/chrome/browser/about_flags.cc
+index 5e0d881defc08d3abefc813719cdfb2e115e15fd..75e5a08a2474501e022d16940726089d8f0614a4 100644
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -433,11 +433,13 @@ namespace about_flags {
+ 
+ namespace {
+ 
+-const unsigned kOsAll = kOsMac | kOsWin | kOsLinux | kOsCrOS | kOsAndroid;
+-const unsigned kOsDesktop = kOsMac | kOsWin | kOsLinux | kOsCrOS;
++const unsigned kOsAll = kOsMac | kOsWin | kOsLinux;
++const unsigned kOsDesktop = kOsMac | kOsWin | kOsLinux;
++
++constexpr char kHeliumFlagFormattingSentinel[] = "dummy-flag-for-formatting";
+ 
+ #if defined(USE_AURA)
+-const unsigned kOsAura = kOsWin | kOsLinux | kOsCrOS;
++const unsigned kOsAura = kOsWin | kOsLinux;
+ #endif  // USE_AURA
+ 
+ #if defined(USE_AURA)
+@@ -5204,11 +5206,13 @@ constexpr char kEnterpriseIsolatedModeInternalName[] =
+     "force-enterprise-isolated-mode";
+ 
+ // When adding a new choice, add it to the end of the list.
++#include "chrome/browser/helium_flag_choices.h"
+ #include "chrome/browser/ungoogled_flag_choices.h"
+ #include "chrome/browser/bromite_flag_choices.h"
+ #include "chrome/browser/ungoogled_platform_flag_choices.h"
+ #include "chrome/browser/existing_switch_flag_choices.h"
+ const FeatureEntry kFeatureEntries[] = {
++#include "chrome/browser/helium_flag_entries.h"
+ #include "chrome/browser/ungoogled_flag_entries.h"
+ #include "chrome/browser/bromite_flag_entries.h"
+ #include "chrome/browser/ungoogled_platform_flag_entries.h"
+@@ -14375,6 +14379,10 @@ void GetStorage(Profile* profile, GetStorageCallback callback) {
+ 
+ bool ShouldSkipConditionalFeatureEntry(const flags_ui::FlagsStorage* storage,
+                                        const FeatureEntry& entry) {
++  if (std::string_view(entry.internal_name) == kHeliumFlagFormattingSentinel) {
++    return true;
++  }
++
+   version_info::Channel channel = chrome::GetChannel();
+ #if BUILDFLAG(IS_CHROMEOS)
+   // enable-ui-devtools is only available on for non Stable channels.
+diff --git a/chrome/browser/helium_flag_choices.h b/chrome/browser/helium_flag_choices.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..66ccf7bd570493a49aeff28d3b5dd222174b8833
+--- /dev/null
++++ b/chrome/browser/helium_flag_choices.h
+@@ -0,0 +1,16 @@
++// Copyright 2025 The Helium Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_HELIUM_FLAG_CHOICES_H_
++#define CHROME_BROWSER_HELIUM_FLAG_CHOICES_H_
++
++#include "chrome/browser/channel_selection.h"
++#include "components/webui/flags/feature_entry.h"
++
++namespace helium {
++using namespace ::helium;
++
++}  // namespace helium
++
++#endif /* CHROME_BROWSER_HELIUM_FLAG_CHOICES_H_ */
+diff --git a/chrome/browser/helium_flag_entries.h b/chrome/browser/helium_flag_entries.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f91fae57f0d2914c94e6d0b5c2df55de909d6711
+--- /dev/null
++++ b/chrome/browser/helium_flag_entries.h
+@@ -0,0 +1,13 @@
++// Copyright 2025 The Helium Authors
++// You can use, redistribute, and/or modify this source code under
++// the terms of the GPL-3.0 license that can be found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_HELIUM_FLAG_ENTRIES_H_
++#define CHROME_BROWSER_HELIUM_FLAG_ENTRIES_H_
++{kHeliumFlagFormattingSentinel, "", "", flags_ui::kFlagInfrastructure,
++ SINGLE_VALUE_TYPE("")},
++    // core
++    // core/network
++    // ui
++    // platform
++#endif  // CHROME_BROWSER_HELIUM_FLAG_ENTRIES_H_

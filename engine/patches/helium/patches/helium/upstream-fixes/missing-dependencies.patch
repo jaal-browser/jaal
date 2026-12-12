@@ -1,0 +1,72 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index aa8b16f4672e959e35facc0796b1502d7bc1536b..240f523df2c7dda71c0563103385a9ee83add23e 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -364,6 +364,7 @@
+ #include "content/public/browser/internal_webui_config.h"
+ #include "content/public/browser/isolated_web_apps_policy.h"
+ #include "content/public/browser/legacy_tech_cookie_issue_details.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/network_service_instance.h"
+ #include "content/public/browser/permission_controller.h"
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index bd3a172183d755d0ba68d5e863c6c8156f504d8f..8194fc116b2cbc8cf785ae078ae7afaee744ce9f 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -1061,6 +1061,7 @@ source_set("extensions") {
+       "//components/resources",
+       "//components/safe_browsing:buildflags",
+       "//components/safe_browsing/content/browser/web_ui",
++      "//components/safe_browsing/content/common/proto:download_file_types_proto",
+       "//components/safe_browsing/core/common/proto:csd_proto",
+       "//components/search_engines",
+       "//components/services/unzip/public/cpp",
+diff --git a/chrome/common/BUILD.gn b/chrome/common/BUILD.gn
+index 582f9b21931b8bbb7a95d887a18036ba9609bacb..fef7b849f23ad0533e316e0d752ab60c27fbbf28 100644
+--- a/chrome/common/BUILD.gn
++++ b/chrome/common/BUILD.gn
+@@ -552,6 +552,7 @@ static_library("url_constants") {
+     "//components/optimization_guide/optimization_guide_internals/webui:url_constants",
+     "//components/password_manager/content/common",
+     "//components/safe_browsing/core/common",
++    "//components/supervised_user/core/common:buildflags",
+     "//device/vr/buildflags",
+   ]
+ 
+diff --git a/components/component_updater/installer_policies/BUILD.gn b/components/component_updater/installer_policies/BUILD.gn
+index 645f1457832ace2c40cc8324809cf17bf22c0bb0..8103fed334fed264044b89d2c247030c3f0fa9e4 100644
+--- a/components/component_updater/installer_policies/BUILD.gn
++++ b/components/component_updater/installer_policies/BUILD.gn
+@@ -42,6 +42,7 @@ static_library("installer_policies_no_content_deps") {
+     "//components/update_client",
+     "//mojo/public/cpp/base:protobuf_support",
+     "//services/network/public/cpp",
++    "//third_party/re2",
+   ]
+ 
+   # Disallow depending on content.
+diff --git a/components/contextual_tasks/internal/BUILD.gn b/components/contextual_tasks/internal/BUILD.gn
+index 38219ba6ece536b6ab93d4e0adc11d42f113f066..eb59acf8c62ec794f5d2960797913b16f6ec5854 100644
+--- a/components/contextual_tasks/internal/BUILD.gn
++++ b/components/contextual_tasks/internal/BUILD.gn
+@@ -51,6 +51,7 @@ source_set("internal") {
+     "//components/sync/model",
+     "//components/url_formatter",
+     "//net",
++    "//third_party/re2",
+     "//ui/gfx",
+     "//url",
+   ]
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+index 3162721b67d5b744c2c1d7021656a862eea2c2c5..cc625b9ce37dd39f94fc91af94605428dee46214 100644
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -157,6 +157,7 @@ source_set("browser") {
+     "//components/file_access",
+     "//components/filename_generation",
+     "//components/input",
++    "//components/lens:buildflags",
+     "//components/language/core/common",
+     "//components/language_detection/content/common",
+     "//components/link_header_util",

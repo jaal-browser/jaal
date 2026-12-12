@@ -174,6 +174,11 @@ impl Vault {
     /// which goes through without a card; the tab's first held write after
     /// a fill uses that up either way. A filled tab's card shows no values.
     pub fn held_write(&mut self, tab: Tab, approval: &mut Value, now: std::time::Instant) -> bool {
+        // A download or an upload never goes through by itself, whatever the
+        // page names the file, and the user judges it by that name.
+        if matches!(approval["kind"].as_str(), Some("download" | "upload")) {
+            return false;
+        }
         if let Some(submit) = self.submit.take_if(|submit| submit.tab == tab)
             && submit.covers(approval, now)
         {

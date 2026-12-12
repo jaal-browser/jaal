@@ -78,7 +78,13 @@ try {
 // `git checkout <lock> -- <path>` used to leave it. A file only a patch
 // creates stays untracked.
 const tracked = resetPaths.filter((path) => stock.has(path));
-if (tracked.length > 0) run(["git", "--literal-pathspecs", "reset", "-q", lock().commit, "--", ...tracked], src);
+// The paths go through stdin: with Helium's patches they pass Windows'
+// 32,767-character command line limit.
+if (tracked.length > 0) {
+  run(["git", "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul", lock().commit], src, {
+    input: tracked.join("\0"),
+  });
+}
 savePaths(paths);
 console.log(`patched files: ${written} written, ${removed} removed, ${resetPaths.length - written - removed} unchanged`);
 

@@ -31,6 +31,7 @@ if (!existsSync(join(import.meta.dir, "..", "node_modules", "typescript"))) {
 }
 
 const [mode, base = "origin/main"] = process.argv.slice(2);
+await run([process.execPath, "engine/scripts/helium.ts", "--check"]);
 if (mode === "--changed") {
   await run([process.execPath, "scripts/slop.ts"]);
   await run([process.execPath, "run", "tsc", "-p", "."]);

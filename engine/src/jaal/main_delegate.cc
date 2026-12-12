@@ -24,7 +24,10 @@
 #include "chrome/common/chrome_switches.h"
 #include "content/public/common/content_switches.h"
 #include "jaal/browser_approval_navigation.h"
+#include "jaal/adblock.h"
+#include "jaal/agent_files.h"
 #include "jaal/browser_window.h"
+#include "jaal/download_hold.h"
 #include "jaal/engine.h"
 #include "jaal/hooks.h"
 #include "jaal/public/jaal_engine.h"
@@ -32,11 +35,29 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
+#if BUILDFLAG(IS_WIN)
+#include "ui/views/win/hwnd_util.h"
+#endif
+
 #if BUILDFLAG(IS_MAC)
 #include "base/apple/bundle_locations.h"
 #endif
 
 namespace jaal {
+
+#if BUILDFLAG(IS_WIN)
+void JaalBrowserWindow::OnPageInputWindowPlaced(aura::Window* page) {
+  views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(page);
+  if (!widget) {
+    return;
+  }
+  auto* window = static_cast<JaalBrowserWindow*>(
+      widget->GetNativeWindowProperty(kJaalBrowserWindowKey));
+  if (window) {
+    window->RaiseAttachedViewsLater();
+  }
+}
+#endif
 
 namespace {
 
@@ -62,8 +83,15 @@ std::unique_ptr<BrowserWindow, BrowserWindowDeleter> CreateJaalBrowserWindow(
   if (browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
     return nullptr;
   }
-  return std::unique_ptr<BrowserWindow, BrowserWindowDeleter>(
+  auto window = std::unique_ptr<BrowserWindow, BrowserWindowDeleter>(
       new JaalBrowserWindow(browser));
+#if BUILDFLAG(IS_WIN)
+  if (g_jaal_set_taskbar_identity) {
+    g_jaal_set_taskbar_identity(
+        views::HWNDForNativeWindow(window->GetNativeWindow()));
+  }
+#endif
+  return window;
 }
 
 // Whether a closing window joins the closed tabs that Ctrl+Shift+T reopens.
@@ -154,17 +182,27 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     command_line->AppendSwitch(switches::kNoFirstRun);
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
     command_line->AppendSwitch(switches::kNoStartupWindow);
+    // Chromium deletes visits older than 90 days and refuses to add older
+    // ones, so history imported from Arc or Zen would lose its old pages.
+    // The switch comes from ungoogled-chromium's
+    // add-flag-to-disable-local-history-expiration.patch.
+    command_line->AppendSwitch("keep-old-history");
 
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
 #if BUILDFLAG(IS_WIN)
     g_jaal_process_shell_launch = &ProcessShellLaunch;
+    g_jaal_page_input_window_placed = &JaalBrowserWindow::OnPageInputWindowPlaced;
 #endif
     g_jaal_skip_extension_post_install_dialog = true;
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
     g_jaal_navigation_throttle = &RegisterBrowserApprovalNavigation;
+    content::g_jaal_hold_download = &HoldAgentDownload;
+    g_jaal_run_file_chooser = &RunAgentFileChooser;
+    g_jaal_refuse_file_picker = &RefuseAgentFilePicker;
     g_jaal_autoplay_flags = &AutoplayFlagsForNavigation;
+    g_jaal_add_component_extensions = &AddBundledExtension;
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }
@@ -207,6 +245,12 @@ std::optional<int> JaalMainDelegate::PreBrowserMain() {
                << abi_major() << "; this engine is " << JAAL_ENGINE_ABI_MAJOR;
     return kExitUiLibraryAbiMismatch;
   }
+#if BUILDFLAG(IS_WIN)
+  // Older UI DLLs still use the first-window path in the UI.
+  g_jaal_set_taskbar_identity = reinterpret_cast<JaalSetTaskbarIdentityHook>(
+      base::GetFunctionPointerFromNativeLibrary(
+          g_ui_library, "jaal_ui_set_taskbar_identity"));
+#endif
   return std::nullopt;
 }
 

@@ -4,12 +4,13 @@
 // site. Approving there needs Windows Hello, a person, so the second launch
 // sets the login to "Always allow" and the engine fills and submits the
 // form itself. The check proves the password reaches the page's form POST
-// and no tool result, UI log, AI store or vault log.
+// and no tool result, UI log, AI store or vault log, then saves Settings ›
+// Passwords › Agent access and Agent activity with that login on them.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, SKIP_SETUP, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
-  stopTree, topLevel, waitFor, watchForeground,
+  sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -155,6 +156,42 @@ async function ask(theme: "light" | "dark", sidecar: string, profile: string): P
   }
 }
 
+type Run = Awaited<ReturnType<typeof launch>>;
+
+/** Opens Settings from the command bar and saves both Agent access pages. */
+async function agentPages(run: Run, theme: "light" | "dark") {
+  const baseline = new Set(run.views().map((view) => view.hwnd));
+  const before = readLog(run.log).length;
+  run.click(run.sidebar.hwnd, 68, 156);
+  const bar = await waitFor("command bar", 8_000, () =>
+    run.views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(run.log, run.scale)) < 4));
+  ps("postchars", bar.hwnd, "jaal://settings");
+  ps("postkey", bar.hwnd, "enter");
+  await waitFor("Settings", 10_000, () => readLog(run.log).slice(before).includes("ui: settings opened"));
+  const settings = await waitFor("the settings view", 8_000, () =>
+    run.views().find((view) => !baseline.has(view.hwnd) && view.rect.right - view.rect.left > 600 * run.scale));
+  // Targets are logged in the view's own pixels; click the latest frame.
+  const click = async (target: string, after: number) => {
+    const line = await waitFor(target, 8_000, () => readLog(run.log).slice(after).split(/\r?\n/)
+      .findLast((entry) => entry.startsWith(`ui: settings target ${target} `)));
+    const [x0, y0, x1, y1] = line.split(" ").slice(-4).map(Number);
+    ps("postclick", settings.hwnd, Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2));
+  };
+  const shots: string[] = [];
+  for (const page of ["Access", "Activity"] as const) {
+    const opened = readLog(run.log).length;
+    await click("section-Passwords", before);
+    await click(`run-Agent${page}`, opened);
+    await waitFor(`Agent ${page.toLowerCase()}`, 8_000, () =>
+      readLog(run.log).slice(opened).includes(`ui: settings target vault-${page} `));
+    await sleep(300);
+    const file = join(run.artifacts, `vault-agent-${page.toLowerCase()}-${theme}.png`);
+    ps("print", run.main.hwnd, file);
+    shots.push(file);
+  }
+  record(`Settings shows agent access and activity (${theme})`, true, shots.join(", "));
+}
+
 /**
  * The same login set to "Always allow" in Settings › Agent access, as the
  * user would: the agent's sign_in fills and submits with no prompt.
@@ -183,6 +220,7 @@ async function allowed(theme: "light" | "dark", sidecar: string, profile: string
     ];
     record(`no tool result or log holds the password (${theme})`, leaked.length === 0,
       leaked.length ? `found in ${[...new Set(leaked)].join(", ")}` : run.toolLog);
+    await agentPages(run, theme);
   } finally {
     await run.stop();
   }

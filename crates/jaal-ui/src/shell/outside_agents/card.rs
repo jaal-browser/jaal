@@ -69,10 +69,18 @@ impl Shell {
                                     .id(title)
                                     .cursor_pointer()
                                     .rounded(px(6.))
+                                    .relative()
                                     .p(px(5.))
                                     .bg(theme.fill)
                                     .hover(|style| style.bg(theme.fill_hover))
                                     .child(title)
+                                    .children(crate::thread_browser_view::fixture_target(
+                                        if approve {
+                                            "task-approve"
+                                        } else {
+                                            "task-refuse"
+                                        },
+                                    ))
                                     .on_click(cx.listener(move |shell, _, _, cx| {
                                         shell.decide_outside_task(approve, cx)
                                     }))

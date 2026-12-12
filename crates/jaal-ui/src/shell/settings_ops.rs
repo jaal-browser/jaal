@@ -198,7 +198,7 @@ impl Shell {
     }
 
     fn settings_snapshot(&self) -> Snapshot {
-        let vault = self.vault_settings();
+        let vault = self.vault_settings(self.own_vault_profile());
         Snapshot {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),

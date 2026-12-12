@@ -5,17 +5,19 @@
 
 pub(crate) mod grants;
 pub(crate) mod log;
+pub(crate) mod onepassword;
 pub(crate) mod seal;
 pub(crate) mod status;
 pub(crate) mod submit;
 
 use std::path::Path;
 
-use jaal_engine::{Tab, VaultAccount};
+use jaal_engine::{Tab, VaultAccount, VaultLogin};
 use serde_json::Value;
 
-pub(crate) use grants::{Decision, Grants, Policy, Request, Scope};
+pub(crate) use grants::{Access, Decision, Grant, Grants, Policy, Request, Scope};
 pub(crate) use log::{Entry, Kind, Log};
+pub(crate) use onepassword::OnePassword;
 pub(crate) use seal::Seals;
 pub(crate) use status::Status;
 
@@ -33,13 +35,21 @@ pub(crate) enum Plan {
 /// Shortcuts that would copy a filled secret out of its field.
 const CLIPBOARD_KEYS: &[&str] = &["c", "x", "v", "insert"];
 
-/// The app's half of the vault, one per browser window's profile.
+/// The folder of the profile outside agents work in (agent_window.cc). A
+/// request from one names it as `Jaal Agent:<pairing>`, so a grant given to
+/// one pairing never covers another.
+pub(crate) const AGENT_PROFILE: &str = "Jaal Agent";
+
+/// The app's half of the vault, one per browser window.
 pub(crate) struct Vault {
+    /// The user's own profile.
     pub grants: Grants,
+    /// The Agent profile, which has its own logins.
+    pub agent_grants: Grants,
     pub seals: Seals,
     pub log: Log,
-    /// Set by the engine's lock event or "Lock now"; cleared when Windows
-    /// Hello confirms the user.
+    /// Set by the engine's lock event or "Lock now", for both profiles;
+    /// cleared when Windows Hello confirms the user.
     pub locked: bool,
     /// The submit a fill just started, until the tab's next held write.
     pub submit: Option<submit::Submit>,
@@ -52,11 +62,73 @@ impl Vault {
             grants: profile.map_or_else(Grants::default, |profile| {
                 Grants::load(Grants::path(profile))
             }),
+            agent_grants: profile.and_then(Path::parent).map_or_else(
+                || Grants::empty(Access::AGENT, None),
+                |user_data| {
+                    Grants::load_with(Grants::path(&user_data.join(AGENT_PROFILE)), Access::AGENT)
+                },
+            ),
             seals: Seals::default(),
             log: profile.map_or_else(Log::in_memory, |profile| Log::open(Log::path(profile), now)),
             locked: false,
             submit: None,
         }
+    }
+
+    /// The rules of the profile a request or a login belongs to.
+    pub fn rules(&self, profile: &str) -> &Grants {
+        if profile.starts_with(AGENT_PROFILE) {
+            &self.agent_grants
+        } else {
+            &self.grants
+        }
+    }
+
+    pub fn rules_mut(&mut self, profile: &str) -> &mut Grants {
+        if profile.starts_with(AGENT_PROFILE) {
+            &mut self.agent_grants
+        } else {
+            &mut self.grants
+        }
+    }
+
+    /// Ends grants in both profiles and logs each one.
+    pub fn end(&mut self, status: Option<Status>, ends: impl Fn(&mut Grants) -> Vec<Grant>) {
+        let ended: Vec<_> = [&mut self.grants, &mut self.agent_grants]
+            .into_iter()
+            .flat_map(ends)
+            .collect();
+        self.log_ended(status, ended);
+    }
+
+    pub fn log_ended(&mut self, status: Option<Status>, ended: Vec<Grant>) {
+        let now = now();
+        for grant in ended {
+            self.log.append(Entry {
+                at: now,
+                kind: Kind::GrantEnded,
+                agent: grant.agent,
+                site: grant.origin,
+                account: None,
+                status,
+                scope: Some(grant.scope),
+                thread: (!grant.thread.is_empty()).then_some(grant.thread),
+            });
+        }
+    }
+
+    /// Ends the grants that ran out, and those of logins the user changed or
+    /// deleted since. Run it before [`Vault::plan`].
+    pub fn recheck(
+        &mut self,
+        profile: &str,
+        accounts: &[VaultAccount],
+        logins: Option<&[VaultLogin]>,
+    ) {
+        let now = now();
+        self.end(None, |grants| grants.lapse(now));
+        let changed = self.rules_mut(profile).recheck(accounts, logins);
+        self.log_ended(None, changed);
     }
 
     /// Whether a tool call may reach the engine at all. The error is the
@@ -121,6 +193,9 @@ impl Vault {
         accounts: &[VaultAccount],
         hint: Option<&str>,
     ) -> Plan {
+        if !self.rules(request.profile).access().enabled {
+            return Plan::Refuse(Status::Denied);
+        }
         if self.locked {
             return Plan::Refuse(Status::Locked);
         }
@@ -150,7 +225,7 @@ impl Vault {
                 account: &accounts[index].id,
                 ..request.clone()
             };
-            match self.grants.decide(&one) {
+            match self.rules_mut(request.profile).decide(&one) {
                 Decision::Allow => allowed.push(index),
                 Decision::Ask => asked.push(index),
                 Decision::Deny => {}
@@ -170,22 +245,9 @@ impl Vault {
     /// The vault locked: shorter grants end and every tab stays sealed.
     pub fn lock(&mut self, agent: &str) {
         self.locked = true;
-        let ended = self.grants.locked();
-        let now = now();
-        for grant in ended {
-            self.log.append(Entry {
-                at: now,
-                kind: Kind::GrantEnded,
-                agent: grant.agent,
-                site: grant.origin,
-                account: None,
-                status: Some(Status::Locked),
-                scope: Some(grant.scope),
-                thread: (!grant.thread.is_empty()).then_some(grant.thread),
-            });
-        }
+        self.end(Some(Status::Locked), Grants::locked);
         self.log.append(Entry {
-            at: now,
+            at: now(),
             kind: Kind::Locked,
             agent: agent.to_owned(),
             site: String::new(),

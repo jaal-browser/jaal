@@ -50,17 +50,23 @@ impl Shell {
     /// screenshot goes as it is: the seal refuses one of a filled tab, and a
     /// random match would break any other.
     pub(super) fn hide_secrets_in_reply(&self, frame: &Value, response: &mut Value) {
-        let run = frame["runId"].as_str();
-        let outside = run.and_then(|run| self.thread_browser.runs.get(run)?.outside.as_ref());
-        let Some(outside) = outside else { return };
+        let Some(pairing) = self.outside_pairing_of(frame) else {
+            return;
+        };
         if frame["call"]["method"] == "screenshot" {
             return;
         }
         for part in ["value", "error"] {
             if let Some(part) = response.get_mut(part) {
-                self.hide_outside_secrets(&outside.pairing, part);
+                self.hide_outside_secrets(&pairing, part);
             }
         }
+    }
+
+    /// The pairing whose run sent `frame`, or None for a built-in thread.
+    pub(in crate::shell) fn outside_pairing_of(&self, frame: &Value) -> Option<String> {
+        let run = self.thread_browser.runs.get(frame["runId"].as_str()?)?;
+        Some(run.outside.as_ref()?.pairing.clone())
     }
 
     pub(super) fn hide_secrets_in_receipt(

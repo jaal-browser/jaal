@@ -1,4 +1,5 @@
 mod providers;
+pub(super) mod tools;
 
 use gpui::{AnyElement, Context, div, prelude::*, px, svg};
 use jaal_engine::ViewOptions;
@@ -109,7 +110,7 @@ impl Shell {
                 crate::activate(window);
                 this.settings_view = Some(Hosted::inline(view));
                 log(&format!("ui: settings opened ({section:?})"));
-                this.sync_vault_picker(cx);
+                this.sync_over_tabs(cx);
                 cx.notify();
             });
         } else if let Ok(handle) = cx.open_window(child_window_options(900, 640), |window, cx| {
@@ -128,7 +129,7 @@ impl Shell {
             if let Ok(Ok(view)) = attached {
                 self.settings_view = Hosted::attached(handle, view, cx);
                 log(&format!("ui: settings opened ({section:?})"));
-                self.sync_vault_picker(cx);
+                self.sync_over_tabs(cx);
             } else {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 log("ui: could not attach settings");
@@ -143,7 +144,7 @@ impl Shell {
             self.close_view_on_tab_activation = false;
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
-            self.sync_vault_picker(cx);
+            self.sync_over_tabs(cx);
             // Only the user's own close answers a waiting Ask. A close caused by
             // a tab, the Library or a "Get it" link opening leaves it waiting.
             if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
@@ -223,8 +224,13 @@ impl Shell {
             ai: AiSnapshot {
                 settings: self.settings.ai.clone(),
                 providers: self.providers.clone(),
-                busy: self.provider_busy.clone(),
-                checking: self.provider_checking,
+                busy: self.checks.provider_busy.clone(),
+                checking: self.checks.provider_checking,
+                tools: self.checks.tools.clone(),
+                skills: self.checks.skills.clone(),
+                tools_checking: self.checks.tools_checking,
+                tools_busy: self.checks.tools_busy.clone(),
+                spaces: self.ai_spaces(),
             },
             vault,
         }
@@ -331,9 +337,8 @@ impl Shell {
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
             AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
-            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
-                Control::Ai
-            }
+            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiSkills | AiAgents | AiSites
+            | AiData => Control::Ai,
             Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
                 self.rewind_control(id)
             }

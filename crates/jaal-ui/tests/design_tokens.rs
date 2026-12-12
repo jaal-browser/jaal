@@ -37,7 +37,7 @@ const DEBT: &[(&str, usize)] = &[
     // The address field, moved out of shell.rs with its 12.5 px and medium
     // host.
     ("shell/address_view.rs", 2),
-    ("shell/drag_view.rs", 5),
+    ("shell/drag_view.rs", 2),
     // The Library's address matches the address field's 12.5 px.
     ("shell/library_button.rs", 1),
     ("shell/media_view.rs", 3),

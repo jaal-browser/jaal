@@ -1,4 +1,6 @@
 // Drivers and instances follow T3 Code's provider model. See third_party/t3code.
+import type { McpServerConfig } from "./mcp";
+
 export type Terminal = "completed" | "interrupted" | "cancelled" | "failed";
 /** Why a turn failed, so the thread can say what to do: wait for the reset, or sign in. */
 export type ErrorKind = "usage_limit" | "auth" | "provider";
@@ -47,8 +49,11 @@ export interface ProviderDriver {
     /** Codex's fast service tier, picked in the thread's model picker. */
     fast?: boolean;
     browserMcpUrl?: string;
+    /** The user's servers for this thread, values filled in, plus jaal-skills. */
+    mcpServers?: [string, McpServerConfig][];
     smallJob?: boolean;
-    /** Replaces a small job's tab-sorting instructions, such as for thread titles. */
+    /** In a thread, lines added to its instructions: the skills it can load. In a
+     * small job, what replaces its tab-sorting instructions, such as for titles. */
     instructions?: string;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;

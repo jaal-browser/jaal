@@ -1,6 +1,15 @@
-use std::{env, fs, io, path::Path, process::ExitCode};
+use std::{
+    env, fs, io,
+    path::Path,
+    process::ExitCode,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
-use jaal_cli::{Request, call, call_as, call_with_id, serve_mcp, tools};
+use jaal_cli::{
+    CallError, Request, TaskEnd, call, callers::Origin, console, secrets, serve_mcp, tools,
+    wait_for_task,
+};
 use serde_json::{Value, json};
 
 const HELP: &str = "+Use jaal from a local coding agent.
@@ -16,17 +25,37 @@ Usage:
   jaal screenshot TAB
   jaal sign_in TAB
   jaal request_takeover TAB
-  jaal session list | steer ID TEXT | stop ID
-  jaal exec TASK
+  jaal exec TASK [--json] [--timeout SECONDS] [--session ID] [--title TITLE]
+  jaal session resume ID TEXT [--json] [--timeout SECONDS] [--title TITLE]
+  jaal session list | inspect ID | stop ID | archive ID
+  jaal session steer ID TEXT | queue ID TEXT
+  jaal secret set NAME [--host HOST]    (the value comes from standard input)
+  jaal secret list | clear [NAME]
+  jaal guide
   jaal mcp
   jaal skills install --target claude-code|codex
   jaal --help
 ";
 
+/// How much longer than `--timeout` the CLI waits for jaal's `running`.
+const ANSWER_GRACE: Duration = Duration::from_secs(3);
+
 #[derive(Debug, PartialEq)]
 enum Command {
     Help,
+    Guide,
     Browser(Request),
+    Exec {
+        task: String,
+        session: Option<String>,
+        timeout: Option<Duration>,
+        title: Option<String>,
+        json: bool,
+    },
+    SetSecret {
+        name: String,
+        host: Option<String>,
+    },
     Mcp,
     Install(&'static str),
 }
@@ -34,9 +63,13 @@ enum Command {
 fn parse(args: &[&str]) -> Result<Command, String> {
     let request = match args {
         [] | ["--help" | "-h" | "help"] => return Ok(Command::Help),
+        ["guide"] => return Ok(Command::Guide),
         ["mcp"] => return Ok(Command::Mcp),
+        ["exec", rest @ ..] => return parse_exec(rest, None),
+        ["session", "resume", session, rest @ ..] => return parse_exec(rest, Some(session)),
         ["skills", "install", "--target", "claude-code"] => return Ok(Command::Install(".claude")),
         ["skills", "install", "--target", "codex"] => return Ok(Command::Install(".codex")),
+        ["secret", rest @ ..] => return parse_secret(rest),
         ["status"] => Request::Status {},
         ["session", "list"] => Request::SessionList {},
         ["session", "steer", session, text] => Request::SessionSteer {
@@ -46,8 +79,16 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         ["session", "stop", session] => Request::SessionStop {
             session: (*session).into(),
         },
-        ["exec", task] => Request::Exec {
-            task: (*task).into(),
+        ["session", "inspect", session] => Request::SessionInspect {
+            session: (*session).into(),
+            run: None,
+        },
+        ["session", "archive", session] => Request::SessionArchive {
+            session: (*session).into(),
+        },
+        ["session", "queue", session, text] => Request::SessionQueue {
+            session: (*session).into(),
+            text: (*text).into(),
         },
         ["tabs"] => tool("tabs", json!({})),
         ["tabs", attach] => tool("tabs", json!({"attach": attach})),
@@ -68,6 +109,105 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         _ => return Err("Invalid command. Run jaal --help".into()),
     };
     Ok(Command::Browser(request))
+}
+
+/// A value given as an argument would stay in the shell's history, so no
+/// message here repeats what was typed.
+fn parse_secret(args: &[&str]) -> Result<Command, String> {
+    let set = |name: &str, host: Option<&str>| {
+        secrets::valid_name(name)?;
+        Ok::<_, &str>(Command::SetSecret {
+            name: name.to_owned(),
+            host: host.map(secrets::valid_host).transpose()?,
+        })
+    };
+    match args {
+        ["set", "--host", host, name] | ["set", name, "--host", host] => set(name, Some(host)),
+        ["set", name] => set(name, None),
+        ["set", ..] => Err("Give secret set a name, and the value on standard input"),
+        ["list"] => Ok(Command::Browser(Request::SecretList {})),
+        ["clear"] => Ok(Command::Browser(Request::SecretClear { name: None })),
+        ["clear", name] => secrets::valid_name(name).map(|()| {
+            Command::Browser(Request::SecretClear {
+                name: Some((*name).to_owned()),
+            })
+        }),
+        _ => Err("Invalid secret command. Run jaal --help"),
+    }
+    .map_err(str::to_owned)
+}
+
+/// `exec`'s arguments, or `session resume`'s after its session ID.
+fn parse_exec(args: &[&str], resume: Option<&str>) -> Result<Command, String> {
+    let mut session = resume.map(str::to_owned);
+    let (mut task, mut timeout, mut title, mut json) = (None, None, None, false);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match *arg {
+            "--json" if !json => json = true,
+            "--session" if session.is_none() => {
+                session = Some(
+                    args.next()
+                        .ok_or("--session needs a session ID")?
+                        .to_string(),
+                );
+            }
+            "--title" if title.is_none() => {
+                title = Some(args.next().ok_or("--title needs a title")?.to_string());
+            }
+            "--timeout" if timeout.is_none() => {
+                let seconds = args
+                    .next()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .filter(|seconds| *seconds > 0)
+                    .ok_or("--timeout needs a whole number of seconds")?;
+                timeout = Some(Duration::from_secs(seconds));
+            }
+            "--" if task.is_none() => task = args.next().map(|task| (*task).to_owned()),
+            // A task may open with Markdown front matter, so only one word
+            // is an option.
+            flag if flag.starts_with("--") && !flag.contains(char::is_whitespace) => {
+                return Err(format!("Unknown exec option {flag}"));
+            }
+            text if task.is_none() => task = Some(text.to_owned()),
+            _ => return Err("Give exec one task. Quote it if it has spaces".into()),
+        }
+    }
+    Ok(Command::Exec {
+        task: task.ok_or("Give exec a task")?,
+        session,
+        timeout,
+        title,
+        json,
+    })
+}
+
+/// Prints an `exec` result: the answer alone, or the whole reply with
+/// `--json`.
+fn print_task(reply: &Value, json: bool) -> TaskEnd {
+    let end = TaskEnd::of(reply);
+    let session = reply["session"].as_str().unwrap_or_default();
+    match (json, end) {
+        (true, _) => println!("{reply}"),
+        (false, TaskEnd::Finished) => println!("{}", reply["text"].as_str().unwrap_or_default()),
+        (false, TaskEnd::StillRunning) => {
+            match reply["error"].as_str() {
+                Some(error) => eprintln!("jaal: lost contact with the task: {error}"),
+                None => eprintln!("jaal: still running"),
+            }
+            if session.is_empty() {
+                eprintln!("It may have started. Check jaal session list before you send it again");
+            } else {
+                eprintln!("Follow it with jaal session inspect {session}");
+            }
+        }
+        (false, TaskEnd::Failed) => {
+            let status = reply["status"].as_str().unwrap_or("failed");
+            let error = reply["error"].as_str().unwrap_or_default();
+            eprintln!("jaal: task {status}. {error}");
+        }
+    }
+    end
 }
 
 fn tool(name: &str, mut arguments: Value) -> Request {
@@ -101,7 +241,10 @@ fn install(home: &Path, target: &str) -> io::Result<()> {
             if fs::read_to_string(&path)? != content {
                 return Err(io::Error::new(
                     error.kind(),
-                    format!("{} already exists", path.display()),
+                    format!(
+                        "{} already exists with other content. Delete it to install this version",
+                        path.display()
+                    ),
                 ));
             }
         }
@@ -111,8 +254,89 @@ fn install(home: &Path, target: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn run(command: Command) -> Result<(), String> {
+fn request_id() -> Result<Option<String>, String> {
+    match env::var("JAAL_REQUEST_ID") {
+        Ok(id) => Ok(Some(id)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn origin() -> Origin {
+    Origin::from_env(|key| env::var(key).ok())
+}
+
+/// An MCP host that gives no conversation ID gets one per `jaal mcp`.
+fn mcp_origin() -> Origin {
+    let mut origin = origin();
+    origin.conversation.get_or_insert_with(|| {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("mcp-{}-{}", std::process::id(), started.as_nanos())
+    });
+    origin
+}
+
+/// A call that stops waiting after `limit`. jaal answers within `exec`'s own
+/// timeout unless it waits for the user to approve the task.
+fn call_within(
+    request: Request,
+    id: Option<String>,
+    origin: &Origin,
+    limit: Option<Duration>,
+) -> Result<Value, CallError> {
+    let Some(limit) = limit else {
+        return call(request, id, origin);
+    };
+    let (send, receive) = mpsc::channel();
+    let origin = origin.clone();
+    std::thread::spawn(move || send.send(call(request, id, &origin)));
+    receive.recv_timeout(limit).unwrap_or_else(|_| {
+        Err(CallError::NoAnswer(
+            "no answer yet. jaal may be asking the user to approve the task".into(),
+        ))
+    })
+}
+
+fn run(command: Command) -> Result<u8, String> {
     match command {
+        Command::Guide => print!("{}", include_str!("guide.md")),
+        Command::Exec {
+            task,
+            session,
+            timeout,
+            title,
+            json,
+        } => {
+            let mut id = request_id()?;
+            let mut origin = origin();
+            origin.session_title = title.or(origin.session_title);
+            let limit = timeout.map(|timeout| timeout.saturating_add(ANSWER_GRACE));
+            if limit.is_some() {
+                // Pairing takes as long as the user does, and leaving early
+                // would lose the credential. This call waits for it.
+                call(Request::SessionList {}, None, &origin).map_err(|error| error.to_string())?;
+            }
+            let start = Instant::now();
+            let result = wait_for_task(
+                |request| call_within(request, id.take(), &origin, limit),
+                task,
+                session,
+                timeout,
+                |pause| {
+                    std::thread::sleep(pause);
+                    start.elapsed()
+                },
+            );
+            let reply = match result {
+                Err(error) if json => json!({
+                    "session":null, "run":null, "status":"failed", "text":"", "error":error,
+                }),
+                result => result?,
+            };
+            return Ok(print_task(&reply, json).code());
+        }
         Command::Help => {
             print!("{HELP}\nBrowser tools\n");
             if let Some(list) = tools().as_array() {
@@ -124,16 +348,25 @@ fn run(command: Command) -> Result<(), String> {
             }
         }
         Command::Browser(request) => {
-            let result = match env::var("JAAL_REQUEST_ID") {
-                Ok(id) => call_with_id(request, id),
-                Err(env::VarError::NotPresent) => call(request),
-                Err(error) => return Err(error.to_string()),
-            };
-            println!("{}", result?);
+            let value =
+                call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
+            println!("{value}");
+        }
+        Command::SetSecret { name, host } => {
+            let value = console::read_secret(&name)?;
+            let request = Request::SecretSet { name, host, value };
+            let value =
+                call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
+            println!("{value}");
         }
         Command::Mcp => {
-            serve_mcp(io::stdin().lock(), io::stdout().lock(), call_as)
-                .map_err(|error| error.to_string())?;
+            serve_mcp(
+                io::stdin().lock(),
+                io::stdout().lock(),
+                mcp_origin(),
+                |request, origin| call(request, None, origin).map_err(|error| error.to_string()),
+            )
+            .map_err(|error| error.to_string())?;
         }
         Command::Install(target) => {
             let home = env::home_dir().ok_or("Could not find the home directory")?;
@@ -147,7 +380,7 @@ fn run(command: Command) -> Result<(), String> {
             install(home, target).map_err(|error| error.to_string())?;
         }
     }
-    Ok(())
+    Ok(0)
 }
 
 fn main() -> ExitCode {
@@ -161,7 +394,7 @@ fn main() -> ExitCode {
         .and_then(|args| parse(&args))
         .and_then(run)
     {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("jaal: {error}");
             ExitCode::FAILURE
@@ -185,8 +418,116 @@ mod tests {
             parse(&["skills", "install", "--target", "codex"]),
             Ok(Command::Install(".codex"))
         );
+        assert_eq!(
+            parse(&["session", "queue", "s1", "then this"]),
+            Ok(Command::Browser(Request::SessionQueue {
+                session: "s1".into(),
+                text: "then this".into(),
+            }))
+        );
+        assert_eq!(
+            parse(&["session", "inspect", "s1"]),
+            Ok(Command::Browser(Request::SessionInspect {
+                session: "s1".into(),
+                run: None,
+            }))
+        );
+        assert!(parse(&["session", "resume", "s1"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());
         assert!(parse(&["act", "t1", "{}"]).is_err());
         assert!(parse(&["run", "code"]).is_err());
+    }
+
+    #[test]
+    fn a_secrets_value_is_never_an_argument_or_repeated() {
+        assert_eq!(
+            parse(&["secret", "set", "API_KEY", "--host", "API.example.com"]),
+            Ok(Command::SetSecret {
+                name: "API_KEY".into(),
+                host: Some("api.example.com".into()),
+            })
+        );
+        assert_eq!(
+            parse(&["secret", "clear"]),
+            Ok(Command::Browser(Request::SecretClear { name: None }))
+        );
+        for args in [
+            &["secret", "set", "KEY", "hunter-22"][..],
+            &["secret", "set", "KEY=hunter-22"],
+            &["secret", "set", "KEY", "--host", "hunter-22"],
+            &["secret", "set", "KEY", "--host", "a.example", "hunter-22"],
+            &["secret", "clear", "hunter-22"],
+            &["secret", "hunter-22"],
+        ] {
+            let error = parse(args).unwrap_err();
+            assert!(!error.contains("hunter"), "{args:?} {error}");
+        }
+    }
+
+    #[test]
+    fn exec_takes_flags_in_any_order_and_one_task() {
+        assert_eq!(
+            parse(&[
+                "exec",
+                "--json",
+                "Buy milk",
+                "--timeout",
+                "30",
+                "--session",
+                "s1",
+                "--title",
+                "Groceries"
+            ]),
+            Ok(Command::Exec {
+                task: "Buy milk".into(),
+                session: Some("s1".into()),
+                timeout: Some(Duration::from_secs(30)),
+                title: Some("Groceries".into()),
+                json: true,
+            })
+        );
+        assert_eq!(
+            parse(&["exec", "Buy milk"]),
+            Ok(Command::Exec {
+                task: "Buy milk".into(),
+                session: None,
+                timeout: None,
+                title: None,
+                json: false,
+            })
+        );
+        assert_eq!(
+            parse(&["session", "resume", "s1", "And eggs", "--json"]),
+            Ok(Command::Exec {
+                task: "And eggs".into(),
+                session: Some("s1".into()),
+                timeout: None,
+                title: None,
+                json: true,
+            })
+        );
+        for (args, text) in [
+            (&["exec", "---\ntitle: x\n---"][..], "---\ntitle: x\n---"),
+            (&["exec", "--json", "--", "--help"], "--help"),
+        ] {
+            assert!(
+                matches!(parse(args), Ok(Command::Exec { task, .. }) if task == text),
+                "{args:?}"
+            );
+        }
+        for args in [
+            &["exec"][..],
+            &["exec", "--"],
+            &["session", "resume", "s1", "a", "--session", "s2"],
+            &["exec", "a", "b"],
+            &["exec", "a", "--timeout", "0"],
+            &["exec", "a", "--timeout", "soon"],
+            &["exec", "a", "--timeout"],
+            &["exec", "a", "--title"],
+            &["exec", "a", "--json", "--json"],
+            &["exec", "a", "--permission", "full-access"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 }

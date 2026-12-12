@@ -361,7 +361,7 @@ impl ThreadView {
     ) {
         let keys = &event.keystroke;
         let ctrl = keys.modifiers.control || keys.modifiers.platform;
-        if !ctrl || !self.can_compose() {
+        if !ctrl || !self.can_reply {
             return;
         }
         match (keys.key.as_str(), keys.modifiers.shift) {
@@ -372,14 +372,8 @@ impl ThreadView {
         cx.stop_propagation();
     }
 
-    pub(super) fn render_prompt_box(
-        &self,
-        hero: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_prompt_box(&self, hero: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
-        let focused = self.prompt.focus_handle(cx).is_focused(window);
         // Under a conversation a list opens as a drawer on the box's top
         // edge, the box's width, as T3 Code's does; the picker keeps its
         // own size at the right.
@@ -460,11 +454,7 @@ impl ThreadView {
                     .when(drawer, |field| field.rounded_t(px(0.)))
                     .bg(self.page_bg())
                     .border_1()
-                    .border_color(if focused {
-                        theme.accent
-                    } else {
-                        theme.line_strong
-                    })
+                    .border_color(theme.line)
                     .shadow(theme.pop_shadow.clone())
                     .child(
                         div()
@@ -580,14 +570,7 @@ impl ThreadView {
         if self.needs_account() {
             return chip.child("Choose a model");
         }
-        let (name, _) = self.pick.label(&self.instances);
-        // How hard it thinks, as the picker draws it: lit up to the level.
-        let model = self.pick.model(&self.instances);
-        let efforts = model.map_or(0, |model| model.efforts.len());
-        let level = model.and_then(|model| {
-            let effort = self.pick.effort(&self.instances)?;
-            model.efforts.iter().position(|item| *item == effort)
-        });
+        let (name, effort) = self.pick.label(&self.instances);
         chip.child(crate::ai::model_menu::logo(
             &self.pick.choice.provider,
             theme.dark,
@@ -600,14 +583,7 @@ impl ThreadView {
                 chip.child(crate::ui::icon(icons::BOLT, theme.accent_ink).size(px(size::ICON - 4.)))
             },
         )
-        .when_some(level.filter(|_| efforts > 0), |chip, level| {
-            chip.child(crate::ai::picker::bars(
-                level,
-                efforts,
-                theme.ink_2,
-                theme.line_strong,
-            ))
-        })
+        .children(effort.map(|effort| div().text_color(theme.ink_3).child(effort)))
         .child(crate::ui::icon(icons::CHEVRON_DOWN, theme.ink_3).size(px(size::ICON - 5.)))
     }
 

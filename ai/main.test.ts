@@ -55,6 +55,16 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
     expect(second.error).toBeUndefined();
     expect(duplicate.error).toBe("Wait for the current reply in this thread to finish");
 
+    // Stop sent right behind the prompt, before its tools are ready.
+    const stopped = crypto.randomUUID();
+    const asked = ask(stopped);
+    const stop = crypto.randomUUID();
+    const stopResult = new Promise<Frame>((resolve) => requests.set(stop, resolve));
+    socket.write(line({ version: 1, method: "interrupt", id: stop, threadId: stopped }));
+    expect((await Promise.race([stopResult, disconnected])).error).toBeUndefined();
+    expect((await asked).error).toBeUndefined();
+    expect((await ask(stopped)).error).toBeUndefined();
+
     const browserThread = crypto.randomUUID();
     expect((await ask(browserThread, true)).error).toBeUndefined();
     const frame = await Promise.race([browserCall, disconnected]);
@@ -87,6 +97,13 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
     expect(call).toMatchObject({ ...outside, id: callId, call: { method: "tabs", title: "Listed tabs" } });
     socket.write(line({ ...call, kind: "browser-result", value: [] }));
     expect(await outsideResult).toMatchObject({ ...outside, id: callId, value: [] });
+
+    const filling = nextOutside("browser-request");
+    const actions = [{ type: "fill", ref: "e5", text: { secret: "KEY" } }];
+    expect((await request("outside-call", {
+      name: "act", arguments: { title: "Fill a key", tab: "t1", actions }, callId: crypto.randomUUID(),
+    })).error).toBeUndefined();
+    expect((await filling).call.actions).toEqual(actions);
     expect((await request("outside-stop")).error).toBeUndefined();
     expect((await request("outside-call", { name: "tabs" })).error).toBeDefined();
   } finally {

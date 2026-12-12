@@ -65,11 +65,10 @@ test("a switched turn that never started still needs its handoff on the next try
     .toEqual(["Question 1", "Reply 1", "Question 2", "Claude Code disconnected"]);
 }));
 
-test("a handoff carries steps and page addresses, and never Rewind's excerpts", () => withStore((store) => {
+test("a handoff carries steps and page addresses", () => withStore((store) => {
   const pages = [{ title: "Pricing", url: "https://vercel.com/pricing" }];
   store.begin("thread", 1, "1", "Compare", "codex", { provider: "codex", model: "", text: "Compare [page text]", pages });
   store.record("thread", "1", { kind: "tool", itemId: "a", title: "Read aws.com", url: "https://aws.com", status: "completed" });
-  store.rewindSent("1", "Yesterday you read about divorce lawyers");
   store.record("thread", "1", { kind: "delta", itemId: "reply", text: "AWS is cheaper" });
   store.record("thread", "1", { kind: "terminal", status: "completed" });
   expect(store.continuation("thread", "claude").missed).toEqual([
@@ -77,6 +76,18 @@ test("a handoff carries steps and page addresses, and never Rewind's excerpts", 
     say("step", "Read aws.com (https://aws.com)"),
     say("assistant", "AWS is cheaper"),
   ]);
+}));
+
+test("a handoff never carries Rewind's excerpts, nor a reply that quotes them", () => withStore((store, run) => {
+  store.begin("thread", 1, "1", "What was I reading yesterday?", "codex");
+  store.rewindSent("1", "Yesterday you read about divorce lawyers");
+  store.record("thread", "1", { kind: "delta", itemId: "reply", text: "Yesterday you read about divorce lawyers in Austin" });
+  store.record("thread", "1", { kind: "terminal", status: "completed" });
+  run("2", "codex");
+  const missed = store.continuation("thread", "claude").missed;
+  expect(JSON.stringify(missed)).not.toContain("divorce");
+  expect(missed.map((item) => item.role)).toEqual(["user", "assistant", "user", "assistant"]);
+  expect(missed[3]).toEqual(say("assistant", "Reply 2"));
 }));
 
 test("a failed run says when its usage limit resets", () => withStore((store) => {

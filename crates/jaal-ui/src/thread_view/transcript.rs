@@ -5,6 +5,11 @@ use super::{
     *,
 };
 
+const TRAIL_LINE: f32 = 32.;
+const TRAIL_MARK: f32 = 20.;
+/// Where a line's words start, which what hangs under a line keeps to.
+pub(super) const TRAIL_WORDS: f32 = TRAIL_MARK + space::S3;
+
 impl ThreadView {
     pub(super) fn favicon(&self, url: &str, size: f32) -> AnyElement {
         let favicons = &self.favicons;
@@ -63,12 +68,16 @@ impl ThreadView {
             .into_any_element()
     }
 
-    /// Under a prompt, quietly: the model it went to and when, since the
-    /// page has no heading to say it.
+    /// Under a prompt, quietly: the model it went to, its level and when,
+    /// since the page has no heading to say it.
     fn prompt_caption(&self, turn: &Turn) -> Option<AnyElement> {
         let theme = &self.theme;
         let sent = turn.sent.as_ref()?;
         let model = self.model_name(self.sent_provider(sent), &sent.model);
+        let effort = sent
+            .effort
+            .as_deref()
+            .map(crate::ai::providers::effort_label);
         let when = (turn.started > 0)
             .then(|| crate::library::clock_12(turn.started / 1000, crate::library::local_offset()));
         Some(
@@ -84,74 +93,93 @@ impl ThreadView {
                     theme.dark,
                     size::ICON - 4.,
                 ))
-                .child(match when {
-                    Some(when) => format!("{model} \u{b7} {when}"),
-                    None => model,
-                })
+                .child(
+                    [Some(model), effort, when]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" \u{b7} "),
+                )
                 .into_any_element(),
         )
     }
 
+    /// One line of the trail: what the agent did, led by the site it did it
+    /// on. `more` joins it to the line under it.
     pub(super) fn step_line(
         &self,
         id: String,
         title: &str,
         url: Option<&str>,
         status: &str,
+        more: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = &self.theme;
-        let hover = theme.fill_hover;
-        let running = matches!(status, "running" | "waiting");
-        let mark = match status {
-            "running" => ui::spinner(SharedString::from(format!("{id}-spin")), theme.ink_2),
-            "waiting" => div()
-                .size(px(size::ICON))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .size(px(space::S2))
-                        .rounded_full()
-                        .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
-                )
-                .into_any_element(),
-            "failed" => ui::icon(icons::CLOSE, theme.ink_3).into_any_element(),
-            _ => ui::icon(icons::CHECK, theme.ink_3).into_any_element(),
-        };
-        let lead = match url {
-            Some(url) => self.favicon(url, size::ICON),
-            None if title.starts_with("Search") => {
+        let hover = theme.ink;
+        let now = matches!(status, "running" | "waiting");
+        let mark = match (status, url) {
+            ("running", _) => ui::spinner(SharedString::from(format!("{id}-spin")), theme.ink_2),
+            ("waiting", _) => ui::needs_you(theme).into_any_element(),
+            ("failed", _) => ui::icon(icons::CLOSE, theme.ink_3).into_any_element(),
+            (_, Some(url)) => self.favicon(url, size::ICON),
+            _ if title.starts_with("Search") => {
                 ui::icon(icons::SEARCH, theme.ink_3).into_any_element()
             }
-            // Thinking, commands and tools: the words say what it is, and
-            // the empty slot keeps the text in line.
-            None => div().size(px(size::ICON)).flex_none().into_any_element(),
+            _ => ui::icon(icons::CHECK, theme.ink_3).into_any_element(),
         };
         let link = url.map(str::to_owned);
         let probe = (title == "Thinking").then(thinking_probe).flatten();
         div()
             .id(SharedString::from(id))
             .relative()
-            .h(px(ui::MENU_ITEM))
-            .px(px(space::S2))
+            .h(px(TRAIL_LINE))
+            .flex_none()
             .flex()
             .items_center()
-            .gap(px(space::S2))
-            .rounded(px(radius::MEDIUM))
+            .gap(px(space::S3))
             .body()
-            .text_color(if running { theme.ink } else { theme.ink_2 })
-            .child(mark)
-            .child(lead)
-            .child(div().min_w_0().truncate().child(title.to_owned()))
-            .children(probe)
-            .when_some(link, |line, url| {
-                line.cursor_pointer()
-                    .hover(move |style| style.bg(hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
+            .text_color(if now { theme.ink } else { theme.ink_2 })
+            .when(now, |line| line.strong())
+            .when(more, |line| {
+                line.child(
+                    div()
+                        .absolute()
+                        .left(px(TRAIL_MARK / 2. - 0.5))
+                        .top(px((TRAIL_LINE + TRAIL_MARK) / 2. + 1.))
+                        .h(px(TRAIL_LINE - TRAIL_MARK - 2.))
+                        .w(px(1.))
+                        .bg(theme.line_strong),
+                )
             })
+            .child(
+                div()
+                    .size(px(TRAIL_MARK))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(mark),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(title.to_owned()))
+            .when(status == "failed", |line| {
+                line.child(
+                    div()
+                        .flex_none()
+                        .caption()
+                        .text_color(theme.ink_3)
+                        .child("Didn\u{2019}t work"),
+                )
+            })
+            .children(probe)
+            .when_some(
+                link.filter(|url| crate::ai::is_web_page(url)),
+                |line, url| {
+                    line.cursor_pointer()
+                        .hover(move |line| line.text_color(hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
+                },
+            )
             .into_any_element()
     }
 
@@ -273,6 +301,8 @@ impl ThreadView {
             .sent
             .iter()
             .flat_map(|sent| &sent.pages)
+            // A page named in the words is already there to read.
+            .filter(|page| page.title.is_empty() || !turn.prompt.contains(&page.title))
             .map(|page| (page.title.clone(), page.url.clone()))
             .collect();
         let running = turn.status == "running";
@@ -287,29 +317,32 @@ impl ThreadView {
             .flex()
             .flex_col()
             .gap(px(space::S4))
-            .child(if self.outside() {
-                div()
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .child(started_by(
-                        &turn.prompt,
-                        turn.started,
-                        crate::library::local_offset(),
-                    ))
-                    .into_any_element()
-            } else {
+            .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(space::S1 + 2.))
                     .child(self.prompt_bubble(&id, &turn.prompt, &pages))
-                    .children(self.prompt_caption(turn))
-                    .into_any_element()
-            })
+                    .children(self.prompt_caption(turn)),
+            )
             .children(turn.steers.iter().enumerate().map(|(steer, text)| {
                 self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
             }));
-        if !turn.steps.is_empty() || activity.is_some() {
+        let held = matches!(activity, Some((_, "waiting")));
+        let activity = activity.map(|(title, status)| {
+            div()
+                .child(self.step_line(format!("{id}-activity"), &title, None, status, false, cx))
+                .children(if held { self.render_ask(cx) } else { None })
+        });
+        // A question comes after what the agent already said, at the end of
+        // the page where the user is looking.
+        let (activity, asked_last) = if held && !turn.reply.is_empty() {
+            (None, activity)
+        } else {
+            (activity, None)
+        };
+        let lines = turn.steps.len() + usize::from(activity.is_some());
+        if lines > 0 {
             column = column.child(
                 div()
                     .flex()
@@ -319,19 +352,17 @@ impl ThreadView {
                             format!("{id}-step-{step}"),
                             &line.title,
                             line.url.as_deref(),
-                            &line.status,
+                            // Nothing moves while the agent waits for the user.
+                            if held && line.status == "running" {
+                                "held"
+                            } else {
+                                &line.status
+                            },
+                            step + 1 < lines,
                             cx,
                         )
                     }))
-                    .when_some(activity, |steps, (title, status)| {
-                        steps.child(self.step_line(
-                            format!("{id}-activity"),
-                            &title,
-                            None,
-                            status,
-                            cx,
-                        ))
-                    }),
+                    .children(activity),
             );
         }
         column = column.children(
@@ -347,78 +378,12 @@ impl ThreadView {
                 &on_link,
             ));
         }
+        column = column.children(asked_last);
         column = column.children(self.failure(&id, turn, last, cx));
         if !running {
             column = column.children(self.sent_line(turn, cx));
         }
         column.into_any_element()
-    }
-
-    pub(super) fn approval(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = &self.theme;
-        let request = &self.transcript.approvals[index];
-        let (accept, deny) = (request.id.clone(), request.id.clone());
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(space::S3))
-            .p(px(space::S4))
-            .rounded(px(radius::LARGE))
-            .border_1()
-            .border_color(theme.line_strong)
-            .bg(theme.surface)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2))
-                    .child(
-                        div()
-                            .size(px(space::S2))
-                            .rounded_full()
-                            .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
-                    )
-                    .child(div().body().strong().child(request.title.clone())),
-            )
-            .when(!request.detail.is_empty(), |card| {
-                card.child(
-                    div()
-                        .body()
-                        .text_color(theme.ink_2)
-                        .whitespace_normal()
-                        .child(request.detail.clone()),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .gap(px(space::S2))
-                    .child(
-                        Button::primary(
-                            SharedString::from(format!("allow-ai-{index}")),
-                            "Approve once",
-                            theme,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let answer =
-                                json!({ "method": "answer", "requestId": accept, "accept": true });
-                            this.request(answer, cx);
-                        })),
-                    )
-                    .child(
-                        Button::secondary(
-                            SharedString::from(format!("deny-ai-{index}")),
-                            "Deny",
-                            theme,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let answer =
-                                json!({ "method": "answer", "requestId": deny, "accept": false });
-                            this.request(answer, cx);
-                        })),
-                    ),
-            )
-            .into_any_element()
     }
 
     /// What the latest turn is doing now that its steps don't show, as a
@@ -427,14 +392,8 @@ impl ThreadView {
         if turn.status != "running" {
             return None;
         }
-        let waiting = !self.transcript.approvals.is_empty()
-            || self
-                .transcript
-                .browser
-                .iter()
-                .any(|work| !work.approvals.is_empty() || work.sign_in.is_some());
-        if waiting {
-            return Some(("Waiting for approval".into(), "waiting"));
+        if let Some(ask) = self.waiting().first() {
+            return Some((ask.now().into(), "waiting"));
         }
         if let Some(step) = &self.transcript.browser_step {
             return Some((step.clone(), "running"));
@@ -505,7 +464,7 @@ impl ThreadView {
                 .body()
                 .text_color(theme.ink_2)
                 .child(div().min_w_0().child(words))
-                .when(last && self.can_compose(), |line| {
+                .when(last && self.can_reply, |line| {
                     line.child(
                         Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
                             .icon(icons::RELOAD)
@@ -516,35 +475,5 @@ impl ThreadView {
                 })
                 .into_any_element(),
         )
-    }
-}
-
-/// The quiet first line of an outside session. Its prompt is the session
-/// title, "{agent} session", which the agent never said to the user.
-fn started_by(prompt: &str, started: i64, offset: i64) -> String {
-    let agent = prompt.strip_suffix(" session").unwrap_or(prompt);
-    if started > 0 {
-        format!(
-            "Started by {agent} · {}",
-            crate::library::clock_12(started / 1000, offset)
-        )
-    } else {
-        format!("Started by {agent}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn outside_sessions_open_with_who_started_them_and_when() {
-        let three_forty_two_pm = (15 * 3600 + 42 * 60) * 1000;
-        assert_eq!(
-            super::started_by("jaal CLI session", three_forty_two_pm, 0),
-            "Started by jaal CLI · 3:42 PM"
-        );
-        assert_eq!(
-            super::started_by("Claude Code session", 0, 0),
-            "Started by Claude Code"
-        );
     }
 }

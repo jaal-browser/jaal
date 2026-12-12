@@ -40,6 +40,15 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
+/// An MCP server: a plug. Settings › AI › Tools.
+pub const PLUG: &str = "icons/plug.svg";
+/// A skill, as the composer's `/` drawer draws one.
+pub const CUBE: &str = "icons/cube.svg";
+/// Another app's agent, such as Claude Code, connected to jaal.
+pub const AGENT: &str = "icons/agent.svg";
+/// A promise about secrets.
+pub const SHIELD: &str = "icons/shield.svg";
+pub const CLIPBOARD: &str = "icons/clipboard.svg";
 /// Clean up's mark: a short broom, as on the landing page. Lucide's
 /// "brush-cleaning" (ISC).
 pub const BROOM: &str = "icons/broom.svg";
@@ -149,6 +158,10 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         THREAD => outline(
             r#"<path d="M3 4.2c0-.9.7-1.6 1.6-1.6h6.8c.9 0 1.6.7 1.6 1.6v5c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2h0c-.8 0-1.4-.7-1.4-1.6z"/><path d="M5.8 6.2h4.4M5.8 8.2h2.6"/>"#,
         ),
+        HAND => outline(
+            r#"<path d="M5 8.2V4.4a1 1 0 0 1 2 0v3M7 7.2V3.2a1 1 0 0 1 2 0v4M9 7.4V4a1 1 0 0 1 2 0v4.4M11 8V5.8a1 1 0 0 1 2 0v3.6c0 2.6-1.6 4.4-4.2 4.4-2 0-3-.9-3.9-2.5L3.2 8.5a1 1 0 0 1 1.7-1z"/>"#,
+        ),
+        POINTER => outline(r##"<path fill="#000" d="M3 2.5 13.2 7.2 8.6 8.7 6.7 13.4z"/>"##),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
         PRINT => outline(
             r#"<path d="M4.8 6V2.8h6.4V6"/><path d="M4.8 11.2H3.2a.9.9 0 0 1-.9-.9V6.9a.9.9 0 0 1 .9-.9h9.6a.9.9 0 0 1 .9.9v3.4a.9.9 0 0 1-.9.9h-1.6"/><path d="M4.8 9.2h6.4v4H4.8z"/>"#,
@@ -199,6 +212,19 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         NEXT => outline(
             r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
+        ),
+        PLUG => {
+            outline(r#"<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0zM8 11.2v2.3"/>"#)
+        }
+        CUBE => outline(r#"<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>"#),
+        AGENT => outline(
+            r#"<rect x="3" y="4.6" width="10" height="8" rx="2.2"/><path d="M8 2.4v2.2M6 8.2v.6M10 8.2v.6"/>"#,
+        ),
+        SHIELD => outline(
+            r#"<path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/>"#,
+        ),
+        CLIPBOARD => outline(
+            r#"<rect x="3.5" y="3.5" width="9" height="10" rx="1.6"/><path d="M6 3.5V3c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v.5M6 7.5h4M6 10h2.5"/>"#,
         ),
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
@@ -423,6 +449,10 @@ pub struct Icons;
 /// The kolam from scripts/make-icons.ts: the rose curve r = 34·cos 2θ
 /// round four dots. GPUI draws an SVG in one color, so the line and the
 /// dots are two images laid over each other.
+/// Take over a tab from an agent.
+pub const HAND: &str = "icons/hand.svg";
+/// An agent's pointer on a page.
+pub const POINTER: &str = "icons/pointer.svg";
 pub const KOLAM_LINE: &str = "setup/kolam-line.svg";
 pub const KOLAM_DOTS: &str = "setup/kolam-dots.svg";
 
@@ -476,6 +506,11 @@ mod tests {
     /// Every icon the UI names, in one place for the test below.
     const NAMED: &[&str] = &[
         SPOOL,
+        PLUG,
+        CUBE,
+        AGENT,
+        SHIELD,
+        CLIPBOARD,
         SPINNER,
         DOCUMENT,
         ARCHIVE,

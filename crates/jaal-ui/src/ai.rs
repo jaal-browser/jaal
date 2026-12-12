@@ -4,6 +4,7 @@ pub(crate) mod demo;
 pub(crate) mod model_menu;
 pub(crate) mod picker;
 pub(crate) mod providers;
+pub(crate) mod tools;
 #[cfg(windows)]
 mod windows;
 
@@ -74,6 +75,8 @@ pub(crate) struct Thread {
     pub closed: bool,
     /// The model its last run used, empty for the provider's default.
     pub model: String,
+    /// The effort its last run was sent with, None when none was kept.
+    pub effort: Option<String>,
     pub activity: Activity,
 }
 
@@ -114,6 +117,15 @@ pub(crate) struct Transcript {
     pub error: Option<String>,
 }
 
+/// One run's outcome, without the rest of its thread.
+#[cfg(windows)]
+pub(crate) struct RunResult {
+    pub status: String,
+    pub error: Option<String>,
+    /// The agent's replies in this run.
+    pub text: String,
+}
+
 /// One run: what the user asked, the steps the agent took, and its reply.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Turn {
@@ -148,6 +160,8 @@ pub(crate) struct Sent {
     #[serde(default)]
     pub provider: String,
     pub model: String,
+    /// None on runs from before it was kept, and for models without levels.
+    pub effort: Option<String>,
     pub text: String,
     pub pages: Vec<SentPage>,
 }
@@ -241,6 +255,11 @@ pub(crate) struct Ai {
     demo: bool,
     #[cfg(all(test, feature = "mock-test"))]
     pub(crate) requests: Option<std::cell::RefCell<Vec<Value>>>,
+    /// The event streams of runs the test backend accepted. jaal-ai keeps
+    /// each open until its run ends, and a run whose stream closes ends.
+    #[cfg(all(test, feature = "mock-test"))]
+    pub(crate) browser_events:
+        std::cell::RefCell<Vec<futures::channel::mpsc::UnboundedSender<Value>>>,
     #[cfg(windows)]
     db: Option<rusqlite::Connection>,
     #[cfg(windows)]
@@ -254,6 +273,8 @@ pub(crate) struct Ai {
     /// Follow-ups typed while Claude works, by thread. They live here, not
     /// on the thread page, so they still send if the page closes.
     pub queued: std::collections::HashMap<String, Queued>,
+    /// When the user last answered a question, in a thread or over a tab.
+    pub answered: Option<std::time::Instant>,
 }
 
 /// Follow-ups waiting for a Claude turn to end. Claude takes no steering, so
@@ -286,6 +307,8 @@ impl Ai {
         self.threads
             .iter()
             .filter(|thread| thread.closed || !threads_on)
+            // An outside session has no page to open.
+            .filter(|thread| thread.provider != "outside")
             .cloned()
             .collect()
     }
@@ -301,6 +324,8 @@ impl Ai {
             demo: false,
             #[cfg(all(test, feature = "mock-test"))]
             requests: None,
+            #[cfg(all(test, feature = "mock-test"))]
+            browser_events: Default::default(),
             #[cfg(windows)]
             db: None,
             #[cfg(windows)]
@@ -308,6 +333,7 @@ impl Ai {
             threads: Vec::new(),
             pending_ask: None,
             queued: std::collections::HashMap::new(),
+            answered: None,
             browse_off: std::collections::HashSet::new(),
         };
         this.refresh();
@@ -365,6 +391,11 @@ impl Ai {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request, Some(events));
+        }
+        #[cfg(all(test, feature = "mock-test"))]
+        if self.requests.is_some() {
+            self.browser_events.borrow_mut().push(events);
+            return self.send(request);
         }
         drop(events);
         self.send(request)
@@ -425,6 +456,7 @@ impl Ai {
                                 step: row.get(8)?,
                                 waiting: row.get::<_, i64>(9)?.max(0) as usize,
                             },
+                            effort: row.get(10)?,
                         })
                     })?
                     .collect()
@@ -433,14 +465,15 @@ impl Ai {
                 "SELECT t.id,t.space,t.title,t.provider,t.closed,coalesce(t.model,''),r.id,r.status,
                    (SELECT s.title FROM steps s WHERE s.run_id=r.id AND s.status='running'
                     ORDER BY s.rowid DESC LIMIT 1),
-                   (SELECT count(*) FROM approvals a WHERE a.run_id=r.id)
+                   (SELECT count(*) FROM approvals a WHERE a.run_id=r.id),
+                   json_extract(r.sent,'$.effort')
                  FROM threads t LEFT JOIN runs r
                    ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
                  ORDER BY t.rowid DESC",
             )
             .or_else(|_| {
                 read(
-                    "SELECT t.id,t.space,t.title,t.provider,t.closed,'',r.id,r.status,NULL,0
+                    "SELECT t.id,t.space,t.title,t.provider,t.closed,'',r.id,r.status,NULL,0,NULL
                      FROM threads t LEFT JOIN runs r
                        ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
                      ORDER BY t.rowid DESC",
@@ -453,6 +486,19 @@ impl Ai {
             }
         }
         false
+    }
+
+    /// The thread's last run, from whoever started it.
+    #[cfg(windows)]
+    pub fn latest_run(&self, thread: &str) -> Result<Option<String>, String> {
+        let Some(db) = &self.db else { return Ok(None) };
+        read_latest_run(db, thread).map_err(|error| error.to_string())
+    }
+
+    /// None while jaal-ai hasn't stored the run, or when a read failed.
+    #[cfg(windows)]
+    pub fn run_result(&self, thread: &str, run: &str) -> Option<RunResult> {
+        read_run(self.db.as_ref()?, thread, run).ok()
     }
 
     pub fn transcript(&self, id: &str) -> Transcript {
@@ -551,10 +597,60 @@ impl Ai {
     }
 }
 
+#[cfg(windows)]
+fn read_latest_run(db: &rusqlite::Connection, thread: &str) -> rusqlite::Result<Option<String>> {
+    db.prepare("SELECT id FROM runs WHERE thread_id=? ORDER BY rowid DESC LIMIT 1")?
+        .query_map([thread], |row| row.get(0))?
+        .next()
+        .transpose()
+}
+
+#[cfg(windows)]
+fn read_run(db: &rusqlite::Connection, thread: &str, run: &str) -> rusqlite::Result<RunResult> {
+    let mut replies =
+        db.prepare("SELECT text FROM messages WHERE run_id=? AND role='assistant' ORDER BY rowid")?;
+    let replies = replies
+        .query_map([run], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    db.query_row(
+        "SELECT status,error FROM runs WHERE id=? AND thread_id=?",
+        [run, thread],
+        |row| {
+            Ok(RunResult {
+                status: row.get(0)?,
+                error: row.get(1)?,
+                text: replies.join("\n"),
+            })
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_run_result_leaves_out_the_users_later_replies() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE runs (id TEXT PRIMARY KEY, thread_id TEXT, status TEXT, error TEXT);
+             CREATE TABLE messages (run_id TEXT, item_id TEXT, role TEXT, text TEXT);
+             INSERT INTO runs VALUES ('z-mine','t','completed',NULL),('a-users','t','running',NULL);
+             INSERT INTO messages VALUES ('z-mine','1','user','Find the price'),
+               ('z-mine','2','assistant','It is'),('z-mine','3','assistant','$12'),
+               ('a-users','4','assistant','Your bank balance');",
+        )
+        .unwrap();
+        let mine = read_run(&db, "t", "z-mine").unwrap();
+        assert_eq!(mine.text, "It is\n$12");
+        assert_eq!(mine.status, "completed");
+        let latest = read_latest_run(&db, "t").unwrap();
+        assert_eq!(latest.as_deref(), Some("a-users"), "in order of start");
+        assert_eq!(read_latest_run(&db, "another thread").unwrap(), None);
+        assert!(read_run(&db, "another thread", "z-mine").is_err());
+    }
 
     #[test]
     fn stored_rows_fold_into_turns_with_steps_steers_and_what_was_sent() {

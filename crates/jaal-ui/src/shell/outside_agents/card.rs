@@ -2,6 +2,18 @@ use super::*;
 use crate::theme::TypeScale;
 use gpui::{AnyElement, SharedString, div, prelude::*, px};
 
+fn operation(request: &Request) -> String {
+    let short = |text: &str| text.chars().take(140).collect();
+    match request {
+        Request::Exec { task, .. } => short(task),
+        Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
+        Request::SessionSteer { .. } => "Steer the outside session".into(),
+        Request::SessionQueue { text, .. } => short(text),
+        Request::SecretSet { name, .. } => short(&format!("Keep a secret named {name}")),
+        _ => "Allow an outside request".into(),
+    }
+}
+
 impl Shell {
     pub(in crate::shell) fn outside_pairing_card(
         &self,
@@ -9,13 +21,7 @@ impl Shell {
     ) -> Option<AnyElement> {
         if let Some(task) = &self.outside_agents.pending_task {
             let theme = &self.theme;
-            let client = self.outside_agents.connected.get(&task.credential)?;
-            let operation = match &task.request {
-                Request::Exec { task } => task.chars().take(140).collect(),
-                Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
-                Request::SessionSteer { .. } => "Steer the outside session".into(),
-                _ => "Allow an outside request".into(),
-            };
+            let client = self.outside_agents.connected.get(&task.caller.pairing)?;
             return Some(
                 div()
                     .flex()
@@ -27,7 +33,11 @@ impl Shell {
                     .text_color(theme.ink)
                     .caption()
                     .child(format!("Approve task for {}?", label(&client.executable)))
-                    .child(div().text_color(theme.ink_2).child(operation))
+                    .child(
+                        div()
+                            .text_color(theme.ink_2)
+                            .child(operation(&task.request)),
+                    )
                     .children(
                         [("Approve once", true), ("Refuse task", false)]
                             .into_iter()

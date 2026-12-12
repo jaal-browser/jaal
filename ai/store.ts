@@ -10,7 +10,8 @@ type RunRow = {
 };
 
 /** What left the device for one run: the exact text, and the pages it carried. */
-export type Sent = { provider: string; model: string; text: string; pages: { title: string; url: string }[] };
+export type Sent = { provider: string; model: string; effort?: string; text: string; pages: { title: string; url: string }[] };
+const REWIND_REPLY = "[This reply drew on the user's Rewind history, which stays with the model that searched it.]";
 
 export class Store {
   readonly db: Database;
@@ -54,12 +55,19 @@ export class Store {
     this.column("runs", "started", "INTEGER NOT NULL DEFAULT 0");
     // A thread can change provider, so each run names its own and the
     // session it ran in. Older threads had one of each.
-    if (this.column("runs", "provider", "TEXT")) {
-      this.db.exec("UPDATE runs SET provider=(SELECT provider FROM threads WHERE id=thread_id)");
-    }
-    if (this.column("runs", "native_id", "TEXT") && this.columns("threads").includes("native_id")) {
-      this.db.exec("UPDATE runs SET native_id=(SELECT native_id FROM threads WHERE id=thread_id)");
-    }
+    // Each column and its backfill land together: a sidecar killed between
+    // them would leave old runs with no provider, and the column check would
+    // never fill them in.
+    this.db.transaction(() => {
+      if (this.column("runs", "provider", "TEXT")) {
+        this.db.exec("UPDATE runs SET provider=(SELECT provider FROM threads WHERE id=thread_id)");
+      }
+    })();
+    this.db.transaction(() => {
+      if (this.column("runs", "native_id", "TEXT") && this.columns("threads").includes("native_id")) {
+        this.db.exec("UPDATE runs SET native_id=(SELECT native_id FROM threads WHERE id=thread_id)");
+      }
+    })();
     this.disconnect();
   }
 
@@ -130,11 +138,14 @@ export class Store {
     const steps = this.db.query<{ title: string; url: string | null }, [string]>(
       "SELECT title,url FROM steps WHERE run_id=? ORDER BY rowid").all(run.id);
     const pages = run.sent ? (JSON.parse(run.sent) as Sent).pages : [];
+    // Rewind's excerpts are the user's browsing history. They went to the
+    // provider that searched for them and to no other, and a reply that drew
+    // on them quotes them, so that run's replies stay behind too.
+    const searched = messages.some((message) => message.role === "rewind");
     const items = messages.flatMap(({ item_id, role, text }): HistoryItem[] => {
       if (role === "user") return [{ role, text, ...(item_id === run.id && pages.length ? { pages } : {}) }];
-      // Rewind's excerpts are the user's browsing history. They went to the
-      // provider that searched for them and to no other.
-      return role === "assistant" || role === "browser" ? [{ role, text }] : [];
+      if (role === "assistant") return [{ role, text: searched ? REWIND_REPLY : text }];
+      return role === "browser" ? [{ role, text }] : [];
     });
     return [
       ...items.slice(0, 1),

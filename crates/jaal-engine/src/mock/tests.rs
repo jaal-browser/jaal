@@ -187,3 +187,31 @@ fn closing_a_window_invalidates_its_handles_and_chromium_calls_explain_the_limit
     drop(mock);
     assert_eq!(engine.create_window(), Err(Error::Gone));
 }
+
+#[test]
+fn filling_a_value_seals_the_tab_unless_the_site_or_the_vault_refuses() {
+    let (mock, _events) = MockEngine::new();
+    let engine = mock.engine();
+    let window = engine.create_window().unwrap();
+    let fill = |tab| {
+        let (send, receive) = std::sync::mpsc::channel();
+        let lease = crate::BrowserLease { tab, epoch: 1 };
+        let sent = engine.vault_fill_value(lease, "e5", "correct horse 9", move |status| {
+            send.send(status).unwrap();
+        });
+        assert_eq!(sent, Ok(()));
+        receive.try_recv().unwrap().unwrap()
+    };
+    let plain = engine
+        .open_tab(window, "http://example.org/", true)
+        .unwrap();
+    assert_eq!(fill(plain), "wrong_site");
+    let tab = engine
+        .open_tab(window, "https://example.org/", true)
+        .unwrap();
+    assert_eq!(fill(tab), "filled");
+    assert_eq!(engine.vault_sealed(tab), Ok(true));
+    assert_eq!(engine.vault_sealed(plain), Ok(false));
+    engine.vault_lock(window).unwrap();
+    assert_eq!(fill(tab), "locked");
+}

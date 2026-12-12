@@ -1,6 +1,7 @@
-//! The vault's calls (ABI 1.24). The engine fills secrets into the page
-//! itself, so nothing here carries a password, a one-time code, a passkey
-//! or a cookie.
+//! The vault's calls (ABI 1.24). The engine fills saved secrets into the
+//! page itself, so none of those crosses here. The one value that does is the
+//! app's own, through [`Engine::vault_fill_value`], and no reply, error or
+//! event carries it back.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -8,6 +9,21 @@ use serde_json::Value;
 use super::{BrowserLease, CString, Engine, Error, Tab, Window, browser_service, check};
 
 pub(crate) const ABI_MINOR: u32 = 24;
+
+/// ABI 1.30's `vault_fill_value`, which the checked-in header predates. Once
+/// the header has it, read `api.vault_fill_value` and drop this.
+type FillValue = Option<
+    unsafe extern "C" fn(
+        crate::sys::jaal_handle,
+        u64,
+        *const std::ffi::c_char,
+        *const std::ffi::c_char,
+        crate::sys::jaal_browser_reply,
+        *mut std::ffi::c_void,
+    ) -> crate::sys::jaal_status,
+>;
+pub(crate) const FILL_VALUE_ABI_MINOR: u32 = 30;
+pub(crate) const FILL_VALUE_OFFSET: usize = 688;
 
 /// A saved login an agent may ask for on one site.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -46,6 +62,17 @@ pub struct VaultLogin {
     pub origin: String,
     pub username: String,
     pub label: String,
+}
+
+fn status_word(
+    reply: impl FnOnce(Result<String, Error>) + 'static,
+) -> impl FnOnce(Result<Value, Error>) + 'static {
+    move |result| {
+        reply(result.and_then(|value| {
+            let status = value["status"].as_str().map(str::to_owned);
+            status.ok_or(Error::Internal)
+        }))
+    }
 }
 
 impl Engine {
@@ -93,14 +120,7 @@ impl Engine {
         submit: bool,
         reply: impl FnOnce(Result<String, Error>) + 'static,
     ) -> Result<(), Error> {
-        let reply = move |result: Result<Value, Error>| {
-            reply(result.and_then(|value| {
-                value["status"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .ok_or(Error::Internal)
-            }))
-        };
+        let reply = status_word(reply);
         #[cfg(feature = "mock")]
         if let super::Backend::Mock(id) = self.backend {
             let status =
@@ -123,6 +143,62 @@ impl Engine {
                 )
             }
         })
+    }
+
+    /// The call itself, or None from an engine older than ABI 1.30.
+    fn fill_value_call(&self) -> Result<FillValue, Error> {
+        let api = self.vault_api()?;
+        let end = FILL_VALUE_OFFSET + size_of::<FillValue>();
+        if api.abi_minor < FILL_VALUE_ABI_MINOR || (api.struct_size as usize) < end {
+            return Ok(None);
+        }
+        let table = std::ptr::from_ref(api).cast::<u8>();
+        // SAFETY: the engine's own table says it holds this field. A shorter
+        // table, the only kind `from_get_api` copies, stopped above.
+        Ok(unsafe { table.add(FILL_VALUE_OFFSET).cast::<FillValue>().read() })
+    }
+
+    /// Fills `value` into the text field `reference`, password fields
+    /// included, without submitting, and seals the tab. The reply is the
+    /// engine's status word, such as `filled` or `stale_ref`.
+    pub fn vault_fill_value(
+        &self,
+        lease: BrowserLease,
+        reference: &str,
+        value: &str,
+        reply: impl FnOnce(Result<String, Error>) + 'static,
+    ) -> Result<(), Error> {
+        #[cfg(feature = "mock")]
+        if let super::Backend::Mock(id) = self.backend {
+            let status = super::mock::with_state(id, |state| state.vault_fill_value(lease.tab));
+            reply(status.map(str::to_owned));
+            return Ok(());
+        }
+        let fill = self.fill_value_call()?.ok_or(Error::Unsupported)?;
+        let reference = CString::new(reference).map_err(|_| Error::Invalid)?;
+        // The error CString::new returns would keep the value.
+        if value.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        let value = CString::new(value).map_err(|_| Error::Invalid)?;
+        let sent = browser_service::send(status_word(reply), |user_data| {
+            // SAFETY: both strings live through the call; `send` keeps the reply.
+            unsafe {
+                fill(
+                    lease.tab.raw(),
+                    lease.epoch,
+                    reference.as_ptr(),
+                    value.as_ptr(),
+                    Some(browser_service::on_reply),
+                    user_data,
+                )
+            }
+        });
+        let mut bytes = value.into_bytes();
+        bytes.fill(0);
+        // Keeps the write above from being dropped as dead.
+        std::hint::black_box(&bytes[..]);
+        sent
     }
 
     /// Empties the fields the vault filled, after a failed sign-in.

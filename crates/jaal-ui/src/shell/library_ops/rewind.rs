@@ -427,7 +427,8 @@ impl Shell {
         self.close_library(false, cx);
         let context = crate::command_bar::ask::AskContext {
             tabs: Vec::new(),
-            model: None,
+            pages: Vec::new(),
+            pick: None,
         };
         self.ask(question, context, cx);
     }

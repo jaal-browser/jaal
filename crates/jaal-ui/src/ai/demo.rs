@@ -32,6 +32,7 @@ pub(crate) fn threads(space: u64) -> Vec<Thread> {
         provider: provider.into(),
         closed: false,
         model: model.into(),
+        effort: None,
         activity,
     };
     vec![
@@ -86,6 +87,7 @@ fn sent(model: &str, text: &str, pages: &[(&str, &str)]) -> Option<Sent> {
     Some(Sent {
         provider: String::new(),
         model: model.into(),
+        effort: Some("high".into()),
         text: text.into(),
         pages: pages
             .iter()

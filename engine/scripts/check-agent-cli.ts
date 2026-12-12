@@ -2,13 +2,15 @@
 // (JAAL_ENGINE_OUT is <install>\current) it checks that a new terminal finds
 // `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
 // jaal.exe. Then it pairs through the card, runs
-// `jaal status`, and lists the MCP tools and calls `tabs` through `jaal mcp`,
-// the way `claude mcp add jaal -- jaal mcp` runs it.
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+// `jaal status`, lists the MCP tools and calls `tabs` through `jaal mcp`,
+// the way `claude mcp add jaal -- jaal mcp` runs it, fills a page field with a
+// `jaal secret` the replies never show, and takes one `jaal exec` task through
+// every `jaal session` command.
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
-  EXE, OUT, children, finish, inBackground, profileDir, ps, readLog, record, stopTree, topLevel,
+  EXE, OUT, children, finish, fixtureCert, inBackground, profileDir, ps, readLog, record, stopTree, topLevel,
   waitFor, watchForeground,
 } from "./accept";
 import { REPO, run } from "./lib";
@@ -28,15 +30,10 @@ if (installed && !existsSync(shipped)) {
 const profile = profileDir("engine-agent-cli", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
-const fixture = Bun.serve({
-  hostname: "127.0.0.1", port: 0,
-  fetch: () => new Response("<!doctype html><title>Agent CLI fixture</title><main>Agent CLI fixture</main>", {
-    headers: { "content-type": "text/html" },
-  }),
-});
 // The fixture suffix gives this browser its own pipe, so the check never
-// reaches a jaal the developer has open.
-const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18) };
+// reaches a jaal the developer has open. The conversation ID is the one an
+// agent would give, so `jaal mcp` and the commands share their sessions.
+const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18), JAAL_CONVERSATION: "check" };
 
 /** The PATH a terminal opened now gets: the machine's, then the user's. */
 function newTerminalPath(): string {
@@ -66,13 +63,16 @@ function checkInstall() {
   record("jaal on the PATH", true, `a new terminal runs ${found}`);
 }
 
-async function command(...args: string[]) {
-  const child = Bun.spawn([cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+async function commandIn(conversation: string, ...args: string[]) {
+  const child = Bun.spawn([cli, ...args], {
+    env: { ...env, JAAL_CONVERSATION: conversation }, stdout: "pipe", stderr: "pipe",
+  });
   const [code, stdout, stderr] = await Promise.all([
     child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
   ]);
   return { code, stdout, stderr };
 }
+const command = (...args: string[]) => commandIn("check", ...args);
 
 async function mcp() {
   const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
@@ -114,14 +114,186 @@ async function mcp() {
   }
 }
 
+/** Runs `jaal` and fails unless it exits with `code`. */
+async function expect(code: number, ...args: string[]) {
+  const result = await command(...args);
+  if (result.code !== code) {
+    throw new Error(`jaal ${args.join(" ")} exited ${result.code}, not ${code}: ${result.stderr || result.stdout}`);
+  }
+  return result;
+}
+
+const json = async (...args: string[]) => JSON.parse((await expect(0, ...args)).stdout);
+
+/** Another conversation on the same pairing sees none of this one's sessions. */
+async function separate() {
+  const [mine] = await json("session", "list");
+  const other = (...args: string[]) => commandIn("another", ...args);
+  const list = await other("session", "list");
+  if (list.code || JSON.parse(list.stdout).length) throw new Error(`Another conversation lists ${list.stdout || list.stderr}`);
+  for (const verb of ["inspect", "stop", "archive"]) {
+    const refused = await other("session", verb, mine.id);
+    if (refused.code !== 1 || !refused.stderr.includes("Unknown outside session")) {
+      throw new Error(`Another conversation could ${verb} a session: ${refused.stdout || refused.stderr}`);
+    }
+  }
+  if ((await json("session", "list"))[0]?.id !== mine.id) throw new Error("The first conversation lost its session");
+  record("sessions per conversation", true, "another conversation can't list, inspect, stop or archive them");
+}
+
+const SECRET = `key-${crypto.randomUUID().slice(0, 8)}/&"x"`;
+const typed: string[] = [];
+// The page tells its server what was typed, and shows it back in plain text
+// and in two encodings. It asks with a GET, because jaal holds an agent's POST
+// for the user.
+function fixturePage(request: Request): Response {
+  const value = request.headers.get("x-typed");
+  if (value !== null) {
+    typed.push(atob(value));
+    return new Response(null, { status: 204 });
+  }
+  return new Response(`<!doctype html><title>Secret fixture</title>
+    <label>Key <input id="key"></label>
+    <label>Password <input type="password"></label>
+    <button id="echo">Nothing typed</button>
+    <script>key.oninput = () => {
+      fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
+      echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
+    };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+const fixture = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: fixturePage });
+// A secret fills only on an https page on the usual port whose host is the
+// one it was set for, so the field the secret fills is served here, under a
+// host the browser maps to this server.
+const SECRET_HOST = "jaal-fixture.test";
+const certDir = `${profile}-cert`;
+mkdirSync(certDir, { recursive: true });
+const { cert, key, fingerprint } = fixtureCert(certDir, "agent-cli", [SECRET_HOST]);
+const secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: { cert, key }, fetch: fixturePage });
+
+/** A value set on standard input fills a field the agent can't read back. */
+async function secrets() {
+  const replies: string[] = [];
+  const say = async (code: number, ...args: string[]) => {
+    const result = await expect(code, ...args);
+    replies.push(result.stdout, result.stderr);
+    return result;
+  };
+  const set = Bun.spawn([cli, "secret", "set", "FIXTURE_KEY", "--host", SECRET_HOST], {
+    env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
+  });
+  if (await set.exited) throw new Error(`jaal secret set failed: ${await new Response(set.stderr).text()}`);
+  const misuse = await say(1, "secret", "set", "FIXTURE_KEY", SECRET);
+  if (!misuse.stderr.includes("standard input")) throw new Error(`A value as an argument got ${misuse.stderr}`);
+  const listed = JSON.parse((await say(0, "secret", "list")).stdout);
+  if (listed.length !== 1 || listed[0].name !== "FIXTURE_KEY") throw new Error(`secret list returned ${JSON.stringify(listed)}`);
+
+  const opened = JSON.parse((await say(0, "open", `https://${SECRET_HOST}/`)).stdout);
+  const ref = (name: string) => {
+    const found = opened.nodes.find((node: Frame) => node.role === "textbox" && node.name === name);
+    if (!found) throw new Error(`The fixture has no ${name} field: ${JSON.stringify(opened).slice(0, 400)}`);
+    return found.ref as string;
+  };
+  const fill = (name: string) =>
+    JSON.stringify([{ type: "fill", ref: ref(name), text: { secret: "FIXTURE_KEY" } }]);
+  const acted = await say(0, "act", opened.tab, fill("Key"));
+  await waitFor(`the value on the page after ${acted.stdout.slice(0, 400)}`, 5_000, () => typed.includes(SECRET));
+  const after = await say(0, "snapshot", opened.tab);
+  if (!`${acted.stdout}${after.stdout}`.includes("[secret FIXTURE_KEY]")) {
+    throw new Error(`The page's echo is missing: ${after.stdout.slice(0, 400)}`);
+  }
+  const read = await say(1, "read", opened.tab);
+  if (!read.stderr.includes("sealed")) throw new Error(`read on a filled tab said ${read.stderr}`);
+  await say(1, "screenshot", opened.tab);
+  const password = await say(1, "act", opened.tab, fill("Password"));
+  if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  const free = Bun.spawn([cli, "secret", "set", "FREE_KEY"], {
+    env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
+  });
+  if (await free.exited) throw new Error(`jaal secret set failed: ${await new Response(free.stderr).text()}`);
+  const unbound = await say(1, "act", opened.tab, JSON.stringify([{ type: "fill", ref: ref("Key"), text: { secret: "FREE_KEY" } }]));
+  if (!unbound.stderr.includes("--host")) throw new Error(`A secret without a host filled, or said ${unbound.stderr}`);
+  await say(0, "secret", "clear", "FREE_KEY");
+  await say(0, "secret", "clear", "FIXTURE_KEY");
+  const gone = await say(1, "act", opened.tab, fill("Key"));
+  if (!gone.stderr.includes("No secret has this name")) throw new Error(`A cleared secret said ${gone.stderr}`);
+
+  const forms = [SECRET, btoa(SECRET), encodeURIComponent(SECRET), JSON.stringify(SECRET).slice(1, -1)];
+  const holds = (text: string) => forms.some((form) => text.includes(form));
+  if (holds(replies.join("\n"))) throw new Error("A reply carried the secret's value");
+  const written = readdirSync(profile, { recursive: true, encoding: "utf8" })
+    .filter((path) => /jaal/i.test(path)).map((path) => join(profile, path));
+  const leaks = [log, ...written].filter((path) => {
+    try {
+      return holds(readFileSync(path, "latin1"));
+    } catch {
+      return false; // A folder.
+    }
+  });
+  if (leaks.length) throw new Error(`The secret's value is in ${leaks.join(", ")}`);
+  record("jaal secret", true, `fills a field; out of ${replies.length / 2} replies, the log and ${written.length} jaal files`);
+}
+
+/** One delegated task, from a timeout through queue, resume and archive. */
+async function sessions() {
+  const [driven] = await json("session", "list");
+  await expect(1, "exec", "While tabs are driven");
+  await expect(0, "session", "stop", driven.id);
+
+  const early = await expect(2, "exec", "Fixture task", "--timeout", "1", "--title", "Fixture title");
+  if (!early.stderr.includes("still running")) throw new Error(`exec --timeout said ${early.stderr}`);
+  const [{ id, status }] = await json("session", "list");
+  if (id === driven.id || status !== "running") throw new Error(`The timed-out task is ${status}`);
+  const { title } = await json("status");
+  if (title !== "Fixture title") throw new Error(`jaal status names the conversation ${title}`);
+  record("jaal exec --timeout", true, "exits 2 and leaves the task running");
+
+  if ((await json("session", "queue", id, "Then this")).queued !== 1) throw new Error("The message was not queued");
+  // The queued message's own run replaces the first, so wait for that one.
+  let followed = await json("session", "inspect", id);
+  for (const end = Date.now() + 40_000; followed.queued || followed.status === "running";) {
+    if (Date.now() > end) throw new Error(`The queued message never ran: ${JSON.stringify(followed).slice(0, 300)}`);
+    await Bun.sleep(500);
+    followed = await json("session", "inspect", id);
+  }
+  if (!followed.text) throw new Error("The queued message has no reply");
+
+  const resumed = await json("session", "resume", id, "And this", "--json");
+  if (resumed.session !== id || resumed.status !== "completed" || resumed.text !== followed.text) {
+    throw new Error(`resume returned ${JSON.stringify(resumed).slice(0, 300)}, not this run's reply alone`);
+  }
+  const plain = await expect(0, "exec", "One more", "--session", id);
+  if (plain.stdout.trim() !== followed.text.trim()) throw new Error(`exec printed ${plain.stdout.slice(0, 200)}`);
+  record("jaal session queue and resume", true, "each reply is its own run's");
+
+  // A stopped session takes a new task at once.
+  await expect(2, "exec", "Stop this", "--session", id, "--timeout", "1");
+  await expect(0, "session", "stop", id);
+  if ((await json("session", "inspect", id)).status !== "interrupted") throw new Error("The stopped task isn't interrupted");
+  await expect(0, "exec", "Do this instead", "--session", id);
+  record("jaal session stop", true, "the next task starts at once");
+
+  await expect(1, "exec", "Not mine", "--session", crypto.randomUUID());
+  await expect(0, "session", "archive", id);
+  await expect(1, "session", "inspect", id);
+  record("jaal session archive", true, "the archived session is out of reach");
+}
+
 async function main() {
   checkInstall();
   if (!existsSync(cli) || !existsSync(sidecar)) throw new Error(`Build jaal-cli and jaal-ai first (${cli}, ${sidecar})`);
   mkdirSync(profile, { recursive: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  const browser = Bun.spawn([
+    EXE, `--user-data-dir=${profile}`,
+    `--host-resolver-rules=MAP ${SECRET_HOST} 127.0.0.1:${secure.port}`,
+    `--ignore-certificate-errors-spki-list=${fingerprint}`, ...inBackground(),
+  ], {
     env: {
       ...env, JAAL_UI_LOG: log, JAAL_UI_URL: "about:blank", JAAL_AI_PROVIDER: "fake",
-      JAAL_AI_EXECUTABLE: sidecar, JAAL_AI_BROWSER_FIXTURE_URL: fixture.url.href,
+      JAAL_AI_EXECUTABLE: sidecar,
+      // When this is set, jaal logs where the card's buttons are. While it is
+      // empty, the fake provider replays its recorded reply.
+      JAAL_AI_BROWSER_FIXTURE_URL: "",
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -158,9 +330,14 @@ async function main() {
     if (value.profile !== "Agent") throw new Error(`jaal status names profile ${value.profile}`);
     record("jaal status", true, status.stdout.trim().slice(0, 120));
     await mcp();
+    await separate();
+    await secrets();
+    await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
+    await fixture.stop(true);
+    await secure.stop(true);
     foreground();
   }
 }
@@ -169,7 +346,5 @@ try {
   await main();
 } catch (error) {
   record("agent CLI", false, String(error));
-} finally {
-  fixture.stop(true);
 }
 process.exit(finish());

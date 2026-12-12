@@ -6,32 +6,41 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 
-/// Lanes are the scroll's direct children, so a new sign-in card can be
-/// scrolled to with its header in view.
-fn lane() -> gpui::Div {
-    div()
-        .w_full()
-        .max_w(px(COLUMN + 2. * space::S6))
-        .flex_none()
-        .px(px(space::S6))
-        .flex()
-        .flex_col()
-        .gap(px(space::S8))
+/// One child of the scroll, on the reading column. The row around it settles
+/// the column's width before its height is measured. A `max_w` in the scroll
+/// itself measures the height at the full page width, where lines that wrap
+/// in the column don't yet, and the first prompt shrinks to make up for them.
+fn lane(column: gpui::Div) -> gpui::Div {
+    div().w_full().flex_none().flex().justify_center().child(
+        column
+            .flex_1()
+            .min_w_0()
+            .max_w(px(COLUMN + 2. * space::S6))
+            .px(px(space::S6))
+            .flex()
+            .flex_col()
+            .gap(px(space::S8)),
+    )
 }
 
 impl ThreadView {
     /// While a turn runs, Codex takes the words into it; Claude can't, so
-    /// they wait for its turn to end and go as the next one.
+    /// they wait for its turn to end and go as the next one. Words that say
+    /// what to do `instead` can't wait, so they stop the turn.
     pub(super) fn during_run(
         &mut self,
         text: String,
         attachments: Vec<Attachment>,
+        instead: bool,
         cx: &mut Context<Self>,
     ) {
         if self.thread.provider == "claude" {
             let (id, pick) = (self.thread.id.clone(), self.pick.clone());
             let _ = self.shell.update(cx, |shell, cx| {
                 shell.queue_follow_up(&id, text, attachments, pick, cx);
+                if instead {
+                    shell.send_queued_now(&id, cx);
+                }
             });
             cx.notify();
             return;
@@ -56,29 +65,42 @@ impl ThreadView {
             return;
         };
         self.queued = None;
-        if !self.can_compose() {
+        if !self.can_reply {
             return;
         }
-        let typed = self.prompt.read(cx).plain_text().trim().to_owned();
-        let text = std::iter::once(queued.texts.join("\n\n"))
-            .chain((!typed.is_empty()).then_some(typed))
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        self.prompt.update(cx, |input, cx| {
-            input.set_text(&text, cx);
-            for attachment in queued.attachments {
-                input.insert_chip(attachment, cx);
-            }
-        });
+        self.put_back(queued.texts.join("\n\n"), queued.attachments, cx);
         if let Some(pick) = queued.pick {
             self.pick = pick;
         }
     }
 
+    /// Queued words back in the box. Whatever is being typed stays, after
+    /// them, with its chips.
+    fn put_back(&mut self, text: String, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
+        let (typed, chips): (String, Vec<Attachment>) = {
+            let input = self.prompt.read(cx);
+            (
+                input.plain_text().trim().to_owned(),
+                input.attachments().cloned().collect(),
+            )
+        };
+        let text = if typed.is_empty() {
+            text
+        } else {
+            format!("{text}\n\n{typed}")
+        };
+        self.prompt.update(cx, |input, cx| {
+            input.set_text(&text, cx);
+            for attachment in chips.into_iter().chain(attachments) {
+                input.insert_chip(attachment, cx);
+            }
+        });
+    }
+
     /// Retry: the failed turn's prompt again, with the tabs it had that are
     /// still open.
     pub(super) fn follow_up(&mut self, text: String, tabs: Vec<Tab>, cx: &mut Context<Self>) {
-        if !self.can_compose() {
+        if !self.can_reply {
             return;
         }
         let attachments = tabs
@@ -102,24 +124,18 @@ impl ThreadView {
     }
 
     /// Settings › AI opens over the page, which closes it; the prompt and
-    /// its tabs wait in the shell and start the thread once an account
+    /// its pages wait in the shell and start the thread once an account
     /// connects, as an Ask from the command bar does.
     pub(super) fn send_after_connecting(
         &self,
         text: String,
-        attachments: &[Attachment],
+        pages: Vec<Attachment>,
         cx: &mut Context<Self>,
     ) {
-        let tabs = attachments
-            .iter()
-            .filter_map(|page| match page.source {
-                Source::Tab(tab) => Some(tab),
-                _ => None,
-            })
-            .collect();
         let context = crate::command_bar::ask::AskContext {
-            tabs,
-            model: Some(self.pick.choice.clone()),
+            tabs: Vec::new(),
+            pages,
+            pick: Some(self.pick.clone()),
         };
         let _ = self
             .shell
@@ -160,85 +176,50 @@ impl ThreadView {
     }
 
     /// The scroll's children, each one lane of the reading column.
-    fn lanes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = self.theme.clone();
+    fn lanes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = &self.theme;
         let count = self.transcript.turns.len();
         let turns: Vec<AnyElement> = self
             .transcript
             .turns
-            .clone()
             .iter()
             .enumerate()
             .map(|(index, turn)| self.turn(index, turn, index + 1 == count, cx))
             .collect();
-        let approvals: Vec<AnyElement> = if self.can_reply {
-            (0..self.transcript.approvals.len())
-                .map(|index| self.approval(index, cx))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let has_history = !turns.is_empty() || !approvals.is_empty();
-        // The tabs the agent drives, under the latest turn. A4c's live view
-        // replaces these rows here.
-        let work = crate::thread_browser_view::work_rows(
-            &self.transcript.browser,
-            &self.thread.id,
-            &self.shell,
-            &theme,
-        );
-        // GPUI measures "top of item" against the scroll's bounds from the
-        // last frame, which are empty on the thread's first frame; scrolling
-        // then would land at the bottom. Wait a frame for real bounds.
-        if self.reveal_sign_in && !work.is_empty() {
-            if self.scroll.bounds().size.height > px(0.) {
-                self.reveal_sign_in = false;
-                self.scroll.scroll_to_top_of_item(usize::from(has_history));
-            } else {
-                window.request_animation_frame();
-            }
-        }
         let opening = count == 0 && self.request_error.is_none();
         let error = self
             .request_error
             .clone()
             .filter(|_| self.transcript.error.is_none());
         let mut lanes = Vec::new();
-        if has_history {
-            lanes.push(
-                lane()
-                    .children(turns)
-                    .children(approvals)
-                    .into_any_element(),
-            );
-        }
-        if !work.is_empty() {
-            lanes.push(lane().gap(px(space::S3)).children(work).into_any_element());
+        if !turns.is_empty() {
+            lanes.push(lane(div().children(turns)).into_any_element());
         }
         if opening || error.is_some() {
             lanes.push(
-                lane()
-                    .when(opening, |lane| {
-                        lane.child(self.step_line(
-                            "opening".into(),
-                            "Thinking",
-                            None,
-                            "running",
-                            cx,
-                        ))
-                    })
-                    .children(error.map(|error| div().text_color(theme.ink_2).child(error)))
-                    .into_any_element(),
+                lane(
+                    div()
+                        .when(opening, |lane| {
+                            lane.child(self.step_line(
+                                "opening".into(),
+                                "Thinking",
+                                None,
+                                "running",
+                                false,
+                                cx,
+                            ))
+                        })
+                        .children(error.map(|error| div().text_color(theme.ink_2).child(error))),
+                )
+                .into_any_element(),
             );
         }
         lanes
     }
 
-    /// Instead of the prompt box while AI is off, or under an outside
-    /// agent's session, which the user can only stop.
-    fn read_only_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Instead of the prompt box while AI is off.
+    fn read_only_footer(&self) -> AnyElement {
         let theme = &self.theme;
-        let outside = self.can_reply && self.outside();
         div()
             .flex_none()
             .w_full()
@@ -257,25 +238,14 @@ impl ThreadView {
                     .bg(theme.fill)
                     .body()
                     .text_color(theme.ink_2)
-                    .child(div().flex_1().min_w_0().child(if outside {
-                        "An outside agent runs this thread"
-                    } else {
-                        "AI is off"
-                    }))
-                    .when(outside && self.running(), |footer| {
-                        footer.child(
-                            Button::secondary("stop-outside", "Stop", theme)
-                                .icon(icons::STOP)
-                                .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                        )
-                    }),
+                    .child("AI is off"),
             )
             .into_any_element()
     }
 
-    fn render_footer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if !self.can_compose() {
-            return self.read_only_footer(cx);
+    fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.can_reply {
+            return self.read_only_footer();
         }
         div()
             .flex_none()
@@ -287,7 +257,7 @@ impl ThreadView {
             .items_center()
             .gap(px(space::S2))
             .children(self.render_queue(cx))
-            .child(self.render_prompt_box(false, window, cx))
+            .child(self.render_prompt_box(false, cx))
             .into_any_element()
     }
 
@@ -392,36 +362,13 @@ impl ThreadView {
         else {
             return;
         };
-        // Whatever is being typed stays, after the queued words, with its
-        // chips.
-        let (typed, chips): (String, Vec<Attachment>) = {
-            let input = self.prompt.read(cx);
-            (
-                input.plain_text().trim().to_owned(),
-                input.attachments().cloned().collect(),
-            )
-        };
-        let text = if typed.is_empty() {
-            text
-        } else {
-            format!("{text}\n\n{typed}")
-        };
-        self.prompt.update(cx, |input, cx| {
-            input.set_text(&text, cx);
-            for attachment in chips.into_iter().chain(attachments) {
-                input.insert_chip(attachment, cx);
-            }
-        });
+        self.put_back(text, attachments, cx);
         window.focus(&self.prompt.focus_handle(cx));
         cx.notify();
     }
 
-    pub(super) fn render_conversation(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let lanes = self.lanes(window, cx);
+    pub(super) fn render_conversation(&self, cx: &mut Context<Self>) -> AnyElement {
+        let lanes = self.lanes(cx);
         div()
             .flex_1()
             .min_h_0()
@@ -443,7 +390,7 @@ impl ThreadView {
                     .gap(px(space::S8))
                     .children(lanes),
             )
-            .child(self.render_footer(window, cx))
+            .child(self.render_footer(cx))
             .into_any_element()
     }
 }

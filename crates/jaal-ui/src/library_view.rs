@@ -49,6 +49,7 @@ mod later_menu;
 mod rewind;
 mod sections;
 mod tasks;
+pub(crate) mod visits;
 
 pub use rewind::{Restore, RewindChange, RewindData, ShowRewind, megabytes};
 

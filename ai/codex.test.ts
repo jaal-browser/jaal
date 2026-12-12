@@ -205,6 +205,53 @@ test("Ask reuses its warmed Codex process and reconnects after it exits", async 
   }
 });
 
+test("each turn gets the servers that are on for it, not the thread's first ones", async () => {
+  const server = `
+    import { createInterface } from "node:readline";
+    const send = (frame) => console.log(JSON.stringify(frame));
+    let servers;
+    for await (const row of createInterface({ input: process.stdin })) {
+      const { id, method, params } = JSON.parse(row);
+      if (method === "initialize") send({ id, result: {} });
+      else if (method === "account/read") send({ id, result: { account: { type: "chatgpt" } } });
+      else if (method === "config/read") send({ id, result: { config: {} } });
+      else if (method === "thread/start" || method === "thread/resume") {
+        servers = Object.keys(params.config.mcp_servers).join();
+        send({ id, result: { thread: { id: params.threadId ?? "thread-1" } } });
+      } else if (method === "turn/start") {
+        const turn = { id: "turn-1", status: "completed" };
+        const at = { threadId: params.threadId, turnId: turn.id };
+        send({ id, result: { turn } });
+        send({ method: "turn/started", params: { ...at, turn } });
+        send({ method: "item/agentMessage/delta", params: { ...at, itemId: "reply", delta: servers } });
+        send({ method: "turn/completed", params: { ...at, turn } });
+      }
+    }
+  `;
+  const codex = createCodex((_, cwd, env) => Bun.spawn([process.execPath, "-e", server], {
+    cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+  }));
+  const ask = (nativeId: string | null, name: string) => new Promise<string>((resolve, reject) => {
+    let text = "";
+    const turn = codex.driver.start({
+      cwd: ".", prompt: "A question", nativeId, mcpServers: [[name, { type: "http", url: "https://example.com/mcp" }]],
+      emit(event) {
+        if (event.kind === "delta") text += event.text;
+        if (event.kind !== "terminal") return;
+        turn.close();
+        if (event.status === "completed") resolve(text);
+        else reject(new Error(event.error ?? event.status));
+      },
+    });
+  });
+  try {
+    expect(await ask(null, "linear")).toBe("linear");
+    expect(await ask("thread-1", "github")).toBe("github");
+  } finally {
+    codex.close();
+  }
+});
+
 test("turn/start carries the chosen effort, low when none was sent, the fast tier when picked, and title jobs get their own instructions", async () => {
   const server = `
     import { createInterface } from "node:readline";

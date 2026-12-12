@@ -1,7 +1,9 @@
 mod address;
 pub(super) mod agent_rows;
+pub(super) mod asks;
 #[cfg(feature = "mock")]
 mod demo;
+mod outside_rows;
 mod prompt;
 use std::time::Duration;
 
@@ -48,15 +50,8 @@ impl Shell {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        // The composer's chip, or the space's model, or the default.
-        let pick = context.model.map_or_else(
-            || self.new_thread_pick(),
-            |choice| ModelPick {
-                choice,
-                effort: None,
-                fast: false,
-            },
-        );
+        // The thread page's pick, or the space's model, or the default.
+        let pick = context.pick.unwrap_or_else(|| self.new_thread_pick());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -77,6 +72,7 @@ impl Shell {
                 title: row.title.to_string(),
                 icon: None,
             })
+            .chain(context.pages)
             .collect();
         self.show_thread(thread.clone(), None, cx);
         self.send_prompt(thread, prompt, attachments, pick, true, cx);
@@ -91,6 +87,18 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
+            if thread.provider == "outside" {
+                // The tab with a question first.
+                let tabs = self.thread_browser.tabs.iter();
+                let tab = tabs
+                    .filter(|(_, owned)| owned.thread == id)
+                    .max_by_key(|(_, owned)| owned.sign_in.is_some() || !owned.approvals.is_empty())
+                    .map(|(tab, _)| *tab);
+                if let Some(tab) = tab {
+                    self.activate_tab(tab, cx);
+                }
+                return;
+            }
             if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
@@ -102,11 +110,29 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.close_thread(id, cx);
+        self.hide_thread(true, cx);
+    }
+
+    /// Closes a thread for an outside agent, leaving any other thread the
+    /// user has open on screen.
+    #[cfg(windows)]
+    pub(super) fn archive_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.close_thread(id, cx);
+        if self
+            .selected_thread
+            .as_ref()
+            .is_some_and(|thread| thread.id == id)
+        {
+            self.hide_thread(true, cx);
+        }
+    }
+
+    fn close_thread(&mut self, id: &str, cx: &mut Context<Self>) {
         #[cfg(windows)]
         self.stop_outside_thread(id, cx);
         self.end_thread_grants(id);
         if !self.settings.ai.threads_on() {
-            self.hide_thread(true, cx);
             return;
         }
         if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
@@ -128,7 +154,6 @@ impl Shell {
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
         );
-        self.hide_thread(true, cx);
     }
 
     fn show_thread(&mut self, thread: Thread, prefill: Option<Prefill>, cx: &mut Context<Self>) {
@@ -143,7 +168,7 @@ impl Shell {
             self.check_providers(cx);
         }
         // The thread's card asks instead of the picker over the page.
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         let shell = cx.entity().downgrade();
         let opening = Opening {
             started: prefill.is_none(),
@@ -198,7 +223,7 @@ impl Shell {
         if let Some(view) = self.thread_view.take() {
             view.close(self.engine, self.engine_window, cx);
         }
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         if refocus_page {
             self.refocus_page(cx);
         }
@@ -244,6 +269,11 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
+        if request["method"] == "ask"
+            && let Some(id) = &id
+        {
+            request["hosts"] = self.thread_hosts(id).into();
+        }
         let events = self.prepare_thread_browser(&mut request, cx);
         if request["method"] == "ask" && std::env::var_os("JAAL_UI_CHECK_AI_SETTINGS").is_some() {
             log(&format!(
@@ -283,7 +313,10 @@ impl Shell {
             loop {
                 let Ok(active) = this.update(cx, |shell, cx| {
                     #[cfg(windows)]
-                    shell.expire_outside_grants(cx);
+                    {
+                        shell.expire_outside_grants(cx);
+                        shell.end_idle_outside_sessions(cx);
+                    }
                     shell.refresh_threads(cx);
                     shell.selected_thread.is_some()
                 }) else {
@@ -420,7 +453,11 @@ impl Shell {
     }
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
+        // What the thread says changed for its tabs too.
+        let shell = cx.entity();
+        cx.defer(move |cx| shell.update(cx, Self::sync_over_tabs));
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
+            self.take_ask_pictures(&thread.id, cx);
             let mut transcript = self.ai.transcript(&thread.id);
             transcript.browser = self.browser_thread_tabs(&thread.id);
             transcript.browser_step = self.browser_thread_step(&thread.id);
@@ -455,6 +492,7 @@ impl Shell {
                 provider: thread.provider.clone(),
                 favicons: self.favicons.clone(),
                 queued: self.ai.queued.get(&thread.id).cloned(),
+                who: self.model_short_name(thread),
             };
             let entity = view.entity.clone();
             cx.defer(move |cx| {
@@ -532,6 +570,16 @@ impl Shell {
             .threads
             .iter()
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+            // An outside session is its tabs; one that ended has none.
+            .filter(|thread| {
+                thread.provider != "outside"
+                    || self.browser_run_going(&thread.id)
+                    || self
+                        .thread_browser
+                        .tabs
+                        .values()
+                        .any(|tab| tab.thread == thread.id)
+            })
             .map(|thread| {
                 let owned: Vec<_> = self
                     .owned_thread_tabs(thread)

@@ -526,22 +526,6 @@ impl Waiting {
                     .push(button("Give it back", Answer::GiveBack, Pill::Main).into_any_element());
             }
         }
-        let lead = match &self.ask {
-            Ask::SignIn(pending) => Some(parts::scopes(
-                pending.scope,
-                pending.scopes(),
-                theme,
-                choose,
-            )),
-            Ask::Held { request, .. } => Some(assurance(
-                match facts::kind(request) {
-                    Kind::Write => "Asks again if anything changes",
-                    Kind::Download | Kind::Upload { .. } => "Asks every time",
-                },
-                theme,
-            )),
-            Ask::Tool { .. } | Ask::HandBack { .. } => None,
-        };
         div()
             .flex_none()
             .pl(px(space::S3))
@@ -552,9 +536,30 @@ impl Waiting {
             .flex_wrap()
             .items_center()
             .gap(px(space::S1))
-            .children(lead)
+            .children(self.lead(theme, choose))
             .child(div().flex_1())
             .children(actions)
+    }
+
+    /// What sits left of the buttons: how far a sign-in's yes goes, or when
+    /// a held step asks again.
+    fn lead(&self, theme: &Theme, choose: &Choose) -> Option<AnyElement> {
+        match &self.ask {
+            Ask::SignIn(pending) => Some(
+                parts::scopes(pending.scope, pending.scopes(), theme, choose).into_any_element(),
+            ),
+            Ask::Held { request, .. } => Some(
+                assurance(
+                    match facts::kind(request) {
+                        Kind::Write => "Asks again if anything changes",
+                        Kind::Download | Kind::Upload { .. } => "Asks every time",
+                    },
+                    theme,
+                )
+                .into_any_element(),
+            ),
+            Ask::Tool { .. } | Ask::HandBack { .. } => None,
+        }
     }
 }
 

@@ -38,6 +38,15 @@ struct TabSeal {
     /// Every ref that has ever been a password or code field in this
     /// document. A field keeps its mask after the page changes its type.
     secret_refs: HashSet<String>,
+    /// Set on a seal this side made. An engine before ABI 1.30 doesn't seal
+    /// for a secret's fill, so nothing else would end it.
+    own: Option<Own>,
+}
+
+struct Own {
+    url: String,
+    /// The tab started to load something since.
+    loading: bool,
 }
 
 #[derive(Default)]
@@ -46,8 +55,40 @@ pub(crate) struct Seals {
 }
 
 impl Seals {
+    /// The engine's own seal, which it also ends.
     pub fn seal(&mut self, tab: Tab) {
-        self.tabs.entry(tab).or_default().sealed = true;
+        let seal = self.tabs.entry(tab).or_default();
+        seal.sealed = true;
+        seal.own = None;
+    }
+
+    /// Seals a tab whose `fields` are about to take a secret, until it
+    /// shows another page.
+    #[cfg_attr(not(windows), expect(dead_code, reason = "a Windows-only pipe"))]
+    pub fn seal_until_left(&mut self, tab: Tab, url: &str, fields: Vec<String>) {
+        let seal = self.tabs.entry(tab).or_default();
+        seal.secret_refs.extend(fields);
+        if seal.sealed && seal.own.is_none() {
+            return;
+        }
+        seal.sealed = true;
+        seal.own = Some(Own {
+            url: url.to_owned(),
+            loading: false,
+        });
+    }
+
+    /// A tab's state changed. A script can change the address without a
+    /// load and keep the filled field, so both have to happen.
+    pub fn page(&mut self, tab: Tab, url: &str, loading: bool) {
+        let Some(own) = self.tabs.get_mut(&tab).and_then(|seal| seal.own.as_mut()) else {
+            return;
+        };
+        if loading {
+            own.loading = true;
+        } else if own.loading && own.url != url {
+            self.unseal(tab);
+        }
     }
 
     /// The tab left the filled document: its refs are gone with it.

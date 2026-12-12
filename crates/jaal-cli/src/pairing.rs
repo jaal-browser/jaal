@@ -63,7 +63,13 @@ impl Pairing {
     }
 
     pub fn reserve_request(&mut self, id: String, request: &Request) -> bool {
-        matches!(request, Request::Status {} | Request::SessionList {}) || self.requests.insert(id)
+        matches!(
+            request,
+            Request::Status {}
+                | Request::SessionList {}
+                | Request::SessionInspect { .. }
+                | Request::SecretList {}
+        ) || self.requests.insert(id)
     }
 
     pub fn authorize(&mut self, now: Instant, request: &Request) -> Authorization {
@@ -89,7 +95,13 @@ impl Pairing {
 
 fn read_only(request: &Request) -> bool {
     match request {
-        Request::Status {} | Request::SessionList {} | Request::SessionStop { .. } => true,
+        Request::Status {}
+        | Request::SessionList {}
+        | Request::SessionInspect { .. }
+        | Request::SessionStop { .. }
+        | Request::SessionArchive { .. }
+        | Request::SecretList {}
+        | Request::SecretClear { .. } => true,
         Request::Tool { name, arguments } => {
             let Some(args) = arguments.as_object() else {
                 return false;
@@ -101,7 +113,10 @@ fn read_only(request: &Request) -> bool {
             }
         }
         // Steering or delegating can cause the built-in agent to act.
-        Request::SessionSteer { .. } | Request::Exec { .. } => false,
+        Request::SessionSteer { .. }
+        | Request::SessionQueue { .. }
+        | Request::Exec { .. }
+        | Request::SecretSet { .. } => false,
     }
 }
 
@@ -116,6 +131,23 @@ pub fn agent_name(name: Option<&str>) -> Option<String> {
     let name: String = words.join(" ").chars().take(40).collect();
     let name = name.trim_end().to_owned();
     (!name.is_empty()).then_some(name)
+}
+
+/// A session title an agent gave, as one plain line. Characters that could
+/// reorder or hide text in the sidebar become spaces.
+pub fn session_title(title: Option<&str>) -> Option<String> {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let words: Vec<_> = title?
+        .split(|c: char| c.is_whitespace() || hidden(c))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let title: String = words.join(" ").chars().take(80).collect();
+    let title = title.trim_end().to_owned();
+    (!title.is_empty()).then_some(title)
 }
 
 #[cfg(test)]
@@ -133,6 +165,19 @@ mod tests {
         assert_eq!(agent_name(Some(&"x".repeat(90))), Some("x".repeat(40)));
         assert_eq!(agent_name(Some(" \n\u{200b} ")), None);
         assert_eq!(agent_name(None), None);
+    }
+
+    #[test]
+    fn session_titles_are_one_plain_line() {
+        let title = |text: &str| session_title(Some(text));
+        assert_eq!(title("Pay rent, 3 of 4?"), Some("Pay rent, 3 of 4?".into()));
+        assert_eq!(
+            title("Book\n\u{202e}a\u{200b}flight "),
+            Some("Book a flight".into())
+        );
+        assert_eq!(title(&"é".repeat(200)), Some("é".repeat(80)));
+        assert_eq!(title("\u{2066}\n"), None);
+        assert_eq!(session_title(None), None);
     }
 
     #[test]

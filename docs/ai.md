@@ -62,7 +62,7 @@ One rule holds everywhere: **a thread lives in one space, and a space uses one p
 - **Thread.** A row in its space's Today. It owns its messages, its model, its tabs, its approvals and its receipt. New threads appear at the top of Today, as new tabs do.
 - **A thread's tabs.** Tabs the agent opened carry an agent mark. Tabs the user attached with `@` or by dragging say "yours". Both nest under the thread.
 - **Owning is not holding.** A thread owns its tabs for as long as they sit under it. The agent holds a **lease** on a tab only while a turn acts on it. Between turns the user uses the tab freely.
-- **Every agent run is a thread.** An outside agent's session shows as a thread row named for the client. Its page is an activity log with Stop and the receipt.
+- **A thread page is for threads started in jaal.** An outside agent's session has none (decided 2026-12-11). Its tabs sit in one collapsible sidebar group per outside thread, under the title that thread sets and the app's name ("Book a study room", Claude Code). jaal asks for approvals and sign-ins over the tab, and Take over and Stop are in a bar under the page. [Mockup](design/2026-12-11/asks.html?state=out-submit).
 
 What T3 Code calls each thing:
 
@@ -161,12 +161,13 @@ A model's `id` is the provider's own ID. Claude's models are Claude Code's alias
 
 ### Settings › AI
 
-The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
+The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the default reasoning, whether a thread's pick becomes the default (`useLastPick`), the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
 
 ### Models
 
-- **Default model.** One `{instance, model}` for the install, set in Settings › AI or with "Make default" in the model chip's menu. A space can override it. Until the user picks, it is the first ready instance's default.
-- **Small-jobs model.** A separate setting for tab cleanup, titles, rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
+- **Default model.** One `{instance, model}` and a reasoning level for the install, set in Settings › AI with the thread page's picker. "Use the last model and reasoning I picked" is on by default: a pick in a thread's model chip becomes the default for the next thread. A space's own model overrides both and runs at the model's default reasoning. Until the user picks, it is the first ready instance's default.
+- **Reasoning.** Each model lists the levels its provider takes (`efforts`, `defaultEffort` in the provider list), as T3 Code's model manifest does. A level the model lacks falls back to its default.
+- **Small-jobs model.** A separate setting for tab cleanup, thread titles (2 to 5 words, under 28 characters; until it answers, the title is the prompt's first line), rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
 
 ### Tools, MCP and skills per thread
 
@@ -182,11 +183,12 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 1. Ctrl+T opens the composer over the current page. There is no new-tab page.
 2. The user types. Enter does the top hit, as today: open a site, search, run a command, or Ask when the text reads as a question.
-3. **Ctrl+Enter always starts a thread** with the typed text on the default model. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
+3. **Ctrl+Enter opens a new thread page** with the typed text in its box, on the default model, offering the current page as a "+ page title" chip. Ctrl+Enter or Enter there sends. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
 4. The thread row appears at the top of Today, selected. The page area shows the thread page. The first reply streams in.
 
-- **Model chip.** At the right of the input. A click or Ctrl+Shift+M lists the models by instance. A pick applies to this thread. The last row is "Make default".
-- **`@` adds tabs.** `@` opens a tab picker that stays open for several picks: "This tab", then Today by recency, then pinned tabs, then "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. On send, the tabs nest under the thread as section 1 describes.
+- **Model chip.** In the thread page's box: one chip, "Opus 5.5 · Max". A click or Ctrl+Shift+M opens one panel with the labs on a rail, the lab's models, and a Thinking column with rising bars. Left and Right move between the columns; typing searches every lab. A pick applies to this thread, and becomes the default while "Use the last model and reasoning I picked" is on. Once a thread has run, the panel lists only its provider.
+- **`@` adds pages.** In the thread page's box, `@` lists open tabs, then matching Library pages (Later and Archive), then "A file" and "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. A prompt carries 8 pages at most. On send, the tabs nest under the thread as section 1 describes.
+- **+ adds files.** Text files up to 256 KB go to the model whole; Ctrl+U opens the file picker. Images and screenshots wait until jaal-ai can send them.
 - **Ctrl+J** opens the composer with the current tab already attached. It uses the same send path.
 - **No account yet.** Ctrl+Enter keeps the prompt and shows one row, "Connect ChatGPT or Claude", which opens Settings › AI. The prompt sends after the account connects.
 - **Latency.** The sidecar and the provider session are warm after first use. Target: Ctrl+Enter to first visible token within 2 s warm and 5 s cold, median of five runs.
@@ -195,7 +197,7 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 - It is drawn by GPUI over the page area, like the Library (1A). The address field reads `jaal/thread/<title>`.
 - Messages render Markdown. Steps (`turn_item`) show as one quiet line each and open on click. Sources are cards with the real icon, the title and how far the agent read.
-- The box at the bottom sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude. Stop interrupts. `@` works here too.
+- A new thread shows "What should we work on?" over the box. Once sent, the box moves to the bottom and sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude, and the send button becomes Stop. `@` and + work here too.
 - A line under each of the agent's replies, "Sent to Sol: 2 pages, 1 selection", opens the exact text that left the device.
 
 ### The thread row
@@ -307,10 +309,11 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four states: the agent driving, the last steps, the user driving, and the live card on the thread page. Screenshots in both themes are in `design/proposals/2026-12-07-ai-v2/shots/`.
 
 - **Sidebar.** The thread row shows the spinner and the step title. The tab being driven shows a small moving mark on its icon. A space with a waiting run gets a dot on its icon.
-- **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
-  - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
-  - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
-- **In the tab.** GPUI draws the bar in the strip above the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
+- **The agent bar.** A 44 px bar under the page: who works in the tab, the step, Take over and Stop.
+  - It sits outside the page, so it never covers a control the agent or the user needs. A floating pill did, and one that moves out of the way also moves Stop away from where the user reaches for it.
+  - The page gets 44 px shorter while the bar shows. The bar stays through a question and a takeover, so the page doesn't resize between actions.
+- **Questions.** An approval or a sign-in opens in the thread, under the step that stopped, and over the tab it is about (decided 2026-12-11). It never takes the prompt box's place. Words typed in the prompt box while it waits mean no, and tell the agent what to do instead. [Mockup](design/2026-12-11/asks.html?state=a-submit).
+- **In the tab.** GPUI draws the bar in the strip under the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
   - A 2 px accent edge around the page while an agent holds the lease.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
@@ -349,7 +352,7 @@ The command set follows Aside's `aside` command, so an agent that knows Aside kn
 
 ```text
 jaal status                                   is jaal running, which pairing, which profile
-jaal exec "task" [--json] [--timeout S] [--session ID] [--profile P]
+jaal exec "task" [--json] [--timeout S] [--session ID] [--title T] [--profile P]
                                               jaal's own agent runs the task; prints the answer
 jaal repl [CODE | -] [--session ID] [--profile P] [--secret NAME=-]
                                               JavaScript against jaal's tabs; bindings persist
@@ -366,12 +369,12 @@ jaal mcp [--memory | --fixed]                 a stdio MCP server
 jaal skills install --target claude-code|codex
 ```
 
-- **`exec`** hands a task to jaal's own agent as a thread in the session's profile. It prints the final answer, or the whole result with `--json`. `--timeout S` stops waiting and leaves the task running. Exit codes: 0 when the task finished, 1 when it failed, was refused or was stopped, 2 when the timeout passed and the task still runs. `--session ID` sends the task to an existing session, as `session resume` does.
+- **`exec`** hands a task to jaal's own agent as a thread in the session's profile. It prints the final answer, or the whole result with `--json`. `--timeout S` stops waiting and leaves the task running. Exit codes: 0 when the task finished, 1 when it failed, was refused or was stopped, 2 whenever it may still be running: the timeout passed, the approval card is still open, or jaal stopped answering. An agent that gets a 2 inspects the session before it sends the task again. `--session ID` sends the task to an existing session, as `session resume` does.
 - **`repl`** runs JavaScript in the `run` sandbox (section 4) on the session's thread. One QuickJS context lives per session, so top-level bindings persist between calls until `session stop` or 30 idle minutes. One call runs for at most 120 seconds. Besides section 4's calls it has Aside's names: `listBrowserTabs()`, `attachBrowserTab(tab)`, `openTab(url)`, `snapshot(tab)`, `handOff(tab, {reason})`, `secret(name)` and `fetch(url, init)`. `JAAL_REQUEST_ID` makes a retry run once.
-- **`session`** works on the client's own sessions only, never another client's or a built-in thread. Each session is a thread in the Agents space. `inspect` prints its status, steps and replies. `resume` sends a follow-up to a finished session. `steer` changes the running turn. `queue` adds a message that runs after it. `archive` closes the thread into History.
+- **`session`** works on the caller's own sessions only, never another conversation's or a built-in thread. Every agent on a machine runs the same `jaal` command, so they share one pairing, and jaal keeps their sessions apart by conversation. The CLI sends the IDs agents put in the environment (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `T3CODE_THREAD_ID`, or `JAAL_CONVERSATION`), and a `jaal mcp` that finds none uses one of its own. An agent that sets no ID, such as Cursor, shares one list across its windows. The ID routes and grants nothing: a program that can read another's environment can name its conversation. One pairing runs at most 8 sessions at once. Each session is a thread in the Agents space. `inspect` prints its latest task's status and reply, never the user's own follow-ups. `resume` sends a follow-up to a finished session, unless the user has gone on with the thread. `steer` changes the running turn. `queue` adds a message that runs after it, and is dropped if it fails. Sessions live in memory until jaal quits. `archive` closes the thread into History.
 - **`secret`** keeps a value for a later `fill`. `set` reads the value from stdin and never from an argument. See [secrets](#secrets-for-outside-agents).
 - **`--profile`** chooses among the profiles the pairing granted: `agent` (the default) or a per-session sub-profile, `new:<label>`, a separate cookie jar for a second account that is deleted with the session. It never reaches a profile the pairing card didn't grant.
-- **The caller's name.** The CLI reads `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT` and the like, as Aside does, and sends the agent's name for the thread title and the "needs you" toast. The name is a label and grants nothing.
+- **The caller's name.** The CLI reads `CLAUDECODE`, `CODEX_THREAD_ID`, `CURSOR_AGENT` and the like, as Aside does, and sends the agent's name for the thread title and the "needs you" toast. The name is a label and grants nothing. `--title`, `JAAL_SESSION_TITLE` or `session_title` in MCP names the conversation for the user. The sidebar draws one group per conversation from `Shell::outside_groups`.
 - **`guide`** prints the guide the installed skill points to, and the MCP `repl` tool carries the same text as its description.
 - **`memory` and `history`** read jaal's agent memory and the profile's History and Rewind text. Both need the pairing's "Rewind and History" grant, which is off by default (section 1). Until jaal-ai writes memory, `memory search` answers that there is none.
 
@@ -389,9 +392,11 @@ Aside's `--computer-use` mode is not copied. It always starts a full-access sess
 
 ### Secrets for outside agents
 
-- `jaal secret set NAME` reads the value from stdin. jaal keeps it in the browser process's memory for 30 minutes, at most 50 per pairing and 64 KiB each, and never writes it to disk. `list` shows names, hosts and expiry times, never values. `clear` drops one or all.
+- `jaal secret set NAME` reads the value from stdin. jaal keeps it in the browser process's memory for 30 minutes, at most 50 per pairing and 64 KiB each, and never writes it to disk. A value needs at least 6 characters, because hiding a shorter one would blank out ordinary text. Every conversation on a pairing shares its secrets. `list` shows names, hosts and expiry times, never values. `clear` drops one or all.
 - `secret('NAME')` in `repl` returns a handle. Only `fill`, `type` and `fetch` headers take one. Anything else throws, so the calling code never sees the value.
-- **Fill.** A handle fills through the engine's `vault_fill_value`, which also fills password fields and seals the tab as a vault fill does. On an engine without that call, a password field answers "Use sign_in" and other fields fill through `act`, then the tab is sealed. Every later reply to the session has the value replaced with `[secret NAME]`.
+- **Fill.** A handle fills through the engine's `vault_fill_value`, which also fills password fields and seals the tab as a vault fill does. On an engine without that call, a password field answers "Use sign_in" and other fields fill through `act`, then the tab is sealed until it loads another page. From the command line a handle is `{"secret":"NAME"}` in place of a `fill` action's text. A handle fills only on an HTTPS page on the usual port whose host is exactly the one the secret was set with `--host`, and only while the vault is unlocked. A secret set without `--host` never fills, because a page that reads the field could send the value back in a form the replies can't be cleaned of.
+- **Replies.** jaal replaces the value with `[secret NAME]` in every reply to the pairing and in the thread. That goes on after a used value lapses, until the pairing is revoked or jaal quits. It finds the value as text, percent-encoded, JSON-escaped, as HTML entities, in base64 and hex, and split across neighbouring fields. It can't find a hash of the value, a value with characters put between or left out, or one in another case. It leaves a screenshot alone, so the seal refuses one of a filled tab.
+- **What Chromium keeps.** A page that puts the value in an address, or keeps it in its own storage, leaves it in the Agent profile's Chromium files, as a typed value would be.
 - **API keys.** `secret set NAME --host api.example.com` binds a key to one host. `fetch(url, {headers: {Authorization: secret('NAME')}})` runs in jaal's process, over HTTPS, with no cookies, and only to that host. jaal puts the value in the header itself and replaces it in the response's headers and body before the code reads them. A handle without `--host` is refused in `fetch`.
 - Secrets never cross the remote worker (A8), as Aside's relay refuses them.
 
@@ -426,7 +431,7 @@ Outside agents use the dedicated `Jaal Agent` profile window through engine ABI 
 - **Transport.** A named pipe whose ACL admits only the user's logon session and rejects remote clients. A Unix socket in an owner-only folder on the Mac. No HTTP port on this machine. JSON lines with a version in the first message.
 - **Pairing.** The first call from a new client shows a card in jaal: the client's name, its program path and signer, the profile and space, the sites, read-only or read and act, and how long. Approve stores a token in the OS credential store and a grant in jaal. The token alone carries no authority. The grant does.
 - **Defaults on the card.** The Agent profile and its Agents space, any site, read and act, lapsing after 30 unused days. Granting a personal space defaults to read-only for this session.
-- **After pairing**, work inside the grant starts with no prompt. The session's thread appears in the sidebar and a toast names it. A request outside the grant shows a task card.
+- **After pairing**, work inside the grant starts with no prompt. The session's tab group appears in the sidebar and a toast names it. A request outside the grant shows a task card.
 - **Approvals** work as for built-in threads. The tool call waits up to 120 s, then returns `needs_user` with a request ID. A retry with the same ID never acts twice.
 - **Settings › AI › Connected agents** lists pairings and revokes them. "Let other apps use jaal" is off until the first pairing.
 - **Remote callers.** Chitti on the Mac mini reaches the laptop's jaal over Tailscale through a worker that accepts task calls only. Grok Bot gets an HTTP MCP task connector with OAuth (`start_task`, `get_task`, `cancel_task`).

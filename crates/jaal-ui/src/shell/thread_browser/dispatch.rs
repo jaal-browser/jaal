@@ -1,7 +1,12 @@
 use super::*;
 
 impl Shell {
-    pub(super) fn browser_tool(&mut self, run_id: &str, frame: Value, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn browser_tool(
+        &mut self,
+        run_id: &str,
+        frame: Value,
+        cx: &mut Context<Self>,
+    ) {
         let Some(run) = self.thread_browser.runs.get_mut(run_id) else {
             return;
         };
@@ -27,7 +32,7 @@ impl Shell {
         run.step = call["title"].as_str().map(str::to_owned);
         let thread = run.thread.clone();
         let space = run.space;
-        let outside = run.outside_window;
+        let outside = run.outside.as_ref().map(|outside| outside.window);
         let method = call["method"].as_str();
         if outside.is_some() && method == Some("list_accounts") {
             self.browser_reply(&frame, Err(BLOCKED.into()));

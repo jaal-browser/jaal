@@ -1,8 +1,11 @@
 mod dispatch;
 #[cfg(windows)]
 mod outside;
+mod over_tabs;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
+#[cfg(windows)]
+mod secret_fill;
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -30,8 +33,7 @@ pub(super) struct BrowserWork {
     pub(super) vault: crate::vault::Vault,
     /// The profile folder's name, which grants are tied to.
     pub(super) vault_profile: String,
-    /// The account picker over the sign-in field of this tab.
-    pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
+    pub(super) over: over_tabs::OverTabs,
 }
 
 impl BrowserWork {
@@ -46,7 +48,7 @@ impl BrowserWork {
                 || "Default".into(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            picker: None,
+            over: Default::default(),
         }
     }
 }
@@ -59,7 +61,15 @@ pub(super) struct Run {
     pages: Vec<String>,
     pub(super) effects: Vec<String>,
     step: Option<String>,
-    outside_window: Option<jaal_engine::Window>,
+    outside: Option<Outside>,
+}
+
+/// Where an outside agent's run works, and for which pairing.
+#[derive(Clone)]
+#[cfg_attr(not(windows), expect(dead_code, reason = "a Windows-only pipe"))]
+pub(super) struct Outside {
+    pub(super) window: jaal_engine::Window,
+    pub(super) pairing: String,
 }
 
 pub(super) struct AgentTab {
@@ -69,7 +79,7 @@ pub(super) struct AgentTab {
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
     opening: bool,
-    queue: VecDeque<Value>,
+    pub(super) queue: VecDeque<Value>,
     pub(super) active: Option<Value>,
     /// A `sign_in` waiting for the user's approval.
     pub(super) sign_in: Option<super::vault_ops::PendingSignIn>,
@@ -118,6 +128,13 @@ impl Shell {
         self.thread_browser.tabs.contains_key(&tab)
     }
 
+    pub(super) fn browser_run_going(&self, thread: &str) -> bool {
+        self.thread_browser
+            .runs
+            .values()
+            .any(|run| run.thread == thread)
+    }
+
     pub(super) fn browser_thread_step(&self, thread: &str) -> Option<String> {
         self.thread_browser
             .runs
@@ -134,10 +151,20 @@ impl Shell {
         self.prepare_browser_for_window(request, None, cx)
     }
 
+    /// "Can browse the web" turned off mid-turn: the thread's runs refuse
+    /// further browser calls.
+    pub(super) fn stop_browsing(&mut self, thread: &str) {
+        for run in self.thread_browser.runs.values_mut() {
+            if run.thread == thread {
+                run.browser = false;
+            }
+        }
+    }
+
     pub(super) fn prepare_browser_for_window(
         &mut self,
         request: &mut Value,
-        outside_window: Option<jaal_engine::Window>,
+        outside: Option<Outside>,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
         if request["method"] != "ask" {
@@ -145,14 +172,18 @@ impl Shell {
         }
         request["browserTools"] = json!(false);
         request["rewindTools"] = json!(false);
-        let browser = self.settings.ai.browser_use;
-        let rewind = outside_window.is_none() && self.rewind_ask_on();
+        let browser = self.settings.ai.browser_use
+            && !request["threadId"]
+                .as_str()
+                .is_some_and(|thread| self.ai.browse_off.contains(thread));
+        let rewind = outside.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;
         }
         let run = request["runId"].as_str()?.to_owned();
         let thread = request["threadId"].as_str()?.to_owned();
         let space = request["space"].as_u64()?;
+        let from_outside = outside.is_some();
         self.thread_browser.runs.insert(
             run.clone(),
             Run {
@@ -163,11 +194,11 @@ impl Shell {
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
-                outside_window,
+                outside,
             },
         );
         if browser
-            && outside_window.is_none()
+            && !from_outside
             && let Some(row) = self.active_row()
             && request["page"]["url"] == row.url
         {
@@ -316,6 +347,10 @@ impl Shell {
         let Some(frame) = self.next_browser_call(tab) else {
             return;
         };
+        #[cfg(windows)]
+        let Ok(secret_steps) = self.secret_steps_or_refuse(tab, &frame) else {
+            return self.pump_browser_tab(tab, cx);
+        };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
@@ -376,6 +411,10 @@ impl Shell {
                         lease
                     }
                 };
+                #[cfg(windows)]
+                if let Some(steps) = secret_steps {
+                    return secret_fill::run(engine, lease, steps).await;
+                }
                 dispatch_tab_call(engine, lease, &method, &actions, open_tab).await
             }
             .await;
@@ -472,6 +511,8 @@ impl Shell {
             Ok(value) => response["value"] = value,
             Err(error) => response["error"] = json!(error),
         }
+        #[cfg(windows)]
+        self.hide_secrets_in_reply(frame, &mut response);
         drop(self.ai.send(response));
     }
 
@@ -495,12 +536,10 @@ impl Shell {
             && self.settings.ai.enabled
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {
-            let text = work
-                .pages
-                .into_iter()
-                .chain(work.effects)
-                .collect::<Vec<_>>()
-                .join("\n");
+            let lines: Vec<_> = work.pages.into_iter().chain(work.effects).collect();
+            let text = lines.join("\n");
+            #[cfg(windows)]
+            let text = self.hide_secrets_in_receipt(work.outside.as_ref(), text);
             let clip = text.floor_char_boundary(40_000.min(text.len()));
             drop(self.ai.send(json!({
                 "method": "browser-receipt", "runId": run, "threadId": work.thread, "text": &text[..clip],
@@ -754,26 +793,4 @@ async fn dispatch_tab_call(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn same_tab_calls_wait_for_input_and_approval() {
-        let mut tab = AgentTab::new("run".into(), "thread".into());
-        let first = json!({"id": "1", "call": {"method": "act"}});
-        let second = json!({"id": "2", "call": {"method": "snapshot"}});
-        tab.queue.extend([first.clone(), second.clone()]);
-        tab.active = tab.next_call();
-        assert_eq!(tab.active.as_ref(), Some(&first));
-        assert_eq!(tab.next_call(), None);
-        tab.active = None;
-        tab.paused = true;
-        assert_eq!(tab.next_call(), None);
-        tab.approvals.push(json!({"id": "held"}));
-        tab.paused = false;
-        assert_eq!(tab.next_call(), None);
-        tab.approvals.clear();
-        assert_eq!(tab.next_call(), Some(second));
-        assert_eq!(tab.next_call(), None);
-    }
-}
+mod tests;

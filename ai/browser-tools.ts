@@ -6,6 +6,13 @@ import { actResult, applyEngineDiffs, changes, find, read, snapshot, snapshotDat
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
+// Where a fill's text would be, an outside agent may name a secret it set
+// with `jaal secret`. Only the browser knows the value.
+function isHandle(value: unknown) {
+  return !!value && typeof value === "object" && Object.keys(value).length === 1 &&
+    "secret" in value && typeof value.secret === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.secret);
+}
+
 export type BrowserRequest = { title: string } & (
   | { method: "tabs"; attach?: string }
   | { method: "open"; url: string }
@@ -75,7 +82,7 @@ function exact(value: Record<string, unknown>, keys: string[]) {
   }
 }
 
-export function parseBrowserTool(name: unknown, input: unknown): BrowserRequest {
+export function parseBrowserTool(name: unknown, input: unknown, outside = false): BrowserRequest {
   const args = record(input ?? {});
   if (typeof args.title !== "string" || !args.title.trim() || Array.from(args.title).length > 40 ||
       /[\p{Cc}\p{Cf}]/u.test(args.title)) {
@@ -156,6 +163,7 @@ export function parseBrowserTool(name: unknown, input: unknown): BrowserRequest 
     exact(action, ["type", "ref", ...Object.keys(fields)]);
     for (const [key, schema] of Object.entries(fields)) {
       const value = action[key];
+      if (outside && type === "fill" && isHandle(value)) continue;
       if (schema.type === "string" ? typeof value !== "string" || value.length > 64_000 :
         typeof value !== "number" || !Number.isFinite(value)) {
         throw new Error("Invalid action argument");

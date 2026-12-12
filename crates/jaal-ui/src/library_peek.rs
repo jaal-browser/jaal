@@ -26,7 +26,7 @@ use crate::ui;
 use gpui::KeyBinding;
 use gpui::{
     AnimationExt, App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels, Point,
-    Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
+    ScrollHandle, Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
 };
 use jaal_engine::{DownloadAction, DownloadState, NativeView, Placement, ViewOptions};
 use std::rc::Rc;
@@ -160,6 +160,9 @@ pub struct LibraryPeek {
     /// The row at `selected`, worked out once a frame: each row asks
     /// whether it is the one, and listing a pane filters all of history.
     selected_item: Option<Item>,
+    scroll: ScrollHandle,
+    /// A keyboard move: the next frame scrolls to the selected row.
+    reveal_selected: bool,
     shared: bool,
     height: i32,
     focus: FocusHandle,
@@ -258,6 +261,8 @@ impl LibraryPeek {
             rewind_matches: Vec::new(),
             selected: 0,
             selected_item: None,
+            scroll: ScrollHandle::new(),
+            reveal_selected: false,
             shared,
             height,
             focus: cx.focus_handle(),
@@ -313,6 +318,7 @@ impl LibraryPeek {
     fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
         self.query = query;
         self.selected = 0;
+        self.scroll.set_offset(Point::default());
         self.rewind_matches = self.search_rewind();
         cx.notify();
     }
@@ -330,12 +336,8 @@ impl LibraryPeek {
         if self.query.trim().is_empty() || !matches!(self.pane, Pane::Recent | Pane::Rewind) {
             return Vec::new();
         }
-        let limit = model::SEARCH_GROUP as u32;
-        match store.ranked(Some(&self.query), (0, i64::MAX), None, limit, 0, policy) {
-            Ok(found) => found
-                .into_iter()
-                .map(|excerpt| (excerpt.url, excerpt.title))
-                .collect(),
+        match store.pages(&self.query, model::SEARCH_GROUP as u32, policy) {
+            Ok(pages) => pages,
             Err(error) => {
                 log(&format!("ui: library peek: rewind search: {error}"));
                 Vec::new()
@@ -385,6 +387,7 @@ impl LibraryPeek {
         let count = self.items().len();
         if count > 0 {
             self.selected = (self.selected as isize + step).rem_euclid(count as isize) as usize;
+            self.reveal_selected = true;
             cx.notify();
         }
     }
@@ -604,16 +607,6 @@ impl LibraryPeek {
             .text_color(theme.ink_3)
             .children(hints)
     }
-
-    fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let searching = !self.query.trim().is_empty();
-        match self.pane {
-            Pane::Recent if searching => self.render_search(cx),
-            Pane::Recent => self.render_recent(window, cx),
-            Pane::Rewind if !searching => self.render_rewind(cx),
-            pane => self.render_list(pane, cx),
-        }
-    }
 }
 
 impl Render for LibraryPeek {
@@ -621,7 +614,7 @@ impl Render for LibraryPeek {
         let theme: Theme = self.data.snapshot.theme.clone();
         let focused = self.input.focus_handle(cx).is_focused(window);
         self.selected_item = self.items().get(self.selected).cloned();
-        let body = self.render_body(window, cx);
+        let body = self.render_body(cx);
         let shortcut = ui::keycap("Ctrl Shift L", &theme);
         div()
             .size_full()
@@ -692,16 +685,7 @@ impl Render for LibraryPeek {
                             .child(div().flex_none().p(px(space::S3)).pb(px(space::S2)).child(
                                 ui::search_field(&self.input, focused, &theme).child(shortcut),
                             ))
-                            .child(
-                                div()
-                                    .id("library-peek-pane")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scroll()
-                                    .px(px(space::S3))
-                                    .pb(px(space::S3))
-                                    .child(body),
-                            )
+                            .child(body)
                             .child(self.render_footer()),
                     ),
             )

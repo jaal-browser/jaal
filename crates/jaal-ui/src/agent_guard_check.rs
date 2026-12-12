@@ -110,6 +110,11 @@ impl AgentGuardCheck {
                 answer(number, &png);
             })?,
             Some("click") => click(self.engine, lease, number, text("name")?)?,
+            Some("click_ref") => self.engine.browser_act(
+                lease,
+                &json!([{"type": "click", "ref": text("ref")?}]),
+                move |result| answer(number, &result),
+            )?,
             Some("resolve") => {
                 let approve = command["approve"].as_bool().ok_or(Error::Invalid)?;
                 self.engine

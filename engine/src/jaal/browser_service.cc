@@ -423,7 +423,8 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
                       .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
                       .action_phase = JAAL_BROWSER_ACTION_DISPATCHED});
   }
-  InvalidateRefs();
+  // Keep the refs until PrimaryPageChanged. A cancelled navigation can leave
+  // the current document in place, such as when the guard blocks mailto:.
   DidRedirectNavigation(navigation);
 }
 

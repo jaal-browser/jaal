@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { record, waitFor } from "./accept";
 
 type Answer = { ok?: unknown; error?: string };
+type Target = { ref: string; role: string; name: string };
 type Approval = {
   id: string; kind: string; path: string; method: string; url: string; worker?: string;
   fields: { name: string; value: string }[];
@@ -31,6 +32,8 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
   <button id="later">Save later</button>
   <button id="worker">Save in worker</button>
   <button onclick="this.textContent = 'Marked'">Mark</button>
+  <a href="mailto:fixture@example.invalid">Open mail</a>
+  <p onclick="this.textContent = 'Text clicked'"><span>Click this text</span></p>
   <form method="post" action="/agents/write/form"><button>Send form</button></form>
   <button id="attach">Attach a file</button>
   <button id="attach-folder">Attach a folder</button>
@@ -162,6 +165,7 @@ export class AgentGuards {
     await this.uploads(site);
     await this.userMovesTheTab(site);
     await this.siteChange(site);
+    await this.actionTargets(site);
   }
 
   private async writesOfOneSite(site: string) {
@@ -387,6 +391,30 @@ export class AgentGuards {
       !early && !this.writes.has("arrival") && this.results.get("arrival") === false &&
       new URL(arrival.url).hostname === "agents.localhost", JSON.stringify(arrival));
     await this.command({ do: "end", tab: "moves" });
+  }
+
+  private async actionTargets(site: string) {
+    const tab = "targets";
+    await this.command({ do: "open", tab, url: `${site}/agents/page?tab=${tab}` });
+    const { nodes } = JSON.parse(await this.untilReadable(tab)) as { nodes: Target[] };
+    const mail = nodes.find((node) => node.role === "link" && node.name === "Open mail");
+    if (!mail) throw new Error("Missing mail ref in the action fixture");
+    const blocked = await this.command({ do: "click_ref", tab, ref: mail.ref });
+    const mailResult = blocked.ok as { navigation_blocked?: string } | undefined;
+    const afterMail = JSON.parse(await this.untilReadable(tab)) as { nodes: Target[] };
+    record("browser service: cancelled mailto keeps the page refs",
+      mailResult?.navigation_blocked === "mailto" && afterMail.nodes.some((node) => node.ref === mail.ref),
+      JSON.stringify({ blocked, mail: mail.ref }));
+
+    const text = afterMail.nodes.find((node) => node.role === "StaticText" && node.name === "Click this text");
+    if (!text) throw new Error("Missing StaticText ref in the action fixture");
+    const clicked = await this.command({ do: "click_ref", tab, ref: text.ref });
+    const textResult = clicked.ok as { stopped?: string } | undefined;
+    const after = JSON.parse(await this.untilReadable(tab)) as { nodes: Target[] };
+    record("browser service: a StaticText ref accepts a hit on its DOM parent",
+      !!textResult && !textResult.stopped && after.nodes.some((node) => node.name === "Text clicked"),
+      JSON.stringify(clicked));
+    await this.command({ do: "end", tab });
   }
 
   /// Clicks a button that opens a file chooser and waits for the upload

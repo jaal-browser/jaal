@@ -236,6 +236,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ReadBox(int backend_id);
   void AtBox(int backend_id, base::DictValue result);
   void CheckHit(int backend_id, double x, double y, base::DictValue metrics);
+  void CheckTextHit(int backend_id, double x, double y, base::DictValue result);
   void PrepareInput(int backend_id, double x, double y);
   void RunCommands();
   bool CheckAction();

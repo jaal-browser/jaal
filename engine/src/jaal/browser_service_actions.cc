@@ -285,14 +285,43 @@ void BrowserService::CheckHit(int backend_id,
                                     ->GetPrimaryMainFrame()
                                     ->GetDevToolsFrameToken()
                                     .ToString();
-             if (!hit || Text(result, "frameId") != frame ||
-                 !service->ContainsNode(node, *hit)) {
+             if (!hit || Text(result, "frameId") != frame) {
                service->FinishBatch("target_obscured");
-               return;
+             } else if (service->ContainsNode(node, *hit)) {
+               service->PrepareInput(backend, x, y);
+             } else if (Text(node.json, "role") == "StaticText") {
+               // CDP reports the text node's DOM parent as the hit. Check
+               // its immediate children because the AX tree can omit it.
+               service->Send(
+                   kDescribeNode, BackendNode(*hit).Set("depth", 1),
+                   base::BindOnce(&BrowserService::CheckTextHit,
+                                  base::Unretained(service), backend, x, y));
+             } else {
+               service->FinishBatch("target_obscured");
              }
-             service->PrepareInput(backend, x, y);
            },
            base::Unretained(this), backend_id, x, y));
+}
+
+void BrowserService::CheckTextHit(int backend_id,
+                                  double x,
+                                  double y,
+                                  base::DictValue result) {
+  if (!CheckAction()) {
+    return;
+  }
+  const auto* hit = result.FindDict("node");
+  const auto* children = hit ? hit->FindList("children") : nullptr;
+  if (!children ||
+      !std::ranges::any_of(*children, [backend_id](const auto& child) {
+        const auto* node = child.GetIfDict();
+        return node && node->FindInt("nodeType") == 3 &&
+               node->FindInt("backendNodeId") == backend_id;
+      })) {
+    FinishBatch("target_obscured");
+    return;
+  }
+  PrepareInput(backend_id, x, y);
 }
 
 void BrowserService::PrepareInput(int backend_id, double x, double y) {

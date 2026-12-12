@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ENGINE } from "./lib";
-import { adaptRelease, checkZip, ublockLock } from "./ublock";
+import { adaptRelease, checkZip, markerText, ublockLock } from "./ublock";
 
 const lock = ublockLock(`version = "1.0.0"
 url = "https://example.test/uBlock0_1.0.0.chromium.zip"
@@ -33,6 +33,13 @@ test("the release gets jaal's key and keeps preloading on", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a new key or a new edit unpacks the release again", () => {
+  const installed = markerText(lock);
+  expect(markerText(lock)).toBe(installed);
+  expect(markerText({ ...lock, key: "REVG" })).not.toBe(installed);
+  expect(markerText(lock, "another edit")).not.toBe(installed);
 });
 
 test("a release without the preloading default fails instead of shipping it on", () => {

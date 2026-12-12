@@ -26,8 +26,11 @@ export function ublockLock(text = readFileSync(join(ENGINE, "ublock.lock"), "utf
   return { version: value("version"), url: value("url"), sha256: value("sha256"), key: value("key") };
 }
 
-function markerText(lock: UblockLock): string {
-  return `${lock.version} ${lock.sha256}\n`;
+// Names jaal's edits as well as the release, so a build folder unpacked before
+// either changed is unpacked again.
+export function markerText(lock: UblockLock, adapt = adaptRelease.toString()): string {
+  const edits = createHash("sha256").update(lock.key).update(adapt).digest("hex").slice(0, 16);
+  return `${lock.version} ${lock.sha256} ${edits}\n`;
 }
 
 // Throws unless the zip's bytes are the pinned release.

@@ -128,9 +128,8 @@ function packEngine(os: string, arch: string, n: string, dest: string, out: stri
     cpSync(join(out, app), join(folder, app), { recursive: true, verbatimSymlinks: true });
     uiLibrary = { file: "libjaal_ui.dylib", dir: `${app}/Contents/Frameworks` };
   }
-  for (const name of ["jaal_engine.h", "jaal_engine_rewind_reply.inc", "jaal_engine_tail.inc"]) {
-    cpSync(join(ENGINE, "public", name), join(folder, "include", name));
-  }
+  // Whole, since jaal_engine.h includes the others.
+  cpSync(join(ENGINE, "public"), join(folder, "include"), { recursive: true });
 
   const files = listFiles(folder);
   const manifest: EngineManifest = {

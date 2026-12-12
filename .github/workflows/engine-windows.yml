@@ -409,7 +409,7 @@ jobs:
           if ($installed.package.metadata.version -ne $env:VERSION) {
             throw "Expected $env:VERSION in sq.version, found $($installed.package.metadata.version)"
           }
-          foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll') {
+          foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll', 'current\extensions\ublock\manifest.json') {
             if (-not (Test-Path -LiteralPath "$testInstall\$file" -PathType Leaf)) {
               throw "Setup.exe did not install $file"
             }

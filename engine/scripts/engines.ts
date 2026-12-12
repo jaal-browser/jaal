@@ -20,7 +20,10 @@ export type BuildInfo = { key: string; args: string; branch: string; commit: str
 
 export function engineKey(args = "windows-x64-dev", engine = ENGINE): string {
   const hash = new Bun.CryptoHasher("sha256");
-  const files = ["chromium.lock", join("args", `${args}.gn`)];
+  // The build folder carries uBlock Origin, so its release and jaal's edits to
+  // it make a different engine too. Branches from before it have neither file.
+  const ublock = ["ublock.lock", join("scripts", "ublock.ts")].filter((file) => existsSync(join(engine, file)));
+  const files = ["chromium.lock", ...ublock, join("args", `${args}.gn`)];
   for (const folder of ["src", "public", "patches"]) {
     for (const rel of new Bun.Glob("**/*").scanSync({ cwd: join(engine, folder), onlyFiles: true })) {
       files.push(join(folder, rel));

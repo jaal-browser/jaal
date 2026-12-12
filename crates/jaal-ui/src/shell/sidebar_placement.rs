@@ -37,6 +37,7 @@ impl Shell {
         &mut self,
         tab: Tab,
         index: Option<usize>,
+        opener_lease: Option<u64>,
         cx: &mut Context<Self>,
     ) {
         let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
@@ -44,7 +45,7 @@ impl Shell {
         self.launch_tabs = self.launch_tabs.saturating_sub(1);
         let fresh = self.restoring.is_none() && !launching && !self.startup_pages;
         let opener = (fresh && !self.places.contains_key(&tab))
-            .then(|| self.opener_place(tab, index))
+            .then(|| self.opener_place(tab, index, opener_lease, cx))
             .flatten();
         self.strip.insert(index, tab);
         let restored = self

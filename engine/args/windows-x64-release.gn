@@ -11,6 +11,8 @@ is_component_build = false
 # Sites' audio and video in the formats Chrome plays.
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
+# Use Chromium's component updater to install Widevine into the profile.
+enable_widevine = true
 # No symbols: the laptop's disk, and a faster link.
 symbol_level = 0
 blink_symbol_level = 0

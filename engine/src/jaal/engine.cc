@@ -86,10 +86,12 @@
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/rewind.h"
+#include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
 #include "jaal/extensions.h"
 #include "jaal/importer.h"
+#include "jaal/sub_profile.h"
 #include "jaal/suggestions.h"
 #include "jaal/vault.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
@@ -152,8 +154,7 @@ Engine::~Engine() = default;
 
 void Engine::OnBrowserStarting() {
   keep_alive_ = std::make_unique<ScopedKeepAlive>(
-      // jaal's stand-in for Chrome's Mac AppController, which is what holds
-      // this origin in Chrome.
+      // jaal's stand-in for Chrome's Mac AppController, which holds this origin.
       KeepAliveOrigin::APP_CONTROLLER, KeepAliveRestartOption::DISABLED);
   closing_all_browsers_subscription_ = chrome::AddClosingAllBrowsersCallback(
       base::BindRepeating(&Engine::OnClosingAllBrowsers,
@@ -287,8 +288,7 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   if (change.type() == TabStripModelChange::kInserted) {
     for (const auto& inserted : change.GetInsert()->contents) {
       const jaal_handle tab = tabs_.Add(inserted.tab);
-      // A tab moving between windows arrives here again; one observation
-      // per controller.
+      // A tab moving between windows arrives here again; one per controller.
       if (zoom::ZoomController* zoom =
               zoom::ZoomController::FromWebContents(inserted.tab->GetContents());
           zoom && !zoom_observations_.IsObservingSource(zoom)) {
@@ -298,6 +298,7 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       event.kind = JAAL_EVENT_TAB_INSERTED;
       event.tab = tab;
       event.index = inserted.index;
+      event.lease_epoch = BrowserService::TakeOpener(inserted.tab->GetContents());
       PostEvent(std::move(event));
     }
   } else if (change.type() == TabStripModelChange::kMoved) {
@@ -324,6 +325,13 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   }
 
   if (selection.active_tab_changed() && selection.new_tab) {
+    for (auto* tab : {selection.old_tab.get(), selection.new_tab.get()}) {
+      if (tab) {
+        if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+          service->UpdateOverlay();
+        }
+      }
+    }
     PostEvent(TabStateEvent(selection.new_tab, {0, 0}));
     if (const auto window = WindowHandleForTab(selection.new_tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
@@ -339,6 +347,9 @@ void Engine::OnTabChangedAt(tabs::TabInterface* tab,
       change_type == TabChangeType::kLoadingOnly) {
     PostEvent(TabStateEvent(tab, {0, 0}));
   } else if (change_type == TabChangeType::kBlockedOnly && tab->IsActivated()) {
+    if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+      service->UpdateOverlay();
+    }
     if (const auto window = WindowHandleForTab(tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
                  .window = *window,
@@ -348,6 +359,7 @@ void Engine::OnTabChangedAt(tabs::TabInterface* tab,
 }
 
 void Engine::OnBrowserClosed(BrowserWindowInterface* browser) {
+  ReleaseSubProfile(browser->GetProfile());
   MaybeFinishQuit();
 }
 
@@ -364,8 +376,7 @@ Engine::PendingEvent Engine::TabStateEvent(tabs::TabInterface* tab,
   event.can_go_back = contents->GetController().CanGoBack();
   event.can_go_forward = contents->GetController().CanGoForward();
   event.favicon = FaviconImageFor(tab);
-  // Chrome's browser tells the tab strip when either changes, which sends
-  // this event again.
+  // Chrome tells the tab strip when either changes, which resends this.
   event.audible = contents->IsCurrentlyAudible();
   event.muted = contents->IsAudioMuted();
   if (zoom::ZoomController* zoom =
@@ -530,6 +541,11 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.crash_status = event.crash_status;
   out.download_count = event.download_count;
   out.lease_epoch = event.lease_epoch;
+  out.action_kind = event.action_kind;
+  out.action_phase = event.action_phase;
+  out.action_rect = event.action_rect;
+  out.edit_count = event.edit_count;
+  out.action_ok = event.action_ok;
   if (event.favicon_png) {
     out.favicon_png = event.favicon_png->data();
     out.favicon_png_size = static_cast<uint32_t>(event.favicon_png->size());
@@ -595,44 +611,6 @@ jaal_status Engine::WindowCreate(jaal_handle* out_window) {
   const jaal_window_options options = {.struct_size =
                                            sizeof(jaal_window_options)};
   return WindowCreateWith(&options, out_window);
-}
-
-jaal_status Engine::WindowCreateWith(const jaal_window_options* options,
-                                     jaal_handle* out_window) {
-  JAAL_CHECK_UI_THREAD();
-  if (!out_window || !options ||
-      options->struct_size < sizeof(jaal_window_options)) {
-    return JAAL_ERR_INVALID;
-  }
-  if (quitting_) {
-    return JAAL_ERR_CANCELLED;
-  }
-  Profile* profile = ProfileManager::GetLastUsedProfileAllowedByPolicy();
-  if (!profile) {
-    return JAAL_ERR_INTERNAL;
-  }
-  if (GetBrowserWindowCreationStatusForProfile(*profile) !=
-      BrowserWindowInterface::CreationStatus::kOk) {
-    return JAAL_ERR_DENIED;
-  }
-  creating_window_options_ = *options;
-  BrowserWindowInterface* browser = CreateBrowserWindow(
-      BrowserWindowCreateParams(*profile, /*from_user_gesture=*/true));
-  creating_window_options_ = {};
-  JaalBrowserWindow* window = JaalBrowserWindow::FromBrowser(browser);
-  if (!window) {
-    // The window hook isn't installed, so Chrome made its own window.
-    return JAAL_ERR_INTERNAL;
-  }
-  window->Show();
-  *out_window = windows_.Find(window).value();
-  // The app lays its views out from this.
-  OnWindowStateChanged(window);
-  for (const auto& url : std::exchange(pending_shell_urls_, {})) {
-    jaal_handle tab;
-    TabOpen(*out_window, url.c_str(), true, &tab);
-  }
-  return JAAL_OK;
 }
 
 jaal_status Engine::WindowClose(jaal_handle handle) {
@@ -2594,11 +2572,6 @@ jaal_status ApiSetSiteAutoplay(jaal_handle window, const char* url,
   return Engine::Get().SetSiteAutoplay(window, url, allowed);
 }
 
-jaal_status ApiHistoryDeleteUrl(jaal_handle window, const char* url) {
-  ScopedApiCall call;
-  return Engine::Get().HistoryDeleteUrl(window, url);
-}
-
 jaal_status ApiTabOpenTyped(jaal_handle window, const char* url,
                            uint8_t foreground, jaal_handle* out_tab) {
   ScopedApiCall call;
@@ -2633,55 +2606,6 @@ jaal_status ApiRequestPageFavicon(jaal_handle window, const char* url) {
   return Engine::Get().RequestPageFavicon(window, url);
 }
 
-jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserLeaseStart(tab, out_epoch);
-}
-
-jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserLeaseStart(tab, out_epoch, true);
-}
-
-jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
-                                      const char* request_id, uint8_t approve) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserApprovalResolve(tab, epoch, request_id, approve != 0);
-}
-
-jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
-                                jaal_handle* out_tab, uint64_t* out_epoch) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserOpenLeased(window, url, out_tab, out_epoch);
-}
-
-jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserLeaseEnd(tab, epoch);
-}
-
-jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserLeasePause(tab, epoch);
-}
-
-jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                                jaal_browser_reply reply, void* user_data) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserSnapshot(tab, epoch, reply, user_data);
-}
-
-jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
-                                jaal_browser_reply reply, void* user_data) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserScreenshot(tab, epoch, reply, user_data);
-}
-
-jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
-                           jaal_browser_reply reply, void* user_data) {
-  ScopedApiCall call;
-  return Engine::Get().BrowserAct(tab, epoch, request, reply, user_data);
-}
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -2765,11 +2689,19 @@ constexpr jaal_engine_api kApi = {
     .vault_lock = &ApiVaultLock,
     .open_agent_window = &ApiOpenAgentWindow,
     .history_delete_url = &ApiHistoryDeleteUrl,
+    .browser_lease_set_overlay = &ApiBrowserLeaseSetOverlay,
+    .browser_lease_changes = &ApiBrowserLeaseChanges,
+    .browser_lease_resume = &ApiBrowserLeaseResume,
+    .adblock_get = &ApiAdblockGet,
+    .adblock_set = &ApiAdblockSet,
+    .vault_fill_value = &ApiVaultFillValue,
+    .sub_profile_open = &ApiSubProfileOpen,
+    .sub_profile_close = &ApiSubProfileClose,
+    .browser_upload_supply = &ApiBrowserUploadSupply,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.
-constexpr uint32_t kFirstApiSize =
-    offsetof(jaal_engine_api, set_shortcut_filter);
+constexpr uint32_t kFirstApiSize = offsetof(jaal_engine_api, set_shortcut_filter);
 
 }  // namespace
 

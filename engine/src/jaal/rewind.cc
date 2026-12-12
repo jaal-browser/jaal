@@ -348,7 +348,7 @@ jaal_status ReadRewindPage(content::WebContents* contents,
                            uint32_t width,
                            jaal_handle opener,
                            RewindReply reply) {
-  if (!expected_url || (width && width != 480 && width != 640)) {
+  if (!expected_url || (width && width != 480 && width != 640 && width != 960)) {
     return JAAL_ERR_INVALID;
   }
   auto* frame = contents->GetPrimaryMainFrame();

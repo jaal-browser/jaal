@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/browser_features.cc b/chrome/browser/browser_features.cc
+index cbc2f4280a2fa53539ba5ad8830278222916196d..872d95b3a1bc0c459b6c41a364ed23658c7297d3 100644
+--- a/chrome/browser/browser_features.cc
++++ b/chrome/browser/browser_features.cc
+@@ -42,7 +42,7 @@ BASE_FEATURE(kBookmarkTriggerForPrefetch, base::FEATURE_DISABLED_BY_DEFAULT);
+ // On builds where CT is enabled, this flag is also used as an emergency kill
+ // switch.
+ BASE_FEATURE(kCertificateTransparencyAskBeforeEnabling,
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#if true
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ #else
+              base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index 928160f424f8ee4aa03c2e794a0012f031acebc7..28e9c1079a08d67b401333f3468c06ee02468b29 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -37,3 +37,7 @@
+      "Remove Client Hints",
+      "Removes client hints (information sent to servers about your system, similar to a user agent). ungoogled-chromium flag.",
+      kOsAll, FEATURE_VALUE_TYPE(blink::features::kRemoveClientHints)},
++    {"enforce-certificate-transparency",
++     "Enforce Certificate Transparency",
++     "Enforce Certificate Transparency for certificates that sites present. This is enabled by default. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(features::kCertificateTransparencyAskBeforeEnabling)},

@@ -20,6 +20,8 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
+#include "extensions/common/constants.h"
+#include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
@@ -27,6 +29,7 @@
 #include "services/network/public/cpp/resource_request_body.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -148,7 +151,26 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     auto* contents = navigation.GetWebContents();
     auto* service = BrowserService::FromWebContents(contents);
     const std::string_view method = navigation.IsPost() ? "POST" : "GET";
-    if (!service || !service->RequiresApproval() || method == "GET") {
+    if (!service || !service->RequiresApproval()) {
+      return PROCEED;
+    }
+    // Codex's scheme rule: a leased tab's frames load only the web. Frames
+    // may also hold data:, blob: and srcdoc documents, and the PDF viewer.
+    const GURL& url = navigation.GetURL();
+    const bool web =
+        url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() ||
+        (!navigation.IsInMainFrame() &&
+         (url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+          url.IsAboutSrcdoc() ||
+          (url.SchemeIs(extensions::kExtensionScheme) &&
+           url.host() == extension_misc::kPdfExtensionId)));
+    if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
+      service->NoteBlockedNavigation(url.scheme());
+      // Any other error code commits an error page over the page in use, and
+      // ends its lease: a mailto: link would cost the agent its page.
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
+    }
+    if (method == "GET") {
       return PROCEED;
     }
     auto body = ReadBody(navigation);
@@ -163,7 +185,8 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
                         std::move(*request),
                         base::BindOnce(&BrowserApprovalNavigation::Decide,
                                        weak_factory_.GetWeakPtr()))) {
-      return {BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT};
+      service->NoteBlockedNavigation("form");
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
     }
     return DEFER;
   }
@@ -173,7 +196,7 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
       Resume();
       return;
     }
-    CancelDeferredNavigation({BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT});
+    CancelDeferredNavigation({CANCEL_AND_IGNORE, net::ERR_ABORTED});
   }
 
   base::WeakPtrFactory<BrowserApprovalNavigation> weak_factory_{this};
@@ -191,6 +214,27 @@ BrowserApprovalNavigation::WillRedirectRequest() {
 
 const char* BrowserApprovalNavigation::GetNameForLogging() {
   return "JaalBrowserApproval";
+}
+
+// "otp" also sits inside ordinary names such as "footprint". It counts at the
+// start of a word, at a camelCase hump ("smsOtp") or after "t" ("totpCode").
+bool IsSensitiveName(std::string_view label) {
+  const std::string name = base::ToLowerASCII(label);
+  for (std::string_view part :
+       {"password", "passwd", "passcode", "secret", "token", "csrf",
+        "verification_code", "one-time-code"}) {
+    if (name.find(part) != std::string::npos) {
+      return true;
+    }
+  }
+  for (size_t at = name.find("otp"); at != std::string::npos;
+       at = name.find("otp", at + 1)) {
+    if (at == 0 || !base::IsAsciiAlpha(name[at - 1]) ||
+        base::IsAsciiUpper(label[at]) || name[at - 1] == 't') {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -241,9 +285,33 @@ std::optional<base::DictValue> SummarizeApproval(
   } else if (!body.empty()) {
     return std::nullopt;
   }
+  bool any_sensitive = false;
+  for (auto& field : fields) {
+    auto& entry = field.GetDict();
+    const std::string label = *entry.FindString("name");
+    const bool sensitive = IsSensitiveName(label);
+    any_sensitive |= sensitive;
+    entry.Set("label", label);
+    entry.Set("sensitive", sensitive);
+    if (sensitive) {
+      entry.Set("value", "[redacted]");
+    }
+  }
+  // The card shows the URL. A GET form's values are in its query, and a POST
+  // can carry a code there too.
+  for (const auto& field : FormFields(url.query())) {
+    any_sensitive |= IsSensitiveName(*field.GetDict().FindString("name"));
+  }
+  GURL shown = url;
+  if (any_sensitive) {
+    GURL::Replacements clean;
+    clean.ClearQuery();
+    shown = url.ReplaceComponents(clean);
+  }
   return base::DictValue()
+      .Set("path", url.path())
       .Set("method", method)
-      .Set("url", url.spec())
+      .Set("url", shown.spec())
       .Set("origin", origin.Serialize())
       .Set("fields", std::move(fields))
       .Set("bodyHash", base::HexEncode(crypto::hash::Sha256(body)));

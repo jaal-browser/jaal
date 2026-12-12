@@ -285,6 +285,10 @@ const ingest = jsonLines((request) => {
       } else {
         const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
         const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" }, true);
+        // Outside calls reach the engine as they are; only threads split out waits and history moves.
+        if (parsed.method === "act" && parsed.actions.some(action => !action.ref)) {
+          throw new Error("Unsupported browser action");
+        }
         const call = { ...parsed, title: steps.title(parsed) };
         title = call.title;
         answer = ask(call, callId).then((value) => {

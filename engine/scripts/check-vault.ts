@@ -17,6 +17,7 @@ import { REPO } from "./lib";
 const SECRET = `vault-${crypto.randomUUID().slice(0, 8)}-Pw!`;
 const USER = "ada@example.com";
 const posts: URLSearchParams[] = [];
+let signInLoads = 0;
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -26,8 +27,10 @@ const fixture = Bun.serve({
       posts.push(new URLSearchParams(await request.text()));
       return new Response(null, { status: 303, headers: { location: "/home" } });
     }
+    if (path === "/login") signInLoads += 1;
     const page = path === "/home"
-      ? `<title>Fixture home</title><h1>Signed in to the fixture</h1>`
+      ? `<title>Fixture home</title><h1>Signed in to the fixture</h1>
+         <a href="#" onclick="history.back(); return false">Back to sign-in</a>`
       : `<title>Fixture sign-in</title>
          <form method="post" action="/session">
            <label>Email <input name="username" type="email" autocomplete="username"></label>
@@ -208,10 +211,18 @@ async function allowed(theme: "light" | "dark", sidecar: string, profile: string
       console.log(`SKIP vault fills the page itself (${theme}): Windows locked the vault first; unlock the laptop and rerun`);
     } else {
       await waitFor("the engine's form POST", 20_000, () => posts.length > before);
+      const loads = signInLoads;
       const sent = posts[before];
       record(`vault fills the page itself (${theme})`,
         sent.get("username") === USER && sent.get("password") === SECRET && status === "signed_in",
         `the fixture's form POST carried the saved login; sign_in said ${status}`);
+      // The agent clicks back to the form it filled. The back/forward cache
+      // would restore it with the password in the field, unsealed.
+      await waitFor("the agent's click back", 30_000, () => readLog(run.toolLog).includes(`"act"`));
+      const reloaded = await waitFor("the sign-in page to load again", 10_000, () => signInLoads > loads)
+        .then(() => true, () => false);
+      record(`Back loads the filled form again instead of restoring it (${theme})`, reloaded,
+        `the fixture served the sign-in page ${signInLoads - loads} more times after the fill`);
     }
     await waitFor("the agent's reads", 30_000, () => readLog(run.toolLog).includes(`"screenshot"`));
     const leaked = [

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { type McpServerConfig, toCodex } from "./mcp";
-import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
+import { type Model, type ProbeResult, type ProviderDriver, type ProviderEvent, usageLimit } from "./provider";
 
 export function codexExecutable(): string {
   const native = Bun.which("codex.exe");
@@ -72,6 +72,21 @@ function codexStep(item: Frame, done: boolean): { title: string; url?: string } 
   }
 }
 
+/** The HTTP status Codex puts under its error's name, such as `{responseTooManyFailedAttempts: {httpStatusCode: 429}}`. */
+const exhaustedBy = (info: unknown) =>
+  info && typeof info === "object" ? (info as Frame).responseTooManyFailedAttempts?.httpStatusCode : undefined;
+
+/** T3's codexUsageLimitError: a spent quota, or retries that ran out on 429. */
+const isUsageLimit = (info: unknown) =>
+  info === "usageLimitExceeded" || info === "rateLimitExceeded" || exhaustedBy(info) === 429;
+
+/** When every spent window is open again, in milliseconds. Codex reports Unix seconds. */
+function limitReset(limits: Frame | undefined): number | undefined {
+  const spent = [limits?.primary, limits?.secondary]
+    .filter((window) => window?.usedPercent >= 100 && typeof window.resetsAt === "number");
+  return spent.length ? Math.max(...spent.map((window) => window.resetsAt * 1000)) : undefined;
+}
+
 const STEP_STATUS: Record<string, "completed" | "failed"> = {
   completed: "completed", failed: "failed", declined: "failed", interrupted: "failed",
 };
@@ -120,6 +135,14 @@ export function codexProtocol(
       pending.delete(id);
     }
   };
+  /** Codex's error names the limit but not its end, so the reset is read from the account. */
+  const limited = async () => {
+    // The turn is over: Stop and steer must not reach for it meanwhile.
+    turnId = undefined;
+    const read = request("account/rateLimits/read", {}).catch(() => undefined);
+    const answer = await Promise.race([read, Bun.sleep(1_000)]);
+    finish(usageLimit("ChatGPT", limitReset(answer?.rateLimitsByLimitId?.codex ?? answer?.rateLimits)));
+  };
   const ingestFrame = (frame: Frame) => {
     const { id, method, params = {} } = frame;
     if (typeof method !== "string") {
@@ -164,9 +187,12 @@ export function codexProtocol(
       const requestId = JSON.stringify(params.requestId);
       if (approvals.delete(requestId)) emit({ kind: "resolved", requestId });
     } else if (method === "turn/completed" && params.turn?.id === turnId) {
-      const status = params.turn.status;
+      const { status, error } = params.turn;
       if (status === "completed" || status === "interrupted") finish({ kind: "terminal", status });
-      else finish({ kind: "terminal", status: "failed", error: params.turn.error?.message ?? "Codex turn failed" });
+      else if (isUsageLimit(error?.codexErrorInfo)) void limited();
+      else if (error?.codexErrorInfo === "unauthorized") {
+        finish({ kind: "terminal", status: "failed", errorKind: "auth", error: "Sign in to Codex in Settings › AI." });
+      } else finish({ kind: "terminal", status: "failed", error: error?.message ?? "Codex turn failed" });
     }
   };
   return {
@@ -506,6 +532,9 @@ export function createCodex(spawn = spawnCodex) {
         startingTurn = true;
         const { turn } = await protocol.request("turn/start", {
           threadId, input: [{ type: "text", text: prompt }], ...(effort ? { effort } : {}),
+          // A loaded thread isn't resumed, so a model picked since it last
+          // ran has to come with the turn.
+          ...(model ? { model } : {}),
           ...(fast ? { serviceTier: "fast" } : {}),
         });
         if (cancelled) await protocol.request("turn/interrupt", { threadId, turnId: turn.id });

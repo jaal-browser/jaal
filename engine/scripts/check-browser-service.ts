@@ -198,9 +198,14 @@ const fixture = Bun.serve({
               request.send();
               return;
             }
-            document.querySelector('input').value = 'person note';
-            document.querySelector('input[autocomplete]').value = 'new-code';
             fetch('/native-click', {method: 'POST'});
+            // The person edits once they hold the tab. The engine reads the
+            // fields when this click pauses the lease, and Blink runs the
+            // click first, so an edit made here would be the baseline.
+            setTimeout(() => {
+              document.querySelector('input').value = 'person note';
+              document.querySelector('input[autocomplete]').value = 'new-code';
+            }, 500);
           });
         </script>` : ""}`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   },

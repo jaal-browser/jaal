@@ -84,11 +84,27 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
       views().find((item) => item.rect.right - item.rect.left < 300 * scale));
     const click = (hwnd: string, x: number, y: number) =>
       ps("postclick", hwnd, Math.round(x * scale), Math.round(y * scale));
+    const latest = (name: string) => [...readLog(log).matchAll(new RegExp(
+      `^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm",
+    ))].at(-1);
     const target = async (name: string) => {
-      const matches = () => [...readLog(log).matchAll(new RegExp(
-        `^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm",
-      ))].at(-1);
-      const found = await waitFor(name, 15_000, matches);
+      const found = await waitFor(name, 15_000, () => latest(name));
+      return [Number(found[1]), Number(found[2])] as const;
+    };
+    // The approval card grows when its page preview arrives, which moves the
+    // button after it first paints.
+    const steadyTarget = async (name: string) => {
+      let last = "";
+      let since = performance.now();
+      const found = await waitFor(`${name} to hold still`, 15_000, () => {
+        const now = latest(name);
+        const at = now ? `${now[1]} ${now[2]}` : "";
+        if (at !== last) {
+          last = at;
+          since = performance.now();
+        }
+        return now && performance.now() - since >= 1_000 ? now : undefined;
+      });
       return [Number(found[1]), Number(found[2])] as const;
     };
     click(sidebar.hwnd, 68, 156);
@@ -114,7 +130,7 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
     click(sidebar.hwnd, ...await target("give-back"));
     click(sidebar.hwnd, ...await target("thread"));
-    const approval = await target("approve");
+    const approval = await steadyTarget("approve");
     if (bodies.length !== before) throw new Error("The fixture received a POST before approval");
     ps("print", main.hwnd, screenshot);
     const thread = await waitFor("thread view", 8_000, () => shared

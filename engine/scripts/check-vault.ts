@@ -16,7 +16,9 @@ import { REPO } from "./lib";
 const SECRET = `vault-${crypto.randomUUID().slice(0, 8)}-Pw!`;
 const USER = "ada@example.com";
 const posts: URLSearchParams[] = [];
-let signInLoads = 0;
+// Each `pageshow` on the sign-in page: true when the back/forward cache
+// restored it, false for a fresh document (from the network or HTTP cache).
+const signInShows: boolean[] = [];
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -26,11 +28,16 @@ const fixture = Bun.serve({
       posts.push(new URLSearchParams(await request.text()));
       return new Response(null, { status: 303, headers: { location: "/home" } });
     }
-    if (path === "/login") signInLoads += 1;
+    if (path === "/shown") {
+      signInShows.push(new URL(request.url).searchParams.get("persisted") === "true");
+      return new Response(null, { status: 204 });
+    }
     const page = path === "/home"
       ? `<title>Fixture home</title><h1>Signed in to the fixture</h1>
          <a href="#" onclick="history.back(); return false">Back to sign-in</a>`
       : `<title>Fixture sign-in</title>
+         <script>addEventListener('pageshow', (event) =>
+           fetch('/shown?persisted=' + event.persisted + '&at=' + Date.now(), { cache: 'no-store' }));</script>
          <form method="post" action="/session">
            <label>Email <input name="username" type="email" autocomplete="username"></label>
            <label>Password <input name="password" type="password" autocomplete="current-password"></label>
@@ -94,8 +101,19 @@ async function launch(theme: "light" | "dark", sidecar: string, profile: string,
     const main = await waitFor("browser window", 15_000, () =>
       topLevel(browser.pid).find((item) => item.owner === "0"));
     const views = () => children(main.hwnd).filter((item) => item.visible && item.className === "Zed::Window");
-    const sidebar = await waitFor("sidebar", 10_000, () =>
-      views().find((item) => item.rect.right - item.rect.left < 300 * scale));
+    // A restored profile lays the sidebar out narrow first, so a click as it
+    // appears lands outside it. Wait for its size to hold for a second.
+    let seen = "";
+    let since = performance.now();
+    const sidebar = await waitFor("sidebar", 10_000, () => {
+      const found = views().find((item) => item.rect.right - item.rect.left < 300 * scale);
+      const rect = found ? JSON.stringify(found.rect) : "";
+      if (rect !== seen) {
+        seen = rect;
+        since = performance.now();
+      }
+      return found && performance.now() - since >= 1_000 ? found : undefined;
+    });
     const click = (hwnd: string, x: number, y: number) =>
       ps("postclick", hwnd, Math.round(x * scale), Math.round(y * scale));
     const target = async (name: string) => {
@@ -174,7 +192,7 @@ async function allowed(theme: "light" | "dark", sidecar: string, profile: string
       console.log(`SKIP vault fills the page itself (${theme}): Windows locked the vault first; unlock the laptop and rerun`);
     } else {
       await waitFor("the engine's form POST", 20_000, () => posts.length > before);
-      const loads = signInLoads;
+      const shows = signInShows.length;
       const sent = posts[before];
       record(`vault fills the page itself (${theme})`,
         sent.get("username") === USER && sent.get("password") === SECRET && status === "signed_in",
@@ -182,10 +200,11 @@ async function allowed(theme: "light" | "dark", sidecar: string, profile: string
       // The agent clicks back to the form it filled. The back/forward cache
       // would restore it with the password in the field, unsealed.
       await waitFor("the agent's click back", 30_000, () => readLog(run.toolLog).includes(`"act"`));
-      const reloaded = await waitFor("the sign-in page to load again", 10_000, () => signInLoads > loads)
-        .then(() => true, () => false);
+      const back = await waitFor("the sign-in page to show again", 10_000, () => signInShows.length > shows && signInShows.slice(shows))
+        .catch((): boolean[] => []);
+      const reloaded = back.length > 0 && !back.includes(true);
       record(`Back loads the filled form again instead of restoring it (${theme})`, reloaded,
-        `the fixture served the sign-in page ${signInLoads - loads} more times after the fill`);
+        back.length ? `pageshow persisted: ${back.join(", ")}` : "the sign-in page never showed again");
     }
     await waitFor("the agent's reads", 30_000, () => readLog(run.toolLog).includes(`"screenshot"`));
     const leaked = [

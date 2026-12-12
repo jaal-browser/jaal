@@ -53,6 +53,9 @@ pub(crate) struct ThreadUpdate {
     pub can_reply: bool,
     pub context: PromptContext,
     pub title: Option<String>,
+    /// What the thread's latest run is on. The shell sends queued
+    /// follow-ups itself, so the page can't know of every switch.
+    pub provider: String,
     pub favicons: Favicons,
     /// Follow-ups waiting for this thread's Claude turn to end.
     pub queued: Option<Queued>,
@@ -82,9 +85,8 @@ pub(crate) struct ThreadView {
     mention_library_only: bool,
     pick: ModelPick,
     context: PromptContext,
-    /// The accounts the picker offers: all of them on a new thread, the
-    /// thread's own once it has run, since jaal-ai keeps a thread on one
-    /// provider.
+    /// The accounts the picker offers. A thread can move between them from
+    /// one run to the next.
     instances: Vec<Instance>,
     /// The page the thread was opened over, until it is taken or sent.
     offered: Option<Attachment>,
@@ -226,6 +228,7 @@ impl ThreadView {
             can_reply,
             context,
             title,
+            provider,
             favicons,
             queued,
             who,
@@ -244,12 +247,16 @@ impl ThreadView {
         if let Some(title) = title {
             self.thread.title = title;
         }
+        // A thread not sent yet follows the box's own pick.
+        if self.started {
+            self.thread.provider = provider;
+        }
+        self.instances.clone_from(&context.instances);
         self.context = context;
         self.favicons = favicons;
         self.queued = queued;
         self.who = who;
         self.sync_ask();
-        self.sync_instances();
         // A page opened before the accounts were known may have picked one
         // that isn't signed in.
         if !self.started
@@ -273,16 +280,6 @@ impl ThreadView {
         cx.notify();
     }
 
-    fn sync_instances(&mut self) {
-        self.instances = self
-            .context
-            .instances
-            .iter()
-            .filter(|instance| !self.started || instance.id == self.thread.provider)
-            .cloned()
-            .collect();
-    }
-
     pub fn error(&mut self, error: String, cx: &mut Context<Self>) {
         self.request_error = Some(error);
         cx.notify();
@@ -292,10 +289,14 @@ impl ThreadView {
         self.transcript.status == "running"
     }
 
-    /// Nothing to run a prompt on: the accounts are known and none is
-    /// signed in.
+    /// Nothing to run a prompt on: the accounts are known and the picked
+    /// model's isn't signed in. Picking another lab's model also answers it.
     fn needs_account(&self) -> bool {
-        self.context.accounts_known && self.instances.is_empty()
+        self.context.accounts_known
+            && !self
+                .instances
+                .iter()
+                .any(|instance| instance.id == self.pick.choice.provider)
     }
 
     fn page_bg(&self) -> Rgba {
@@ -364,7 +365,6 @@ impl ThreadView {
         self.offered = None;
         self.request_error = None;
         self.thread.provider = self.pick.choice.provider.clone();
-        self.sync_instances();
         self.prompt.update(cx, |input, cx| input.set_text("", cx));
         let (thread, pick) = (self.thread.clone(), self.pick.clone());
         let _ = self.shell.update(cx, |shell, cx| {

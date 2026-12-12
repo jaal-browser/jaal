@@ -247,8 +247,6 @@ impl Shell {
             return;
         }
         let id = request["threadId"].as_str().map(str::to_owned);
-        // A follow-up stays on its thread's provider, with that provider's
-        // chosen model.
         #[cfg(windows)]
         if request["method"] == "interrupt"
             && id
@@ -257,6 +255,8 @@ impl Shell {
         {
             return;
         }
+        // An ask that names no model runs the one chosen for its thread's
+        // provider.
         if request["method"] == "ask" && request["model"].is_null() {
             let provider = self
                 .ai
@@ -489,6 +489,7 @@ impl Shell {
                 can_reply,
                 context: self.prompt_context(),
                 title,
+                provider: thread.provider.clone(),
                 favicons: self.favicons.clone(),
                 queued: self.ai.queued.get(&thread.id).cloned(),
                 who: self.model_short_name(thread),

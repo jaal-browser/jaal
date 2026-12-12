@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc b/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
+index 962bd81c7b49428f12b7f487f35a60be791e480d..dece33fb287073ffcac1db4024a28d66d34b413c 100644
+--- a/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
++++ b/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
+@@ -201,17 +201,7 @@ void SavedTabGroupModelListener::OnTabStripModelChanged(
+ 
+       return;
+     }
+-    case TabStripModelChange::kSelectionOnly: {
+-      if (selection.active_tab_changed()) {
+-        CHECK(selection.new_tab)
+-            << "Selection change detected but no new tab was selected.";
+-        service_->OnTabSelected(
+-            /*group_id=*/selection.new_tab->GetGroup(),
+-            /*tab_id=*/selection.new_tab->GetHandle().raw_value(),
+-            /*title=*/selection.new_tab->GetContents()->GetTitle());
+-      }
+-      return;
+-    }
++    case TabStripModelChange::kSelectionOnly:
+     case TabStripModelChange::kInserted:
+     case TabStripModelChange::kReplaced:
+     case TabStripModelChange::kRemoved: {

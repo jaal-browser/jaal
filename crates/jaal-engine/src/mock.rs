@@ -226,6 +226,7 @@ impl State {
             muted: false,
             zoom_percent: 100,
             crash: Crash::None,
+            opener_lease: None,
         }
     }
 

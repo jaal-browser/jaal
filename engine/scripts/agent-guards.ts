@@ -334,7 +334,10 @@ export class AgentGuards {
 
   /// Both long polls give up after a few seconds, before the server's idle limit.
   private async nextCommand(after: number): Promise<Response> {
-    const ready = await until(() => this.commands.length > after);
+    // The page hands each command over in its title, and Chrome reports only
+    // the latest title, so a second command set at once would hide the first.
+    const ready = await until(() => this.commands.length > after &&
+      (after === 0 || this.lines(`agent ${after} `).length > 0));
     return Response.json(ready ? { number: after + 1, command: this.commands[after] } : {});
   }
 

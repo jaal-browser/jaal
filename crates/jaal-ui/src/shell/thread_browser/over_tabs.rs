@@ -142,21 +142,7 @@ impl Shell {
             return;
         };
         let thread = owned.thread.clone();
-        let asks = owned.sign_in.is_some() || !owned.approvals.is_empty();
-        let doing = if owned.paused {
-            Doing::Yours {
-                can_give_back: !asks,
-            }
-        } else if asks {
-            Doing::Waiting
-        } else {
-            // A run can be typing in one tab while another loads.
-            let step = owned
-                .active
-                .as_ref()
-                .and_then(|frame| frame["call"]["title"].as_str());
-            Doing::Working(step.map(str::to_owned))
-        };
+        let doing = owned.bar_status();
         let lease = owned.lease;
         let theme = self.theme.clone();
         let asker = self.asker(&thread);
@@ -463,6 +449,26 @@ impl Shell {
             parts.push(gpui::deferred(card).with_priority(3).into_any_element());
         }
         parts
+    }
+}
+
+impl super::AgentTab {
+    fn bar_status(&self) -> Doing {
+        let asks = self.sign_in.is_some() || !self.approvals.is_empty();
+        if self.paused {
+            Doing::Yours {
+                can_give_back: !asks,
+            }
+        } else if asks {
+            Doing::Waiting
+        } else {
+            // A run can be typing in one tab while another loads.
+            let step = self
+                .active
+                .as_ref()
+                .and_then(|frame| frame["call"]["title"].as_str());
+            Doing::Working(step.map(str::to_owned))
+        }
     }
 }
 

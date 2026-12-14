@@ -12,11 +12,17 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/uuid.h"
+#include "content/public/browser/page.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/visibility.h"
+#include "content/public/browser/web_contents.h"
 #include "jaal/agent_files.h"
 #include "jaal/agent_overlay.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "jaal/browser_service_protocol.h"
+#include "net/base/schemeful_site.h"
+#include "url/origin.h"
 
 namespace jaal {
 using namespace browser_service_protocol;
@@ -49,8 +55,10 @@ base::DictValue BrowserService::Describe(base::DictValue request) {
 }
 
 bool BrowserService::HoldApproval(base::DictValue request,
-                                  ApprovalDecision decision) {
-  return Hold(std::move(request), std::move(decision), nullptr);
+                                  ApprovalDecision decision,
+                                  content::WeakDocumentPtr document) {
+  return Hold(std::move(request), std::move(decision), nullptr,
+              std::move(document));
 }
 
 bool BrowserService::HoldUpload(base::DictValue request,
@@ -59,12 +67,15 @@ bool BrowserService::HoldUpload(base::DictValue request,
       base::BindOnce([](scoped_refptr<FileRequest> files, bool) {
         files->Cancel();
       }, files);
-  return Hold(std::move(request), std::move(cancel), std::move(files));
+  auto document = files->document();
+  return Hold(std::move(request), std::move(cancel), std::move(files),
+              std::move(document));
 }
 
 bool BrowserService::Hold(base::DictValue request,
                           ApprovalDecision decision,
-                          scoped_refptr<FileRequest> files) {
+                          scoped_refptr<FileRequest> files,
+                          content::WeakDocumentPtr document) {
   if (!epoch_ || !approval_event_ || approvals_.size() >= 32 ||
       !request_guard_ || !request_guard_->Ready()) {
     return false;
@@ -81,6 +92,8 @@ bool BrowserService::Hold(base::DictValue request,
   auto approval = std::make_unique<PendingApproval>();
   approval->decision = std::move(decision);
   approval->files = std::move(files);
+  approval->of_document = document.AsRenderFrameHostIfValid() != nullptr;
+  approval->document = std::move(document);
   approval->timeout.Start(
       FROM_HERE, base::Minutes(10),
       base::BindOnce(
@@ -95,6 +108,10 @@ bool BrowserService::Hold(base::DictValue request,
             }
           },
           base::Unretained(this), epoch_, id));
+  if (capturing_ && (approval->files || web_contents()->GetVisibility() !=
+                                            content::Visibility::VISIBLE)) {
+    Finish(JAAL_ERR_CANCELLED);
+  }
   approvals_.emplace(std::move(id), std::move(approval));
   if (!actions_.empty()) {
     FinishBatch("approval_required");
@@ -161,6 +178,26 @@ std::unique_ptr<BrowserService::PendingApproval> BrowserService::Take(
     overlay_->Target(action_rect_, false, false);
   }
   return approval;
+}
+
+void BrowserService::DropApprovals(bool all) {
+  std::vector<std::string> gone;
+  for (const auto& [id, approval] : approvals_) {
+    const auto* frame = approval->document.AsRenderFrameHostIfValid();
+    // A page in the back/forward cache is alive and can take no answer.
+    if (all || (approval->of_document && (!frame || !frame->IsActive()))) {
+      gone.push_back(id);
+    }
+  }
+  for (const auto& id : gone) {
+    std::string payload;
+    if (ResolveApproval(epoch_, id, false) == JAAL_OK &&
+        base::JSONWriter::Write(
+            base::DictValue().Set("id", id).Set("outcome", "page_gone"),
+            &payload)) {
+      approval_event_.Run(epoch_, std::move(payload));
+    }
+  }
 }
 
 jaal_status BrowserService::SupplyFiles(uint64_t epoch,
@@ -231,7 +268,10 @@ void BrowserService::OnFilesChecked(uint64_t epoch,
     std::move(reply).Run(JAAL_OK, R"({"status":"missing_file"})");
     return;
   }
-  Take(id)->files->Supply(files);
+  if (!Take(id)->files->Supply(files)) {
+    std::move(reply).Run(JAAL_ERR_GONE, {});
+    return;
+  }
   std::move(reply).Run(JAAL_OK, R"({"status":"supplied"})");
 }
 
@@ -241,7 +281,20 @@ bool BrowserService::AgentDrives(base::TimeDelta grace) const {
 }
 
 bool BrowserService::UserWentTo(const GURL& url) const {
-  return !epoch_ && user_url_.is_valid() && user_url_.host() == url.host();
+  return (!epoch_ || paused_) && user_url_.is_valid() &&
+         user_url_.host() == url.host();
+}
+
+bool BrowserService::LeavingFor(const GURL& url) const {
+  return leaving_ && net::SchemefulSite::IsSameSite(
+                         url::Origin::Create(url),
+                         url::Origin::Create(leaving_for_));
+}
+
+bool BrowserService::ActedRecently() const {
+  return agent_drives_ ||
+         (!last_input_.is_null() &&
+          base::TimeTicks::Now() - last_input_ < kAgentDownloadGrace);
 }
 
 bool BrowserService::OpenedNoPage() const {
@@ -258,6 +311,17 @@ void BrowserService::EndUnopened() {
 void BrowserService::RenderFrameDeleted(content::RenderFrameHost* frame) {
   if (agent_drives_) {
     RememberAgentFrame(*frame, AsWeakPtr());
+  }
+}
+
+void BrowserService::PrimaryPageWillBeDeactivated(content::Page& page) {
+  // The user can take the tab over and leave before the agent's download
+  // answers, and the old page can live on in the back/forward cache.
+  if (ActedRecently()) {
+    page.GetMainDocument().ForEachRenderFrameHost(
+        [this](content::RenderFrameHost* frame) {
+          RememberAgentFrame(*frame, AsWeakPtr());
+        });
   }
 }
 

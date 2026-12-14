@@ -126,8 +126,11 @@ jaal_status BrowserService::Resume(uint64_t epoch, uint64_t new_epoch) {
     return JAAL_ERR_GONE;
   }
   const auto* tab = tabs::TabInterface::MaybeGetFromContents(web_contents());
+  const auto* frame = web_contents()->GetPrimaryMainFrame();
+  // An error page keeps the URL it failed to load, but not its origin.
   if (!paused_ || !tab || tab->IsBlocked() || web_contents()->IsLoading() ||
-      !Allows(web_contents()->GetLastCommittedURL()) ||
+      !Allows(frame->GetLastCommittedURL()) || frame->IsErrorDocument() ||
+      frame->GetLastCommittedOrigin() != origin_ ||
       (request_guard_ && !request_guard_->Ready())) {
     return JAAL_ERR_DENIED;
   }
@@ -290,7 +293,8 @@ void BrowserService::EmitChanges() {
 
 void BrowserService::DidFinishNavigation(
     content::NavigationHandle* navigation) {
-  if (!epoch_ && navigation->HasCommitted() && IsUserNavigation(*navigation)) {
+  if ((!epoch_ || paused_) && navigation->HasCommitted() &&
+      IsUserNavigation(*navigation)) {
     agent_drives_ = false;
     user_url_ = GURL();
   }
@@ -316,6 +320,7 @@ void BrowserService::DidFinishNavigation(
     // where it was.
     if (!navigation->HasCommitted()) {
       leaving_ = false;
+      leaving_for_ = GURL();
     }
   }
   if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {

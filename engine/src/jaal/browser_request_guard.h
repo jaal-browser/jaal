@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
@@ -64,9 +66,13 @@ class FetchGuard : public content::DevToolsAgentHostClient {
   virtual bool Ask(content::DevToolsAgentHost* host,
                    const std::string& id,
                    base::DictValue summary) = 0;
+  // The guarded site `url` is on, or nothing when its writes go out unasked.
+  virtual std::optional<url::Origin> SiteOf(const GURL& url) const;
+  // The target is about to move to the site `url` is on, so the request waits.
+  virtual bool MovingTo(const GURL& url) const;
 
   const raw_ptr<content::BrowserContext> context_;
-  const url::Origin origin_;
+  url::Origin origin_;
   bool failed_ = false;
 
  private:
@@ -111,6 +117,8 @@ class BrowserRequestGuard : public FetchGuard {
 
   void Start();
   bool Ready() const;
+  // The page went to another site, and its lease with it.
+  void MoveTo(const url::Origin& origin);
 
  private:
   friend class SiteWorkerGuard;
@@ -121,10 +129,15 @@ class BrowserRequestGuard : public FetchGuard {
   bool Ask(content::DevToolsAgentHost* host,
            const std::string& id,
            base::DictValue summary) override;
+  std::optional<url::Origin> SiteOf(const GURL& url) const override;
+  bool MovingTo(const GURL& url) const override;
 
   const raw_ptr<BrowserService> service_;
   const scoped_refptr<content::DevToolsAgentHost> page_;
   raw_ptr<SiteWorkerGuard> workers_ = nullptr;
+  // The site the page left, whose last writes can still arrive.
+  url::Origin left_;
+  base::TimeTicks left_at_;
   base::WeakPtrFactory<BrowserRequestGuard> weak_factory_{this};
 };
 

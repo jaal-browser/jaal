@@ -7,13 +7,17 @@
 #include <utility>
 #include <vector>
 
+#include "base/base64.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/task/bind_post_task.h"
+#include "base/task/thread_pool.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/common/referrer.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -26,6 +30,8 @@
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "jaal/vault.h"
+#include "ui/gfx/codec/png_codec.h"
+#include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -133,8 +139,11 @@ void BrowserService::OnPageEvent(const std::string& method,
   if (method == "Page.javascriptDialogOpening" &&
       Text(params, "type") == "beforeunload") {
     // Leaving a page the agent is on is the agent's own choice, as in Codex
-    // (allowBeforeUnload) and Playwright when nobody listens.
-    SendAside(kHandleDialog, base::DictValue().Set("accept", true));
+    // (allowBeforeUnload) and Playwright when nobody listens. During a
+    // takeover the page can hold the user's work, so Chrome asks them.
+    if (!paused_) {
+      SendAside(kHandleDialog, base::DictValue().Set("accept", true));
+    }
   } else if (method == "Page.javascriptDialogOpening") {
     std::string message(Text(params, "message"));
     std::string clipped;
@@ -316,6 +325,15 @@ void BrowserService::OnSecretNames(uint64_t document, base::Value names) {
   ReadTree();
 }
 
+bool BrowserService::HoldsSecret(const base::DictValue& field) const {
+  // Longer than any code, the value sits whole in the field it was typed in.
+  constexpr size_t kMaxCode = 12;
+  const auto value = Text(field, "value");
+  return !value.empty() && !secret_value_.empty() &&
+         (value == secret_value_ || (secret_value_.size() <= kMaxCode &&
+                                     secret_value_.contains(value)));
+}
+
 void BrowserService::HideSecretText(Tree& tree) {
   std::vector<std::string> secret;
   for (const auto& [ref, node] : tree.nodes) {
@@ -403,17 +421,18 @@ void BrowserService::Rescope(const url::Origin& origin) {
   if (!actions_.empty()) {
     FinishBatch("site_changed");
   }
-  while (!approvals_.empty()) {
-    ResolveApproval(epoch_, approvals_.begin()->first, false);
+  DropApprovals(/*all=*/true);
+  if (!epoch_) {
+    return;
   }
   leaving_ = false;
+  leaving_for_ = GURL();
   origin_ = origin;
-  // A guard holds writes to one site, so the new site gets its own. Until it
-  // is ready, CheckLease refuses actions and reads wait (GuardStarting).
-  request_guard_.reset();
-  request_guard_ =
-      std::make_unique<BrowserRequestGuard>(*this, *web_contents(), origin_);
-  request_guard_->Start();
+  // The guard's session on the page stays attached. A new one would leave the
+  // requests the page sends while it loads to loader factories nobody guards.
+  // Until the site's workers are guarded too, CheckLease refuses actions and
+  // reads wait (GuardStarting).
+  request_guard_->MoveTo(origin_);
   if (request_guard_->Failed()) {
     // Nothing can hold this page's writes, so the agent can't stay on it.
     EndLease(JAAL_ERR_DENIED);
@@ -488,14 +507,31 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
   if (VaultTab::IsSealed(web_contents())) {
     return JAAL_ERR_DENIED;
   }
-  // A held form navigation leaves the page on screen, but its renderer never
-  // presents the frame Page.captureScreenshot waits for, so the capture would
-  // time out and end the lease. Held fetches don't navigate and can be shown.
-  if (reply_ || navigation_ || dialog_) {
+  // A pending approval must not wait for a background picture. A file
+  // chooser or held form can stop frame presentation even in a visible tab.
+  const bool hidden =
+      web_contents()->GetVisibility() != content::Visibility::VISIBLE;
+  if (reply_ || navigation_ || dialog_ || (hidden && !approvals_.empty()) ||
+      std::ranges::any_of(approvals_, [](const auto& entry) {
+        return entry.second->files != nullptr;
+      })) {
     return JAAL_ERR_DENIED;
   }
-  Begin(std::move(reply));
+  // Unlike a stalled input command, a late picture can be discarded without
+  // detaching the session. Bound the wait for frame submission as well as copy.
+  reply_ = std::move(reply);
   capturing_ = true;
+  timeout_.Start(FROM_HERE, base::Seconds(3),
+                 base::BindOnce(&BrowserService::Finish, base::Unretained(this),
+                                JAAL_ERR_CANCELLED, base::DictValue()));
+  if (hidden) {
+    // The lease keeps the page painting. Wait for a submitted frame, not
+    // the on-screen presentation Page.captureScreenshot waits for.
+    web_contents()->GetPrimaryMainFrame()->InsertVisualStateCallback(
+        base::BindOnce(&BrowserService::CopyHiddenFrame,
+                       weak_factory_.GetWeakPtr(), document_));
+    return JAAL_OK;
+  }
   Send(kScreenshot,
        base::DictValue()
            .Set("format", "png")
@@ -503,19 +539,68 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
        base::BindOnce(
            [](BrowserService* service, uint64_t document,
               base::DictValue result) {
-             if (service->document_ != document || service->Navigating()) {
-               service->Finish(JAAL_ERR_CANCELLED);
-               return;
-             }
-             const auto* data = result.FindString("data");
-             if (!data || data->empty() || data->size() > 4 * 1024 * 1024) {
-               service->Finish(JAAL_ERR_INTERNAL);
-               return;
-             }
-             service->Finish(JAAL_OK, base::DictValue().Set("png", *data));
+             auto* data = result.FindString("data");
+             service->FinishScreenshot(document, data ? std::move(*data) : "");
            },
            base::Unretained(this), document_));
   return JAAL_OK;
+}
+
+void BrowserService::CopyHiddenFrame(uint64_t document, bool submitted) {
+  auto* view = web_contents()->GetPrimaryMainFrame()->GetView();
+  if (!submitted || document != document_ || navigation_ ||
+      CheckLease(epoch_) != JAAL_OK || VaultTab::IsSealed(web_contents()) ||
+      !view || !view->IsSurfaceAvailableForCopy()) {
+    Finish(JAAL_ERR_CANCELLED);
+    return;
+  }
+  auto size = view->GetViewBounds().size();
+  const int edge = std::max(size.width(), size.height());
+  if (edge > 1024) {
+    size = gfx::ScaleToRoundedSize(size, 1024.f / edge);
+  }
+  if (size.IsEmpty()) {
+    Finish(JAAL_ERR_CANCELLED);
+    return;
+  }
+  auto copied = base::BindOnce(
+      [](base::WeakPtr<BrowserService> service, uint64_t document,
+         const content::CopyFromSurfaceResult& result) {
+        if (!service) {
+          return;
+        }
+        if (!result.has_value() || result->bitmap.drawsNothing()) {
+          service->Finish(JAAL_ERR_CANCELLED);
+          return;
+        }
+        base::ThreadPool::PostTaskAndReplyWithResult(
+            FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+            base::BindOnce(
+                [](const SkBitmap& bitmap) {
+                  auto png =
+                      gfx::PNGCodec::FastEncodeBGRASkBitmap(bitmap, false);
+                  return png ? base::Base64Encode(*png) : std::string();
+                },
+                result->bitmap),
+            base::BindOnce(&BrowserService::FinishScreenshot, service,
+                           document));
+      },
+      weak_factory_.GetWeakPtr(), document);
+  view->CopyFromSurface(gfx::Rect(), size, base::Seconds(1),
+                        base::BindPostTaskToCurrentDefault(std::move(copied)));
+}
+
+void BrowserService::FinishScreenshot(uint64_t document, std::string png) {
+  if (document_ != document || navigation_ || CheckPage(epoch_) != JAAL_OK ||
+      VaultTab::IsSealed(web_contents())) {
+    Finish(JAAL_ERR_CANCELLED);
+    return;
+  }
+  if (png.empty() || png.size() > 4 * 1024 * 1024) {
+    Finish(JAAL_ERR_INTERNAL);
+    return;
+  }
+  Finish(JAAL_OK, base::DictValue().Set("png", std::move(png)));
 }
 
 bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {

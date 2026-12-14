@@ -38,9 +38,6 @@
 namespace jaal {
 namespace {
 
-// An agent's click can start a download whose response comes after the user
-// has taken the tab over.
-constexpr auto kDownloadGrace = base::Seconds(10);
 constexpr size_t kMaxDeadFrames = 512;
 
 // Whose a file is, and the lease that can ask about it.
@@ -75,11 +72,16 @@ Owner OwnerOf(content::WebContents& contents, base::TimeDelta grace) {
 Owner OwnerOfDownload(const download::DownloadCreateInfo& info) {
   const content::GlobalRenderFrameHostId id(info.render_process_id,
                                             info.render_frame_id);
-  auto* contents = content::WebContents::FromRenderFrameHost(
-      content::RenderFrameHost::FromID(id));
-  if (!contents) {
+  auto* frame = content::RenderFrameHost::FromID(id);
+  if (!frame || !frame->IsActive()) {
     const auto dead = Dead().owners.find(id);
-    return dead == Dead().owners.end() ? Owner{} : Owner{true, dead->second};
+    if (dead != Dead().owners.end()) {
+      return {true, dead->second};
+    }
+  }
+  auto* contents = content::WebContents::FromRenderFrameHost(frame);
+  if (!contents) {
+    return {};
   }
   contents = contents->GetOutermostWebContents();
   const auto* service = BrowserService::FromWebContents(contents);
@@ -87,7 +89,7 @@ Owner OwnerOfDownload(const download::DownloadCreateInfo& info) {
       service->UserWentTo(info.url_chain.front())) {
     return {};
   }
-  return OwnerOf(*contents, kDownloadGrace);
+  return OwnerOf(*contents, kAgentDownloadGrace);
 }
 
 // The name the download would get, as DownloadTargetDeterminer picks it.
@@ -228,18 +230,23 @@ base::DictValue DescribeUpload(content::RenderFrameHost& frame,
 WEB_CONTENTS_USER_DATA_KEY_IMPL(AgentPopup);
 
 FileRequest::FileRequest(scoped_refptr<content::FileSelectListener> listener,
+                         content::WeakDocumentPtr document,
                          bool multiple)
-    : listener_(std::move(listener)), multiple_(multiple) {}
+    : listener_(std::move(listener)),
+      document_(std::move(document)),
+      multiple_(multiple) {}
 
 FileRequest::~FileRequest() {
   Cancel();
 }
 
-void FileRequest::Supply(const std::vector<base::FilePath>& files) {
-  auto listener = std::move(listener_);
-  if (!listener) {
-    return;
+bool FileRequest::Supply(const std::vector<base::FilePath>& files) {
+  const auto* frame = document_.AsRenderFrameHostIfValid();
+  if (!listener_ || !frame || !frame->IsActive()) {
+    Cancel();
+    return false;
   }
+  auto listener = std::move(listener_);
   std::vector<blink::mojom::FileChooserFileInfoPtr> chosen;
   for (const auto& file : files) {
     chosen.push_back(blink::mojom::FileChooserFileInfo::NewNativeFile(
@@ -249,6 +256,7 @@ void FileRequest::Supply(const std::vector<base::FilePath>& files) {
   using Mode = blink::mojom::FileChooserParams::Mode;
   listener->FileSelected(std::move(chosen), base::FilePath(),
                          multiple_ ? Mode::kOpenMultiple : Mode::kOpen);
+  return true;
 }
 
 void FileRequest::Cancel() {
@@ -380,7 +388,8 @@ bool RunAgentFileChooser(content::RenderFrameHost* frame,
   }
   using Mode = blink::mojom::FileChooserParams::Mode;
   auto files = base::MakeRefCounted<FileRequest>(
-      std::move(listener), params.mode == Mode::kOpenMultiple);
+      std::move(listener), frame->GetWeakDocumentPtr(),
+      params.mode == Mode::kOpenMultiple);
   auto* service = owner.service.get();
   if (!service) {
     files->Cancel();

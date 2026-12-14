@@ -30,6 +30,7 @@
 #include "jaal/sub_profile.h"
 #include "jaal/vault.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -397,12 +398,25 @@ void BrowserService::AgentHostClosed(content::DevToolsAgentHost* host) {
 }
 
 void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
-  if (!epoch_ && IsUserNavigation(*navigation)) {
+  const bool by_user = IsUserNavigation(*navigation);
+  // An address the user opens in an agent's tab takes it over, as a click in
+  // the page does, so the agent doesn't follow them there. The agent's own
+  // reload looks the same; the app pauses the lease for the user's.
+  if (by_user && RequiresApproval() && !initial_url_.is_valid() &&
+      !ui::PageTransitionCoreTypeIs(navigation->GetPageTransition(),
+                                    ui::PAGE_TRANSITION_RELOAD)) {
+    agent_drives_ = false;
+    Pause(epoch_);
+  }
+  if (by_user && (!epoch_ || paused_)) {
     user_url_ = navigation->GetURL();
   }
   if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
       navigation->IsSameDocument()) {
     return;
+  }
+  if (capturing_) {
+    Finish(JAAL_ERR_CANCELLED);
   }
   navigation_ = navigation->GetNavigationId();
   if (!paused_ && initial_url_.is_valid() &&
@@ -412,7 +426,8 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
                       .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
                       .action_phase = JAAL_BROWSER_ACTION_DISPATCHED});
   }
-  InvalidateRefs();
+  // Keep the refs until PrimaryPageChanged. A cancelled navigation can leave
+  // the current document in place, such as when the guard blocks mailto:.
   DidRedirectNavigation(navigation);
 }
 
@@ -422,6 +437,7 @@ void BrowserService::DidRedirectNavigation(
     return;
   }
   leaving_ = !Allows(navigation->GetURL());
+  leaving_for_ = leaving_ ? navigation->GetURL() : GURL();
   if (!leaving_ || approval_event_) {
     return;
   }
@@ -433,7 +449,12 @@ void BrowserService::DidRedirectNavigation(
 
 void BrowserService::PrimaryPageChanged(content::Page& page) {
   secret_nodes_.clear();
+  secret_value_.clear();
   if (epoch_) {
+    DropApprovals(/*all=*/false);
+    if (!epoch_) {
+      return;  // The app ended the lease over a withdrawn request.
+    }
     InvalidateRefs();
     reading_edits_ = false;
     dialog_.reset();
@@ -612,7 +633,7 @@ BrowserService::Tree BrowserService::MakeTree(
     const auto label = Text(json, "name");
     if (IsSecretField(json) || secret_nodes_.contains(backend) ||
         (IsTextFieldRole(Text(json, "role")) && json.Find("value") &&
-         secret_names_.contains(label))) {
+         (secret_names_.contains(label) || HoldsSecret(json)))) {
       json.Remove("value");
       json.Set("secret", true);
     }

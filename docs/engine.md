@@ -34,7 +34,9 @@ ABI 1.31 also holds an agent's downloads ([agent_files.cc](../engine/src/jaal/ag
 
 No file dialog opens for an agent's page either. A file input sends the same event with `kind: "upload"` and `upload` `{multiple, accept}`. ABI 1.31 appends `browser_upload_supply(tab, epoch, request_id, paths_json, reply)` for the files the user then picks in jaal, as a JSON array of absolute paths. It replies `{status}`: `supplied`, or `missing_file` with the upload still held. `browser_approval_resolve` with 0 cancels an upload and refuses 1, so an approval alone never hands over a file. The app must never pass on a path an agent named. Folder uploads and the File System Access pickers are refused with `reason: "unavailable"`, because the first gives away more than a card can show and the second gives lasting access.
 
-From ABI 1.31 `browser_screenshot` also works while a request from that page waits for approval, so the approval card can show the page. A held form navigation is the exception: its renderer never presents the frame the capture waits for, so the screenshot is refused and the card shows no picture. Reads and actions stay refused until the user answers.
+On a background tab, `browser_screenshot` waits for a submitted frame and copies the page surface at up to 1,024 pixels on the long edge. It never activates the tab. The engine cancels a stalled capture after three seconds and keeps the lease open.
+
+From ABI 1.31 a visible page can appear on its approval card. While an approval is pending, hidden or covered tabs refuse pictures, as do visible tabs with a pending upload or held form navigation. The card stays open without a picture. Reads and actions stay refused until the user answers.
 
 ## The vault
 

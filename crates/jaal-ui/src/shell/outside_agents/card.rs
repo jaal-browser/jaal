@@ -1,6 +1,9 @@
 use super::*;
-use crate::theme::TypeScale;
+use crate::theme::{MONO, Theme, TypeScale};
 use gpui::{AnyElement, SharedString, div, prelude::*, px};
+
+/// The tallest a script's box grows before it scrolls.
+const CODE_HEIGHT: f32 = 240.;
 
 fn operation(request: &Request) -> String {
     let short = |text: &str| text.chars().take(140).collect();
@@ -12,6 +15,30 @@ fn operation(request: &Request) -> String {
         Request::SecretSet { name, .. } => short(&format!("Keep a secret named {name}")),
         _ => "Allow an outside request".into(),
     }
+}
+
+/// What the request will do. A script shows whole, so the user reads every
+/// line before approving it.
+fn request_detail(request: &Request, theme: &Theme) -> AnyElement {
+    let Request::Repl { code, .. } = request else {
+        return div()
+            .text_color(theme.ink_2)
+            .child(operation(request))
+            .into_any_element();
+    };
+    div()
+        .id("outside-repl-code")
+        .max_h(px(CODE_HEIGHT))
+        .overflow_y_scroll()
+        .p(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme.line)
+        .bg(theme.fill)
+        .font_family(MONO)
+        .text_color(theme.ink)
+        .child(code.replace('\t', "    "))
+        .into_any_element()
 }
 
 impl Shell {
@@ -33,11 +60,7 @@ impl Shell {
                     .text_color(theme.ink)
                     .caption()
                     .child(format!("Approve task for {}?", label(&client.executable)))
-                    .child(
-                        div()
-                            .text_color(theme.ink_2)
-                            .child(operation(&task.request)),
-                    )
+                    .child(request_detail(&task.request, theme))
                     .children(
                         [("Approve once", true), ("Refuse task", false)]
                             .into_iter()
@@ -46,10 +69,18 @@ impl Shell {
                                     .id(title)
                                     .cursor_pointer()
                                     .rounded(px(6.))
+                                    .relative()
                                     .p(px(5.))
                                     .bg(theme.fill)
                                     .hover(|style| style.bg(theme.fill_hover))
                                     .child(title)
+                                    .children(crate::thread_browser_view::fixture_target(
+                                        if approve {
+                                            "task-approve"
+                                        } else {
+                                            "task-refuse"
+                                        },
+                                    ))
                                     .on_click(cx.listener(move |shell, _, _, cx| {
                                         shell.decide_outside_task(approve, cx)
                                     }))

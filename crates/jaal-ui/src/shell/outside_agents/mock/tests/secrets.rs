@@ -178,6 +178,47 @@ fn a_handle_fills_between_the_actions_around_it(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+#[gpui::test]
+fn a_fetch_is_refused_before_it_leaves(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    let window = browser.window;
+    window
+        .update(cx, |shell, _, cx| {
+            drop(send(shell, "first", set("KEY", None), cx));
+            let bound = set("API", Some("api.example.com"));
+            drop(send(shell, "first", bound, cx));
+            let tab = act(shell, "https://example.com/", json!([]), cx);
+            let run = run_of(shell, tab);
+            let frame = |url: &str, name: &str| {
+                json!({
+                    "id":"call", "runId":run, "threadId":shell.thread_browser.tabs[&tab].thread,
+                    "call":{
+                        "method":"fetch", "title":"Ask the API", "verb":"GET", "url":url,
+                        "headers":[["Authorization", [{"secret":name}]]],
+                    },
+                })
+            };
+            let calls = [
+                (frame("https://api.example.com/", "KEY"), "has no host"),
+                (
+                    frame("https://other.example/", "API"),
+                    "bound to another host",
+                ),
+                (
+                    frame("http://api.example.com/", "API"),
+                    "full https address",
+                ),
+            ];
+            for (frame, error) in calls {
+                shell.browser_tool(&run, frame, cx);
+                let sent = sent(shell);
+                assert!(sent.contains(error), "{error}: {sent}");
+            }
+            assert!(!sent(shell).contains("horse"));
+        })
+        .unwrap();
+}
+
 fn run_of(shell: &Shell, tab: Tab) -> String {
     shell.thread_browser.tabs[&tab].run.clone()
 }

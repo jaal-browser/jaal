@@ -207,7 +207,7 @@ fn pick(
 
 /// Providers are app-wide: their sign-in and the list's cache live in the
 /// user data folder, beside the profile folders.
-fn app_dir(profile: &Path) -> &Path {
+pub(super) fn app_dir(profile: &Path) -> &Path {
     profile.parent().unwrap_or(profile)
 }
 
@@ -231,21 +231,45 @@ pub(crate) fn executable() -> PathBuf {
 /// Runs a one-shot jaal-ai command. It prints one JSON line and exits; it
 /// never opens the thread pipe.
 fn run(args: &[&str], profile: &Path) -> Result<Vec<u8>, String> {
+    run_with(args, profile, None)
+}
+
+/// A one-shot command that reads `input` on stdin, such as a secret, which
+/// never goes on its command line.
+pub(super) fn run_with(
+    args: &[&str],
+    profile: &Path,
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
+    use std::io::Write;
     let mut command = Command::new(executable());
     command
         .arg(args[0])
         .arg(app_dir(profile))
         .args(&args[1..])
         .args(std::env::var("JAAL_AI_PROVIDER").ok())
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
-    let output = command
-        .output()
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Couldn't start jaal AI ({error})."))?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin
+            .write_all(input)
+            .map_err(|error| format!("Couldn't talk to jaal AI ({error})."))?;
+    }
+    let output = child
+        .wait_with_output()
         .map_err(|error| format!("Couldn't start jaal AI ({error})."))?;
     crate::log("ui: AI one-shot process ran");
     if !output.status.success() {

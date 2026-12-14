@@ -8,11 +8,14 @@ pub(super) struct OutsideCall {
 
 impl Shell {
     pub(in crate::shell) fn outside_browser_owns(&self, tab: Tab) -> bool {
-        self.thread_browser
-            .tabs
-            .get(&tab)
-            .and_then(|owned| self.thread_browser.runs.get(&owned.run))
-            .is_some_and(|run| run.outside.is_some())
+        self.outside_driver(tab).is_some()
+    }
+
+    /// The pairing that drives `tab`, and the window it works in.
+    pub(in crate::shell) fn outside_driver(&self, tab: Tab) -> Option<(&str, jaal_engine::Window)> {
+        let owned = self.thread_browser.tabs.get(&tab)?;
+        let outside = self.thread_browser.runs.get(&owned.run)?.outside.as_ref()?;
+        Some((&outside.pairing, outside.window))
     }
 
     pub(in crate::shell) fn begin_outside_browser(

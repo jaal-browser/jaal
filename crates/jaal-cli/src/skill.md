@@ -19,5 +19,8 @@ When jaal asks for approval or takeover, wait for the user. Use
 Use `jaal exec "TASK"` to hand the task to jaal's own agent. If it exits 2,
 the task may still be running: inspect its session before you send it again.
 
+Use `jaal repl 'CODE'` to do several steps in one call. Its bindings stay for
+your next call.
+
 For a CLI action you may need to retry, set `JAAL_REQUEST_ID` to a unique ID
 before the first call. Keep the same ID on retry so jaal can reject a duplicate.

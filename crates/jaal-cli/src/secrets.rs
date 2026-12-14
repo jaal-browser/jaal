@@ -145,6 +145,35 @@ impl Secrets {
         host: &str,
         now: Instant,
     ) -> Result<SecretText, &'static str> {
+        self.take(pairing, name, now, |bound| match bound {
+            Some(bound) if bound == host => Ok(()),
+            Some(_) => Err(OTHER_HOST),
+            None => Err(NO_FILL_HOST),
+        })
+    }
+
+    /// The value behind a handle, for a request to `host`.
+    pub fn take_for_fetch(
+        &self,
+        pairing: &str,
+        name: &str,
+        host: &str,
+        now: Instant,
+    ) -> Result<SecretText, &'static str> {
+        self.take(pairing, name, now, |bound| match bound {
+            Some(bound) if bound == host => Ok(()),
+            Some(_) => Err(OTHER_HOST),
+            None => Err("This secret has no host. Set it again with --host to use it in fetch"),
+        })
+    }
+
+    fn take(
+        &self,
+        pairing: &str,
+        name: &str,
+        now: Instant,
+        allowed: impl Fn(Option<&str>) -> Result<(), &'static str>,
+    ) -> Result<SecretText, &'static str> {
         let mut all = self.lock();
         let secret = all
             .get_mut(pairing)
@@ -152,11 +181,7 @@ impl Secrets {
             .flatten()
             .find(|secret| secret.name == name && !secret.gone && now < secret.expires)
             .ok_or(UNKNOWN)?;
-        match secret.host.as_deref() {
-            Some(bound) if bound == host => {}
-            Some(_) => return Err(OTHER_HOST),
-            None => return Err(NO_FILL_HOST),
-        }
+        allowed(secret.host.as_deref())?;
         secret.used = true;
         Ok(secret.value.clone())
     }
@@ -440,6 +465,24 @@ mod tests {
             assert_eq!(fill("KEY", host).unwrap_err(), OTHER_HOST, "{host}");
         }
         assert_eq!(fill("KEY", SITE).unwrap().reveal(), VALUE);
+    }
+
+    #[test]
+    fn a_request_gets_a_value_for_its_own_host_only() {
+        let now = Instant::now();
+        let secrets = store(now);
+        let host = "api.example.com";
+        secrets
+            .set("pair", "API", Some("API.example.com"), text(VALUE), now)
+            .unwrap();
+        let take = |name: &str, host: &str, now| secrets.take_for_fetch("pair", name, host, now);
+        assert_eq!(take("API", host, now).unwrap().reveal(), VALUE);
+        assert!(take("API", "example.com", now).is_err());
+        assert!(take("API", "api.example.com.evil.example", now).is_err());
+        secrets.set("pair", "FREE", None, text(VALUE), now).unwrap();
+        assert!(take("FREE", host, now).is_err(), "it has no host");
+        assert!(take("API", host, now + LIFETIME).is_err());
+        assert!(secrets.take_for_fetch("another", "API", host, now).is_err());
     }
 
     #[test]

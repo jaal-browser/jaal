@@ -375,6 +375,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         Ok(engine) => engine,
         Err(error) => return log(&format!("no engine: {error}")),
     };
+    // The browser checks read which engine they run on from this line.
+    log(&format!("engine ABI 1.{}", engine.abi_minor()));
     let args: Vec<String> = std::env::args().collect();
     let config = launch_config(&args);
     let profile = onboarding::first_run::profile_dir(&args);

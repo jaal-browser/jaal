@@ -312,6 +312,32 @@ fn a_tab_dropped_on_the_favorites_lands_as_a_tile(cx: &mut TestAppContext) {
     if crate::motion::reduced() {
         return;
     }
+    let (card, place) = land_on_a_tile(16, cx);
+    assert!(
+        (card.size.width - place.size.width).abs() < px(2.)
+            && (card.left() - place.left()).abs() < px(2.),
+        "the card landed at {card:?}, not on its tile at {place:?}"
+    );
+}
+
+/// Frames closer than the springs' 20 ms step run them on the real clock,
+/// where a short flight settles before the card's size has eased in.
+#[gpui::test]
+fn the_card_is_its_tiles_size_when_it_lands_at_a_fast_frame_rate(cx: &mut TestAppContext) {
+    if crate::motion::reduced() {
+        return;
+    }
+    let (card, place) = land_on_a_tile(1, cx);
+    assert!(
+        (card.size.width - place.size.width).abs() < px(0.5)
+            && (card.size.height - place.size.height).abs() < px(0.5),
+        "the card's last frame was {card:?}, then its tile showed at {place:?}"
+    );
+}
+
+/// Drops a Today tab on the favorites' only tile, drawing a frame every
+/// `frame_ms` as it lands: the card's last frame, and the new tile at rest.
+fn land_on_a_tile(frame_ms: u64, cx: &mut TestAppContext) -> (Bounds<Pixels>, Bounds<Pixels>) {
     let (_mock, window) = browser(cx);
     pin(window, cx);
     let favorite = window
@@ -336,18 +362,13 @@ fn a_tab_dropped_on_the_favorites_lands_as_a_tile(cx: &mut TestAppContext) {
         .unwrap()
         .expect("the tab became a favorite");
     let mut last = None;
-    for _ in 0..60 {
+    for _ in 0..600 {
         draw(window, cx);
         let Some(card) = card(window, cx) else { break };
         last = Some(card);
-        sleep(16);
+        sleep(frame_ms);
     }
     rest(window, cx);
     let place = drawn(window, Dragged::Favorite(new), cx);
-    let card = last.expect("the card flew in");
-    assert!(
-        (card.size.width - place.size.width).abs() < px(2.)
-            && (card.left() - place.left()).abs() < px(2.),
-        "the card landed at {card:?}, not on its tile at {place:?}"
-    );
+    (last.expect("the card flew in"), place)
 }

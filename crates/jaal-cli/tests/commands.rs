@@ -13,7 +13,7 @@ fn cli_help_and_stdio_advertise_the_same_browser_tools() {
     let help = String::from_utf8(help.stdout).unwrap();
 
     let mut server = Command::new(cli)
-        .arg("mcp")
+        .args(["mcp", "--fixed"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

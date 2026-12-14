@@ -51,6 +51,13 @@ pub(crate) struct AiSettings {
     /// The user's MCP servers in T3 Code's `mcpServers` shape, kept as
     /// written. Secrets live in the OS credential store, never here.
     pub mcp_servers: serde_json::Map<String, serde_json::Value>,
+    /// Servers turned off everywhere. Their config and sign-in stay.
+    pub mcp_servers_off: Vec<String>,
+    /// Servers turned off in a space, as `<profile folder>:<space id>`,
+    /// which is how jaal-ai names the thread's space.
+    pub mcp_spaces_off: BTreeMap<String, Vec<String>>,
+    /// Skills threads never see. The folder stays.
+    pub disabled_skills: Vec<String>,
     /// Sites agents never lease, such as a bank.
     pub never_for_agents: Vec<String>,
 }
@@ -72,6 +79,9 @@ impl Default for AiSettings {
             rewind_ask: true,
             other_apps: false,
             mcp_servers: serde_json::Map::new(),
+            mcp_servers_off: Vec::new(),
+            mcp_spaces_off: BTreeMap::new(),
+            disabled_skills: Vec::new(),
             never_for_agents: Vec::new(),
         }
     }

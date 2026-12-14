@@ -13,6 +13,10 @@ use crate::{
 pub(super) enum Kind {
     Primary,
     Secondary,
+    /// A neutral action that lifts off the page, such as Add server.
+    Raised,
+    /// A choice that is on, in the accent: a Secret header.
+    Tinted,
     Ghost,
     Danger,
 }
@@ -29,7 +33,9 @@ impl SettingsView {
         let theme = &self.data.theme;
         let (bg, ink, hover) = match kind {
             Kind::Primary => (Some(theme.accent), theme.on_accent, theme.accent),
-            Kind::Secondary => (Some(theme.fill), theme.ink, theme.fill_hover),
+            Kind::Secondary | Kind::Raised | Kind::Tinted => {
+                (Some(theme.fill), theme.ink, theme.fill_hover)
+            }
             Kind::Ghost => (None, theme.ink_2, theme.fill_hover),
             Kind::Danger => (Some(theme.fill), theme.danger, theme.fill_hover),
         };
@@ -63,6 +69,35 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// A switch's track with its knob at the end it is on.
+    pub(super) fn switch_shape(&self, on: bool, small: bool) -> gpui::Div {
+        let theme = &self.data.theme;
+        let (width, height) = if small {
+            (space::S6 + space::S1, space::S4)
+        } else {
+            (space::S8 + 2., space::S5)
+        };
+        let knob = height - 4.;
+        div()
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h(px(height))
+            .px(px(2.))
+            .rounded(px(height / 2.))
+            .flex()
+            .items_center()
+            .when(on, |track| track.justify_end())
+            .bg(if on { theme.accent } else { theme.line_strong })
+            .child(
+                div()
+                    .size(px(knob))
+                    .rounded(px(knob / 2.))
+                    .bg(theme.knob())
+                    .shadow(theme.raised_shadow.clone()),
+            )
+    }
+
     /// The on/off switch used by every row.
     pub(super) fn switch(
         &self,
@@ -72,7 +107,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let theme = &self.data.theme;
-        crate::ui::switch_track(on, theme)
+        self.switch_shape(on, false)
             .id(SharedString::from(format!("toggle-{id:?}")))
             .when(editable, |button| {
                 button

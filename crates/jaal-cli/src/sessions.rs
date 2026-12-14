@@ -15,6 +15,8 @@ pub struct Session {
     pub run: String,
     /// An `exec` run by jaal's own agent, not a client driving tabs.
     pub delegated: bool,
+    /// A `repl` left bindings here, which end with the session.
+    pub scripted: bool,
     /// Messages for after this run.
     pub queue: Vec<String>,
     /// The client's runs before this one in the thread, oldest first.
@@ -29,6 +31,7 @@ impl Session {
             thread,
             run,
             delegated,
+            scripted: false,
             queue: Vec::new(),
             earlier: Vec::new(),
             error: None,
@@ -65,6 +68,11 @@ impl Sessions {
 
     pub fn is_active_run(&self, run: &str) -> bool {
         self.active().is_some_and(|session| session.run == run)
+    }
+
+    /// The running session, if the client drives its tabs.
+    pub fn driven_mut(&mut self) -> Option<&mut Session> {
+        self.active.as_mut().filter(|session| !session.delegated)
     }
 
     /// The client's session on `thread`, running or not.

@@ -8,20 +8,20 @@ impl Shell {
     /// Asks jaal-ai for each provider's status and models. Settings shows
     /// the cached list until the answer arrives.
     pub(in crate::shell) fn check_providers(&mut self, cx: &mut Context<Self>) {
-        if !self.settings.ai.enabled || self.provider_checking {
+        if !self.settings.ai.enabled || self.checks.provider_checking {
             return;
         }
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
-        self.provider_checking = true;
+        self.checks.provider_checking = true;
         let task = cx
             .background_executor()
             .spawn(async move { providers::probe(&profile) });
         cx.spawn(async move |shell, cx| {
             let result = task.await;
             let _ = shell.update(cx, |this, cx| {
-                this.provider_checking = false;
+                this.checks.provider_checking = false;
                 match result {
                     Ok(list) => {
                         log("ui: AI providers checked");
@@ -42,7 +42,7 @@ impl Shell {
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.provider_busy.is_some() {
+        if self.checks.provider_busy.is_some() {
             return;
         }
         let message = if sign_in {
@@ -50,7 +50,7 @@ impl Shell {
         } else {
             "Signing out…"
         };
-        self.provider_busy = Some((provider.into(), message.into()));
+        self.checks.provider_busy = Some((provider.into(), message.into()));
         let id = provider.to_owned();
         let task = cx
             .background_executor()
@@ -58,7 +58,7 @@ impl Shell {
         cx.spawn(async move |shell, cx| {
             let result = task.await;
             let _ = shell.update(cx, |this, cx| {
-                this.provider_busy = None;
+                this.checks.provider_busy = None;
                 if let Err(error) = result {
                     this.settings_status = Some(error);
                 }

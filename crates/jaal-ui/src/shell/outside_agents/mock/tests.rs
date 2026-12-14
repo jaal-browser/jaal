@@ -108,6 +108,7 @@ fn value(answer: Receiver<Reply>) -> Value {
 }
 
 mod secrets;
+mod vault;
 
 fn tabs() -> Request {
     Request::Tool {
@@ -152,6 +153,76 @@ fn two_conversations_on_one_pairing_see_only_their_own_sessions(cx: &mut TestApp
             }
             assert_eq!(list(shell, "first", cx), first, "it still runs");
             assert_eq!(list(shell, "third", cx), json!([]));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_script_runs_on_the_callers_own_session(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    browser
+        .window
+        .update(cx, |shell, _, cx| {
+            let repl = |session: Option<String>| Request::Repl {
+                code: "listBrowserTabs()".into(),
+                title: Some("Look at the tabs \u{202e}".into()),
+                session,
+            };
+            drop(send(shell, "first", repl(None), cx));
+            let groups = shell.outside_groups();
+            let thread = groups[0].running.clone().unwrap();
+            let call = |shell: &Shell| {
+                let requests = shell.ai.requests.as_ref().unwrap().borrow();
+                let calls = requests.iter().filter(|call| call["name"] == "repl");
+                calls.cloned().collect::<Vec<_>>()
+            };
+            let calls = call(shell);
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0]["threadId"], thread.as_str());
+            assert_eq!(
+                calls[0]["arguments"],
+                json!({"title":"Look at the tabs", "code":"listBrowserTabs()"})
+            );
+
+            drop(send(shell, "first", repl(Some(thread.clone())), cx));
+            assert_eq!(call(shell).len(), 2, "the running session takes it");
+            let refused = value(send(shell, "second", repl(Some(thread)), cx));
+            assert!(refused.as_str().unwrap().contains("isn't running"));
+            assert_eq!(call(shell).len(), 2);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn memory_is_empty_and_history_is_refused(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    browser
+        .window
+        .update(cx, |shell, _, cx| {
+            let queries = vec!["mugs".to_owned()];
+            let memory = Request::MemorySearch {
+                queries: queries.clone(),
+            };
+            let found = value(send(shell, "first", memory, cx));
+            assert_eq!(found["results"], json!([]));
+            for request in [
+                Request::HistorySearch { queries },
+                Request::HistoryRead { id: "1".into() },
+            ] {
+                let refused = value(send(shell, "first", request, cx));
+                assert!(
+                    refused
+                        .as_str()
+                        .unwrap()
+                        .contains("hasn't let your pairing")
+                );
+            }
+            assert!(
+                shell
+                    .outside_groups()
+                    .iter()
+                    .all(|group| group.running.is_none())
+            );
         })
         .unwrap();
 }

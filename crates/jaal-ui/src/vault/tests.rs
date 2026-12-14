@@ -5,6 +5,8 @@ use super::grants::{SITE_UNUSED_SECS, THREAD_IDLE_SECS};
 use super::log::KEEP_SECS;
 use super::*;
 
+mod access;
+
 const T0: i64 = 1_800_000_000;
 const GITHUB: &str = "https://github.com";
 
@@ -36,6 +38,7 @@ fn account(id: &str, username: &str) -> VaultAccount {
         username: username.into(),
         label: "github.com".into(),
         source: "jaal".into(),
+        password_changed: None,
     }
 }
 
@@ -104,9 +107,10 @@ fn a_result_carries_the_status_and_names_only() {
 // Policy
 
 #[test]
-fn ask_is_the_default_and_asks_without_a_grant() {
+fn use_default_asks_in_the_users_own_profile() {
     let mut grants = Grants::default();
-    assert_eq!(grants.policy("a"), Policy::Ask);
+    assert_eq!(grants.policy("a"), Policy::Default);
+    assert_eq!(grants.rule("a"), Policy::Ask);
     assert_eq!(grants.decide(&request("a", "t1", 1, T0)), Decision::Ask);
 }
 
@@ -429,7 +433,7 @@ fn a_sealed_tab_refuses_clipboard_shortcuts() {
 // The log
 
 #[test]
-fn the_log_keeps_90_days_of_json_lines() {
+fn the_log_keeps_30_days_of_json_lines() {
     let directory = std::env::temp_dir().join(format!("jaal-vault-log-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = Log::path(&directory);
@@ -463,7 +467,7 @@ fn the_log_keeps_90_days_of_json_lines() {
         }
     }
     let reopened = Log::open(path.clone(), T0 + 1);
-    assert_eq!(reopened.entries().len(), 1, "older than 90 days goes");
+    assert_eq!(reopened.entries().len(), 1, "older than 30 days goes");
     assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1);
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -272,8 +272,13 @@ fn avatar(name: &str, theme: &Theme) -> Div {
         .child(letter.to_string())
 }
 
-pub(super) fn scopes(current: Scope, theme: &Theme, choose: &Choose) -> AnyElement {
-    let options = Scope::ALL.into_iter().map(|scope| {
+pub(super) fn scopes(
+    current: Scope,
+    offered: &[Scope],
+    theme: &Theme,
+    choose: &Choose,
+) -> AnyElement {
+    let options = offered.iter().map(|&scope| {
         let on = scope == current;
         let label = match scope {
             Scope::Once => "Once",

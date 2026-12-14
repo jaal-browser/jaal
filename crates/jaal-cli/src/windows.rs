@@ -49,6 +49,10 @@ use windows_sys::Win32::{
 
 use crate::{Envelope, NO_ANSWER, REPLY_LIMIT, REQUEST_LIMIT, Reply, read_request, write_frame};
 
+/// How long jaal may hold one reply: a script's 120 seconds, and some to say
+/// how it ended.
+const REPLY_WAIT: Duration = Duration::from_secs(130);
+
 pub struct Incoming {
     pub executable: String,
     pub envelope: Envelope,
@@ -404,7 +408,7 @@ fn exchange(
         return Err(io::Error::new(io::ErrorKind::BrokenPipe, "jaal is closing"));
     }
     let response = response
-        .recv_timeout(Duration::from_secs(120))
+        .recv_timeout(REPLY_WAIT)
         .unwrap_or_else(|_| Reply::Error {
             message: NO_ANSWER.into(),
         });

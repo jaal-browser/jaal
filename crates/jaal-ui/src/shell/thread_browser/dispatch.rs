@@ -76,8 +76,8 @@ impl Shell {
                 Err(error) => self.browser_reply(&frame, Err(error)),
             },
             Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in" | "list_accounts"
-                | "request_takeover",
+                "snapshot" | "act" | "navigate" | "screenshot" | "read" | "find" | "sign_in"
+                | "list_accounts" | "request_takeover",
             ) => {
                 let tab_id = call["tab"].as_str();
                 if let Some((&tab, owned)) = self
@@ -87,9 +87,6 @@ impl Shell {
                     .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
                 {
                     match method {
-                        Some("sign_in") if outside.is_some() => {
-                            self.browser_reply(&frame, Ok(json!({"status":"needs_user"})))
-                        }
                         Some("request_takeover") => {
                             let paused = owned
                                 .lease
@@ -118,6 +115,8 @@ impl Shell {
                     self.browser_reply(&frame, Err(BLOCKED.into()));
                 }
             }
+            #[cfg(windows)]
+            Some("fetch") => self.outside_fetch(frame, cx),
             _ => self.browser_reply(&frame, Err("Unknown browser tool".into())),
         }
         self.update_thread(cx);
@@ -148,18 +147,13 @@ impl Shell {
             .ok_or(BLOCKED)?;
         // The first tool call can beat the sidebar's refresh of new threads.
         let session = self.thread_browser.runs.get(run).ok_or(BLOCKED)?;
-        let owner = ai::thread_owner(&session.thread).ok_or(BLOCKED)?;
-        let space = session.space;
+        let place = popups::thread_place(&session.thread, session.space).ok_or(BLOCKED)?;
         if !owned.disposable
             || self.active == Some(tab)
-            || self.places.get(&tab) != Some(&Place::Thread { space, owner })
-            || owned.opening
-            || owned.paused
-            || owned.active.is_some()
+            || self.places.get(&tab) != Some(&place)
+            || !owned.ready()
             || owned.result.is_some()
             || !owned.queue.is_empty()
-            || owned.sign_in.is_some()
-            || !owned.approvals.is_empty()
         {
             return Err(BLOCKED.into());
         }
@@ -179,7 +173,10 @@ impl Shell {
             .tabs
             .values()
             .filter(|tab| tab.run == run)
-            .map(|tab| json!({"tab":tab.id}))
+            .map(|tab| {
+                let (url, title) = tab.page.clone().unwrap_or_default();
+                json!({"tab":tab.id, "title":title, "url":url})
+            })
             .collect();
         Ok(json!(tabs))
     }

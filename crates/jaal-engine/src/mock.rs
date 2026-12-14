@@ -578,6 +578,7 @@ impl State {
                 username: (*username).into(),
                 label: label(site),
                 source: "jaal".into(),
+                password_changed: None,
             })
             .collect();
         Ok(VaultAccounts {
@@ -590,6 +591,7 @@ impl State {
                 height: 36.,
             }),
             accounts,
+            onepassword: false,
         })
     }
 

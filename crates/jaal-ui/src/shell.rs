@@ -381,9 +381,8 @@ pub struct Shell {
     settings_status: Option<String>,
     /// jaal-ai's provider list: the cached one at start, then each check's.
     pub(crate) providers: Option<crate::ai::providers::ProviderList>,
-    /// A provider being signed in or out, and what the row says meanwhile.
-    provider_busy: Option<(String, String)>,
-    provider_checking: bool,
+    /// Checks and sign-ins under way in Settings › AI, and their last answers.
+    checks: settings_ops::tools::AiChecks,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -635,8 +634,7 @@ impl Shell {
             providers: profile_dir
                 .as_deref()
                 .and_then(crate::ai::providers::cached),
-            provider_busy: None,
-            provider_checking: false,
+            checks: settings_ops::tools::AiChecks::load(profile_dir.as_deref()),
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]

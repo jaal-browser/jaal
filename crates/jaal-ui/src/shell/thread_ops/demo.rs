@@ -48,7 +48,11 @@ impl Shell {
     pub(crate) fn thread_demo(&mut self, which: &str, cx: &mut Context<Self>) {
         let tabs: Vec<_> = self.tabs().iter().map(|row| row.tab).collect();
         let (from, asks) = which.split_once('-').unwrap_or(("thread", which));
-        if let (Some(&tab), "submit" | "long" | "signin" | "back" | "work") = (tabs.first(), asks) {
+        if let (
+            Some(&tab),
+            "submit" | "long" | "signin" | "back" | "work" | "download" | "upload",
+        ) = (tabs.first(), asks)
+        {
             return self.ask_demo(tab, from, asks, cx);
         }
         let [first, second, third, fourth, ..] = tabs[..] else {
@@ -133,6 +137,7 @@ impl Shell {
                     username: username.into(),
                     label: label.into(),
                     source: "jaal".into(),
+                    password_changed: None,
                 };
                 agent.sign_in = Some(crate::shell::vault_ops::PendingSignIn {
                     agent: "Sol".into(),
@@ -145,10 +150,27 @@ impl Shell {
                     selected: 0,
                     scope: crate::vault::Scope::Once,
                     confirming: false,
+                    once_only: Vec::new(),
+                    asked: std::time::Instant::now(),
                 });
             }
             "back" => agent.paused = true,
             "work" => {}
+            "download" => agent.approvals.push(json!({
+                "id": "demo-download", "kind": "download", "method": "Download",
+                "url": format!("{site}guides/room-guide.pdf"),
+                "file": { "name": "Study room guide and floor plan, fall 2026.pdf",
+                    "host": "library.olin.edu" },
+                "fields": [
+                    { "name": "Size", "value": "1.2 MB" },
+                    { "name": "Type", "value": "application/pdf" },
+                ],
+            })),
+            "upload" => agent.approvals.push(json!({
+                "id": "demo-upload", "kind": "upload", "method": "Upload",
+                "url": format!("{site}rooms"), "upload": { "multiple": false },
+                "fields": [{ "name": "Accepts", "value": ".pdf, .docx, image/*" }],
+            })),
             _ => {
                 let mut fields = vec![
                     json!({ "name": "room", "value": "204, 6 seats, whiteboard" }),

@@ -450,6 +450,34 @@ impl Shell {
         tabs
     }
 
+    /// The sites open in a thread's tabs, which decide the skills limited to
+    /// a site that it gets.
+    pub(super) fn thread_hosts(&self, id: &str) -> Vec<String> {
+        let related = self
+            .ai
+            .threads
+            .iter()
+            .find(|thread| thread.id == id)
+            .map(|thread| self.owned_thread_tabs(thread))
+            .unwrap_or_default();
+        let mut hosts: Vec<String> = self
+            .tabs()
+            .iter()
+            .filter(|row| {
+                related.contains(&row.tab)
+                    || self
+                        .thread_browser
+                        .tabs
+                        .get(&row.tab)
+                        .is_some_and(|owned| owned.thread == id)
+            })
+            .map(|row| crate::shell::split_url(&row.url).0)
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts
+    }
+
     fn agent_tab_rows(&self, thread: &Thread, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tabs = self.browser_thread_tabs(&thread.id);
         let here = self.agent_here(&thread.id, &tabs);

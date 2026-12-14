@@ -579,7 +579,10 @@ impl Shell {
             return;
         };
         let risen = motion::ease_out(lifted.elapsed().as_secs_f32() / drag::LIFT_SECS);
-        self.drag.live_until = Some(Instant::now() + SETTLE_TIME);
+        // The card and its row's flight share one clock, so the row waits
+        // exactly as long as the card takes to grow into it.
+        let dropped = Instant::now();
+        self.drag.live_until = Some(dropped + SETTLE_TIME);
         let target = if drop {
             lift.quick.or(lift.target)
         } else {
@@ -625,7 +628,7 @@ impl Shell {
         // A gap holds room for one row, and a new folder has none.
         let here = target.is_some() || self.layout.active_space == lift.from_space;
         let opens = fold.is_some() || (landed.len() > 1 && here && in_lists(target));
-        self.land_rows(&landed, onto, card.origin, opens);
+        self.land_rows(&landed, onto, card.origin, opens, dropped);
         if self.layout.active_space != lift.from_space {
             if target.is_none() {
                 self.set_active_space(lift.from_space, false, cx);
@@ -650,7 +653,7 @@ impl Shell {
             );
         }
         if !motion::reduced() {
-            self.drag.leaving = Some(card::Leaving::new(lift, card, onto));
+            self.drag.leaving = Some(card::Leaving::new(lift, card, onto, dropped));
         }
     }
 
@@ -663,8 +666,8 @@ impl Shell {
         onto: Option<Dragged>,
         card: Point<Pixels>,
         opens: bool,
+        now: Instant,
     ) {
-        let now = Instant::now();
         let mut motion = self.drag.motion.borrow_mut();
         if opens {
             motion.open();
@@ -672,7 +675,7 @@ impl Shell {
         for row in landed {
             self.drag.settling.insert(*row, now);
             if Some(*row) == onto {
-                motion.carry(Mark::Row(*row), card);
+                motion.carry(Mark::Row(*row), card, now);
             } else if !matches!(row, Dragged::Favorite(_)) {
                 motion.land(Mark::Row(*row));
             }

@@ -19,6 +19,8 @@ const RUNNING: usize = 8;
 const CONVERSATIONS: usize = 64;
 /// A session whose client drives tabs ends after this long without a call.
 pub const DRIVEN_IDLE: Duration = Duration::from_secs(10 * 60);
+/// How long one with `repl` bindings does.
+pub const REPL_IDLE: Duration = Duration::from_secs(30 * 60);
 
 /// What a call says about where it comes from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -196,16 +198,27 @@ impl Callers {
             .map(|(caller, _)| caller.clone())
     }
 
+    /// Whether `thread` is the session whose tabs the caller drives now.
+    pub fn drives(&self, caller: &Caller, thread: &str) -> bool {
+        self.sessions(caller)
+            .and_then(|sessions| sessions.active_on(thread))
+            .is_some_and(|session| !session.delegated)
+    }
+
     /// Conversations driving tabs that went quiet.
     pub fn idle(&self, now: Instant) -> Vec<Caller> {
         self.map
             .iter()
             .filter(|(_, conversation)| {
-                now.saturating_duration_since(conversation.last_used) >= DRIVEN_IDLE
-                    && conversation
-                        .sessions
-                        .active()
-                        .is_some_and(|session| !session.delegated)
+                let quiet = now.saturating_duration_since(conversation.last_used);
+                conversation.sessions.active().is_some_and(|session| {
+                    let limit = if session.scripted {
+                        REPL_IDLE
+                    } else {
+                        DRIVEN_IDLE
+                    };
+                    !session.delegated && quiet >= limit
+                })
             })
             .map(|(caller, _)| caller.clone())
             .collect()
@@ -346,6 +359,29 @@ mod tests {
         let later = start + DRIVEN_IDLE;
         callers.heard(&busy, None, None, later);
         assert_eq!(callers.idle(later), [driving]);
+    }
+
+    #[test]
+    fn a_session_with_bindings_waits_longer_and_only_its_caller_drives_it() {
+        let start = Instant::now();
+        let mut callers = Callers::default();
+        let caller = Caller::new("pair", None, Some("scripts"));
+        run(&mut callers, &caller, "t1", false, start);
+        let sessions = callers.sessions_mut(&caller).unwrap();
+        sessions.driven_mut().unwrap().scripted = true;
+        assert!(callers.idle(start + DRIVEN_IDLE).is_empty());
+        assert_eq!(
+            callers.idle(start + REPL_IDLE),
+            std::slice::from_ref(&caller)
+        );
+
+        assert!(callers.drives(&caller, "t1"));
+        let other = Caller::new("pair", None, Some("other"));
+        run(&mut callers, &other, "t2", true, start);
+        assert!(!callers.drives(&other, "t1"));
+        assert!(!callers.drives(&other, "t2"), "jaal's agent runs it");
+        callers.sessions_mut(&caller).unwrap().end();
+        assert!(!callers.drives(&caller, "t1"));
     }
 
     #[test]

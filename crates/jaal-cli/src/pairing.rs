@@ -100,6 +100,10 @@ fn read_only(request: &Request) -> bool {
         | Request::SessionInspect { .. }
         | Request::SessionStop { .. }
         | Request::SessionArchive { .. }
+        | Request::MemorySearch { .. }
+        | Request::MemoryRead { .. }
+        | Request::HistorySearch { .. }
+        | Request::HistoryRead { .. }
         | Request::SecretList {}
         | Request::SecretClear { .. } => true,
         Request::Tool { name, arguments } => {
@@ -116,6 +120,7 @@ fn read_only(request: &Request) -> bool {
         Request::SessionSteer { .. }
         | Request::SessionQueue { .. }
         | Request::Exec { .. }
+        | Request::Repl { .. }
         | Request::SecretSet { .. } => false,
     }
 }

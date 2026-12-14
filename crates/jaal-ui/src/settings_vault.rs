@@ -1,5 +1,5 @@
 //! Settings › Passwords › Agent access and Agent activity: which logins
-//! agents may use, who has access now, and what they did in 90 days.
+//! agents may use, who has access now, and what they did in 30 days.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::shell::Shell;
 use crate::theme::{Theme, TypeScale};
-use crate::vault::{self, Kind, Policy, Scope, Status};
+use crate::vault::{self, Access, Kind, Policy, Scope, Status};
 
 const S1: f32 = 4.;
 const S2: f32 = 8.;
@@ -29,6 +29,7 @@ pub(crate) struct LoginRow {
     pub id: String,
     pub origin: String,
     pub username: String,
+    /// What the user set. Use default follows the profile's rule.
     pub policy: Policy,
     pub icon: Option<Arc<RenderImage>>,
 }
@@ -37,7 +38,10 @@ pub(crate) struct LoginRow {
 pub(crate) struct GrantRow {
     /// Its place in the vault's grant list, for Revoke.
     pub index: usize,
+    /// The name the agent gave itself, which nothing checks.
     pub agent: String,
+    /// An outside pairing's grant, rather than a built-in thread's.
+    pub outside: bool,
     pub origin: String,
     pub username: String,
     pub scope: Scope,
@@ -54,6 +58,7 @@ pub(crate) struct ActivityRow {
 /// What both pages show, copied out of the shell for the Settings view.
 #[derive(Clone, Default)]
 pub(crate) struct VaultSettings {
+    pub access: Access,
     pub logins: Vec<LoginRow>,
     pub grants: Vec<GrantRow>,
     /// Newest first.
@@ -65,10 +70,18 @@ pub(crate) struct VaultSettings {
 
 impl VaultSettings {
     pub fn access_summary(&self) -> String {
+        if !self.access.enabled {
+            return "Off".into();
+        }
+        let by_default = self.access.logins == vault::grants::LoginRule::Allow;
         let allowed = self
             .logins
             .iter()
-            .filter(|login| login.policy == Policy::AlwaysAllow)
+            .filter(|login| match login.policy {
+                Policy::AlwaysAllow => true,
+                Policy::Default => by_default,
+                Policy::Ask | Policy::Never => false,
+            })
             .count();
         match (self.logins.len(), self.grants.len()) {
             (0, _) => "No saved logins yet".into(),
@@ -80,8 +93,8 @@ impl VaultSettings {
     pub fn activity_summary(&self) -> String {
         match self.activity.len() {
             0 => "No agent sign-ins yet".into(),
-            1 => "1 event in the last 90 days".into(),
-            count => format!("{count} events in the last 90 days"),
+            1 => "1 event in the last 30 days".into(),
+            count => format!("{count} events in the last 30 days"),
         }
     }
 }
@@ -89,6 +102,7 @@ impl VaultSettings {
 type SetPolicy = Rc<dyn Fn(String, Policy, &mut App)>;
 type Revoke = Rc<dyn Fn(usize, &mut App)>;
 
+/// What a vault page can change, for the profile it shows.
 pub(crate) struct Actions {
     pub policy: SetPolicy,
     pub revoke: Revoke,
@@ -121,13 +135,19 @@ impl Actions {
             policy: Rc::new(move |account, choice, cx| {
                 policy(
                     cx,
-                    Box::new(move |shell, cx| shell.set_vault_policy(&account, choice, cx)),
+                    Box::new(move |shell, cx| {
+                        let profile = shell.own_vault_profile().to_owned();
+                        shell.set_vault_policy(&profile, &account, choice, cx)
+                    }),
                 )
             }),
             revoke: Rc::new(move |index, cx| {
                 revoke(
                     cx,
-                    Box::new(move |shell, cx| shell.revoke_vault_grant(index, cx)),
+                    Box::new(move |shell, cx| {
+                        let profile = shell.own_vault_profile().to_owned();
+                        shell.revoke_vault_grant(&profile, index, cx)
+                    }),
                 )
             }),
             lock: Rc::new(move |cx| lock(cx, Box::new(|shell, cx| shell.lock_vault(cx)))),
@@ -137,8 +157,8 @@ impl Actions {
 }
 
 /// The page column's width, in DIPs, that fits a login and its
-/// Ask / Always allow / Never rule on one line.
-pub(crate) const RULES_ON_ONE_LINE: f32 = 460.;
+/// Use default / Ask / Always allow / Never rule on one line.
+pub(crate) const RULES_ON_ONE_LINE: f32 = 550.;
 
 pub(crate) fn page(
     page: VaultPage,
@@ -224,7 +244,7 @@ fn empty(theme: &Theme, title: &'static str, about: &'static str) -> Div {
         .child(caption(theme, about))
 }
 
-fn ago(when: i64, now: i64) -> String {
+pub(crate) fn ago(when: i64, now: i64) -> String {
     let seconds = (now - when).max(0);
     match seconds {
         0..60 => "just now".into(),
@@ -342,9 +362,30 @@ fn login_row(
         )
 }
 
+/// A grant's line and the caption under it. A pairing's site grant is keyed
+/// to a name the agent reported, so it names the pairing that holds it, not
+/// a verified agent.
+fn grant_text(grant: &GrantRow, now: i64) -> (String, String) {
+    let site = vault::site_label(&grant.origin);
+    let (name, used) = (&grant.username, ago(grant.last_used, now));
+    if grant.outside && grant.scope == Scope::Site {
+        (
+            format!("Always on {site} for this pairing (named {})", grant.agent),
+            format!("{name} · used {used}"),
+        )
+    } else {
+        let scope = grant.scope.label();
+        (
+            format!("{} · {site}", grant.agent),
+            format!("{name} · {scope} · used {used}"),
+        )
+    }
+}
+
 fn grant_row(grant: &GrantRow, now: i64, theme: &Theme, actions: &Actions) -> impl IntoElement {
     let revoke = actions.revoke.clone();
     let index = grant.index;
+    let (title, under) = grant_text(grant, now);
     row(SharedString::from(format!("grant-{index}")), theme)
         .child(icon(grant.icon.as_ref(), theme))
         .child(
@@ -353,23 +394,8 @@ fn grant_row(grant: &GrantRow, now: i64, theme: &Theme, actions: &Actions) -> im
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().truncate().child(format!(
-                    "{} · {}",
-                    grant.agent,
-                    vault::site_label(&grant.origin)
-                )))
-                .child(
-                    caption(
-                        theme,
-                        format!(
-                            "{} · {} · used {}",
-                            grant.username,
-                            grant.scope.label(),
-                            ago(grant.last_used, now)
-                        ),
-                    )
-                    .truncate(),
-                ),
+                .child(div().truncate().child(title))
+                .child(caption(theme, under).truncate()),
         )
         .child(
             div()
@@ -457,7 +483,7 @@ fn activity_page(data: &VaultSettings, theme: &Theme, actions: &Actions) -> Div 
     let mut page = div().flex().flex_col().child(header(
         theme,
         "Agent activity",
-        "Every agent sign-in from the last 90 days. Agents can't read this list.",
+        "Every agent sign-in from the last 30 days. Agents can't read this list.",
         actions.back.clone(),
     ));
     if data.activity.is_empty() {
@@ -566,23 +592,43 @@ mod tests {
             login("a", Policy::AlwaysAllow),
             login("b", Policy::Ask),
             login("c", Policy::Never),
+            login("d", Policy::Default),
         ];
-        assert_eq!(data.access_summary(), "3 logins · 1 always allowed");
+        assert_eq!(data.access_summary(), "4 logins · 1 always allowed");
+        data.access = Access::AGENT;
+        assert_eq!(data.access_summary(), "4 logins · 2 always allowed");
         data.grants.push(GrantRow {
             index: 0,
             agent: "Claude".into(),
+            outside: true,
             origin: "https://linear.app".into(),
             username: "ada".into(),
             scope: Scope::Site,
             last_used: 0,
             icon: None,
         });
-        assert_eq!(data.access_summary(), "3 logins · 1 with access now");
+        assert_eq!(data.access_summary(), "4 logins · 1 with access now");
+        let text = |grant: &GrantRow| grant_text(grant, 30);
+        assert_eq!(
+            text(&data.grants[0]),
+            (
+                "Always on linear.app for this pairing (named Claude)".into(),
+                "ada · used just now".into()
+            )
+        );
+        data.grants[0].outside = false;
+        assert_eq!(
+            text(&data.grants[0]),
+            (
+                "Claude · linear.app".into(),
+                "ada · Always for this site · used just now".into()
+            )
+        );
         data.activity.push(ActivityRow {
             entry: entry(Kind::Asked, None),
             icon: None,
         });
-        assert_eq!(data.activity_summary(), "1 event in the last 90 days");
+        assert_eq!(data.activity_summary(), "1 event in the last 30 days");
     }
 
     #[test]

@@ -229,9 +229,15 @@ try {
   record("ai settings: Codex shows signed in and default, Claude signed out", true, "from the recorded providers");
   const empty = current().length;
   await scroll("down", 15);
-  for (const list of ["AiTools", "AiAgents", "AiSites"]) await traced(`ai-empty-${list}`, empty);
+  await traced("ai-link-Tools", empty);
+  await traced("ai-link-Skills", empty);
+  await traced("ai-empty-AiSites", empty);
+  const agents = current().length;
+  await click("ai-link-Agents", empty);
+  await traced("ai-empty-AiAgents", agents);
+  await click("ai-link-Agents", agents);
   await scroll("up", 15);
-  record("ai settings: Tools, Connected agents and Never for agents show finished empty lists", true, "");
+  record("ai settings: Tools and Skills link to their pages; Connected agents and Never for agents show finished empty lists", true, "");
 
   await shoot("light");
   await setTheme("dark");
@@ -259,6 +265,17 @@ try {
     `settings.json models: ${JSON.stringify(ai().models)}`);
   record("ai settings: a thread's model pick becomes the default unless turned off", ai().useLastPick === true,
     `settings.json useLastPick is ${ai().useLastPick}`);
+  // The picker stays open after a pick, over the rows under it and, in a
+  // short window, over its own button. A click outside it closes it.
+  const closing = current().length;
+  await click("section-Ai", before);
+  await marker("ui: settings section Ai", closing);
+  // The picker's lines follow the button's in each frame, and an idle page
+  // draws no more frames, so the latest one is read.
+  await waitFor("the picker to close", 8_000, () => {
+    const frames = current().slice(closing).split("ui: settings target select-DefaultModel ");
+    return frames.length > 1 && !frames[frames.length - 1]!.includes("ui: settings target picker-model-");
+  });
   await reveal("ai-last-pick-true");
   before = current().length;
   await click("ai-last-pick-true");

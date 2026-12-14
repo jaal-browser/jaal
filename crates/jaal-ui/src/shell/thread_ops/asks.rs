@@ -56,6 +56,11 @@ impl Shell {
             .tabs
             .iter()
             .filter(|(_, owned)| owned.thread == thread && !owned.paused)
+            // A hidden page, or one waiting on its file chooser, presents no
+            // frame. The capture would run into the engine's 15 s limit,
+            // which ends the lease and takes the question off the screen.
+            .filter(|(tab, _)| self.agent_tab_in_view(**tab))
+            .filter(|(_, owned)| !owned.approvals.iter().any(|held| held["kind"] == "upload"))
             .filter_map(|(&tab, owned)| Some((tab, owned.lease?, owned.approvals.first()?.clone())))
             .collect();
         self.drop_answered_pictures(cx);
@@ -76,9 +81,14 @@ impl Shell {
                 log(&format!("ui: no picture for an approval: {error}"));
                 continue;
             }
+            if let Some(owned) = self.thread_browser.tabs.get(&tab) {
+                owned.picturing.set(true);
+            }
             let scale = self.info.map_or(1., |info| info.scale);
             cx.spawn(async move |this, cx| {
-                let Ok(Ok(png)) = receive.await else {
+                let png = receive.await;
+                let _ = this.update(cx, |shell, cx| shell.picture_taken(tab, cx));
+                let Ok(Ok(png)) = png else {
                     return;
                 };
                 let picture = cx
@@ -95,6 +105,16 @@ impl Shell {
             })
             .detach();
         }
+    }
+
+    /// The user can answer before the picture is in. The agent's next call
+    /// then waits for it.
+    fn picture_taken(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
+            owned.picturing.set(false);
+            owned.mark_waited();
+        }
+        self.pump_browser_tab(tab, cx);
     }
 
     fn drop_answered_pictures(&self, cx: &mut Context<Self>) {

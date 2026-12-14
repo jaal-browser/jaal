@@ -638,7 +638,7 @@ impl Shell {
         }
     }
 
-    /// Keeps the Library over the page as the layout changes.
+    /// Keeps app pages over the web page as the layout changes.
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
         let pages = [
@@ -654,10 +654,15 @@ impl Shell {
             self.library_view
                 .as_ref()
                 .and_then(|v| v.child.map(|(_, view)| view)),
+            self.library_leaving
+                .as_ref()
+                .and_then(|v| v.child.map(|(_, view)| view)),
         ];
+        #[cfg(windows)]
+        let clip = !self.sidebar_popover_over_page();
         for view in pages.into_iter().flatten() {
             #[cfg(windows)]
-            Self::clip_page_behind_editor(view, self.space_editor.is_none());
+            Self::clip_page_behind_sidebar(view, clip);
             let _ = self.engine.update_view(
                 self.engine_window,
                 view,

@@ -13,7 +13,7 @@ test("closing a finished QuickJS tab sends its run-scoped ID", async () => {
   const calls: BrowserRequest[] = [];
   const call = browserToolHandler(async request => {
     calls.push(request);
-    return request.method === "open" ? { ...fixtureTree("shop", 1), tab: "scratch" } : { closed: true };
+    return request.method === "open" ? { ...fixtureTree("shop", 1), tab: "scratch" } : { closeRequested: true };
   }, await sandbox());
   const result = await call("run", { title: "Compare prices", script: 'const t = open("https://shop.test"); return t.close();' });
   expect(result.isError).toBeFalsy();

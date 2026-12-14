@@ -160,8 +160,12 @@ impl Shell {
         self.engine
             .close_tab(tab)
             .map_err(|error| error.to_string())?;
-        self.clear_browser_tab(tab);
-        Ok(json!({"closed": true}))
+        // Chromium can defer or cancel the close for beforeunload. Keep the
+        // guard in place until TabRemoved and never retry a cancelled close.
+        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
+            owned.disposable = false;
+        }
+        Ok(json!({"closeRequested": true}))
     }
 
     fn outside_tab_list(&self, run: &str, call: &Value) -> Result<Value, String> {

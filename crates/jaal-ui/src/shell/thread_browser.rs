@@ -347,7 +347,6 @@ impl Shell {
             frame["call"]["actions"].clone()
         };
         let engine = self.engine;
-        let lease = owned.lease;
         let identity = owned.id.clone();
         let open_tab = identity.clone();
         owned.active = Some(frame);
@@ -355,51 +354,18 @@ impl Shell {
         let serial = owned.dispatch_serial;
         cx.spawn(async move |this, cx| {
             let result = async {
-                let lease = match lease {
-                    Some(lease) => lease,
-                    None => {
-                        let mut result = engine.browser_lease_start_guarded(tab);
-                        for _ in 0..40 {
-                            if result != Err(Error::Cancelled) {
-                                break;
-                            }
-                            cx.background_executor()
-                                .timer(Duration::from_millis(125))
-                                .await;
-                            if !matches!(
-                                this.update(cx, |shell, _| shell
-                                    .thread_browser
-                                    .tabs
-                                    .get(&tab)
-                                    .is_some_and(|owned| owned.id == identity)),
-                                Ok(true)
-                            ) {
-                                return Err(Error::Gone);
-                            }
-                            result = engine.browser_lease_start_guarded(tab);
-                        }
-                        let lease = result?;
-                        if !matches!(
-                            this.update(cx, |shell, _| {
-                                if let Some(owned) = shell
-                                    .thread_browser
-                                    .tabs
-                                    .get_mut(&tab)
-                                    .filter(|owned| owned.id == identity)
-                                {
-                                    owned.lease = Some(lease);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }),
-                            Ok(true)
-                        ) {
-                            let _ = engine.browser_lease_end(lease);
-                            return Err(Error::Gone);
-                        }
-                        lease
+                let mut retries = 40;
+                let lease = loop {
+                    let result = this
+                        .update(cx, |shell, _| shell.lease_for_call(tab, &identity, serial))
+                        .map_err(|_| Error::Gone)?;
+                    if result != Err(Error::Cancelled) || retries == 0 {
+                        break result?;
                     }
+                    retries -= 1;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(125))
+                        .await;
                 };
                 #[cfg(windows)]
                 if let Some(steps) = secret_steps {
@@ -421,6 +387,23 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    // A popup may be taken over before its first call or during a retry.
+    // Check and attach in the same UI turn so Give back cannot revive old work.
+    fn lease_for_call(&mut self, tab: Tab, id: &str, serial: u64) -> Result<BrowserLease, Error> {
+        let owned = self
+            .thread_browser
+            .tabs
+            .get_mut(&tab)
+            .filter(|owned| owned.id == id && owned.dispatch_serial == serial && !owned.paused)
+            .ok_or(Error::Gone)?;
+        if let Some(lease) = owned.lease {
+            return Ok(lease);
+        }
+        let lease = self.engine.browser_lease_start_guarded(tab)?;
+        owned.lease = Some(lease);
+        Ok(lease)
     }
 
     fn finish_browser_tool(

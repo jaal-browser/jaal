@@ -115,6 +115,10 @@ bool BrowserService::Hold(base::DictValue request,
   approvals_.emplace(std::move(id), std::move(approval));
   if (!actions_.empty()) {
     FinishBatch("approval_required");
+  } else if (reply_ && !capturing_) {
+    // A snapshot waiting for a deferred form cannot finish until the user
+    // answers. Let the UI retry it instead of timing out the whole lease.
+    Finish(JAAL_ERR_DENIED);
   }
   approval_event_.Run(epoch_, std::move(payload));
   return true;

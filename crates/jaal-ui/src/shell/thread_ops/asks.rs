@@ -47,15 +47,14 @@ impl Pictures {
 }
 
 impl Shell {
-    /// Takes a picture of each tab that started to wait for an approval in
-    /// `thread`. It goes to the user's card only, never to the agent.
-    pub(in crate::shell) fn take_ask_pictures(&self, thread: &str, cx: &mut Context<Self>) {
+    /// Capture the page while it is visible, before the thread covers it.
+    pub(in crate::shell) fn take_ask_pictures(&self, cx: &mut Context<Self>) {
         let pictures = &self.drag.thread_groups.pictures.0;
         let held: Vec<(Tab, BrowserLease, Value)> = self
             .thread_browser
             .tabs
             .iter()
-            .filter(|(_, owned)| owned.thread == thread && !owned.paused)
+            .filter(|(_, owned)| !owned.paused && !owned.approvals.is_empty())
             // Approval previews only need the visible tab. Uploads keep the
             // file chooser open, so the engine refuses to capture them.
             .filter(|(tab, _)| self.agent_tab_in_view(**tab))

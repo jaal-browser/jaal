@@ -459,7 +459,6 @@ impl Shell {
         let shell = cx.entity();
         cx.defer(move |cx| shell.update(cx, Self::sync_over_tabs));
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
-            self.take_ask_pictures(&thread.id, cx);
             let mut transcript = self.ai.transcript(&thread.id);
             transcript.browser = self.browser_thread_tabs(&thread.id);
             transcript.browser_step = self.browser_thread_step(&thread.id);

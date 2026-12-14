@@ -85,14 +85,45 @@ fn only_an_idle_background_tab_opened_by_this_run_can_close(cx: &mut gpui::TestA
             shell.places.insert(tab, Place::Thread { space, owner });
             assert_eq!(
                 shell.close_finished_tab("run", &id).unwrap(),
-                json!({"closed":true})
+                json!({"closeRequested":true})
             );
-            assert!(!shell.is_agent_tab(tab));
+            assert!(shell.is_agent_tab(tab));
+            assert!(shell.close_finished_tab("run", &id).is_err());
         })
         .unwrap();
     cx.run_until_parked();
     window
-        .update(cx, |shell, _, _| assert_eq!(shell.tabs().len(), 1))
+        .update(cx, |shell, _, _| {
+            assert_eq!(shell.tabs().len(), 1);
+            assert!(shell.thread_browser.tabs.is_empty());
+        })
+        .unwrap();
+}
+
+#[cfg(feature = "mock-test")]
+#[gpui::test]
+fn takeover_before_the_first_lease_blocks_pending_and_stale_calls(cx: &mut gpui::TestAppContext) {
+    let (_mock, window) = crate::shell::mock::tests::browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            let tab = shell
+                .tabs()
+                .iter()
+                .find(|row| Some(row.tab) != shell.active)
+                .unwrap()
+                .tab;
+            let mut work = AgentTab::new("run".into(), "thread".into());
+            let id = work.id.clone();
+            work.dispatch_serial = 1;
+            shell.thread_browser.tabs.insert(tab, work);
+            shell.take_over_tab("thread", tab, cx);
+            assert!(shell.thread_browser.tabs[&tab].paused);
+            assert_eq!(shell.lease_for_call(tab, &id, 1), Err(Error::Gone));
+            shell.give_back_browser_tab("thread", tab, cx);
+            assert!(!shell.thread_browser.tabs[&tab].paused);
+            assert_eq!(shell.lease_for_call(tab, &id, 1), Err(Error::Gone));
+            assert!(shell.thread_browser.tabs[&tab].lease.is_none());
+        })
         .unwrap();
 }
 

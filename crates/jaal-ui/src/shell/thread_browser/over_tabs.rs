@@ -128,6 +128,7 @@ impl Shell {
             }
             cx.notify();
         }
+        self.take_ask_pictures(cx);
         for (window, tab) in wanted {
             self.sync_bar(window, tab, cx);
             self.sync_card(window, tab, cx);
@@ -374,7 +375,12 @@ impl Shell {
     }
 
     pub(crate) fn take_over_tab(&mut self, thread: &str, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+        let Some(owned) = self
+            .thread_browser
+            .tabs
+            .get_mut(&tab)
+            .filter(|owned| owned.thread == thread)
+        else {
             return;
         };
         if owned.sign_in.is_some() {
@@ -382,7 +388,7 @@ impl Shell {
         }
         let paused = owned
             .lease
-            .is_some_and(|lease| self.engine.browser_lease_pause(lease).is_ok());
+            .is_none_or(|lease| self.engine.browser_lease_pause(lease).is_ok());
         if paused {
             owned.paused = true;
             self.update_thread(cx);

@@ -29,48 +29,59 @@ impl ThreadView {
         pages: &[(String, String)],
     ) -> AnyElement {
         let theme = &self.theme;
+        // Give attachments their own line. A wrapping row inside the
+        // width-limited bubble can measure shorter than its favicon chips.
+        let bubble = div()
+            .min_w_0()
+            .max_w(px(COLUMN * 0.75))
+            .px(px(space::S4))
+            .py(px(space::S3))
+            .rounded(px(radius::LARGE + space::S1))
+            .rounded_br(px(space::S1))
+            .bg(theme.fill)
+            .body()
+            .whitespace_normal()
+            .child(text.to_owned());
         div()
             .flex()
-            .justify_end()
-            .child(
-                div()
-                    .min_w_0()
-                    .max_w(px(COLUMN * 0.75))
-                    .px(px(space::S4))
-                    .py(px(space::S3))
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::S2))
-                    .rounded(px(radius::LARGE))
-                    .rounded_br(px(space::S1))
-                    .bg(theme.fill)
-                    .body()
-                    .child(div().whitespace_normal().child(text.to_owned()))
-                    .when(!pages.is_empty(), |bubble| {
-                        bubble.child(div().flex().flex_wrap().gap(px(space::S1)).children(
-                            pages.iter().enumerate().map(|(index, (title, url))| {
-                                div()
-                                    .id(SharedString::from(format!("{id}-page-{index}")))
-                                    .h(px(size::CHIP + space::S1))
-                                    .px(px(space::S2))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(space::S1))
-                                    .rounded(px(radius::SMALL))
-                                    .bg(theme.surface)
-                                    .caption()
-                                    .text_color(theme.ink_2)
-                                    .child(self.favicon(url, 12.))
-                                    .child(div().max_w(px(220.)).truncate().child(title.clone()))
-                            }),
-                        ))
-                    }),
-            )
+            .flex_col()
+            .gap(px(space::S2))
+            .child(div().flex().justify_end().child(bubble))
+            .when(!pages.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .flex_wrap()
+                        .gap(px(space::S1))
+                        .children(pages.iter().enumerate().map(|(index, (title, url))| {
+                            div()
+                                .id(SharedString::from(format!("{id}-page-{index}")))
+                                .h(px(size::CHIP + space::S1))
+                                .px(px(space::S2))
+                                .flex()
+                                .items_center()
+                                .gap(px(space::S1))
+                                .rounded(px(radius::MEDIUM))
+                                .bg(theme.surface_2)
+                                .caption()
+                                .text_color(theme.ink_2)
+                                .child(self.favicon(url, size::ICON_SMALL))
+                                .child(div().max_w(px(220.)).truncate().child(
+                                    if title.is_empty() {
+                                        url.clone()
+                                    } else {
+                                        title.clone()
+                                    },
+                                ))
+                        })),
+                )
+            })
             .into_any_element()
     }
 
     /// Each turn can use a different model and effort.
-    fn prompt_caption(&self, turn: &Turn) -> Option<AnyElement> {
+    fn reply_caption(&self, turn: &Turn) -> Option<AnyElement> {
         let theme = &self.theme;
         let sent = turn.sent.as_ref()?;
         let model = self.model_name(self.sent_provider(sent), &sent.model);
@@ -83,9 +94,8 @@ impl ThreadView {
         Some(
             div()
                 .flex()
-                .justify_end()
                 .items_center()
-                .gap(px(space::S1 + 2.))
+                .gap(px(space::S2))
                 .caption()
                 .text_color(theme.ink_3)
                 .child(crate::ai::model_menu::logo(
@@ -94,7 +104,15 @@ impl ThreadView {
                     size::ICON - 4.,
                 ))
                 .child(
-                    [Some(model), effort, when]
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .strong()
+                        .text_color(theme.ink)
+                        .child(model),
+                )
+                .child(
+                    [effort, when]
                         .into_iter()
                         .flatten()
                         .collect::<Vec<_>>()
@@ -288,6 +306,31 @@ impl ThreadView {
         }
     }
 
+    fn steps_toggle(
+        &self,
+        index: usize,
+        turn: &Turn,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let run = turn.run.clone();
+        let label = format!("{} completed steps", turn.steps.len());
+        div().flex().child(
+            Button::ghost(("thread-steps", index), label, &self.theme)
+                .icon(if expanded {
+                    icons::CHEVRON_DOWN
+                } else {
+                    icons::CHEVRON
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.expanded_steps.remove(&run) {
+                        this.expanded_steps.insert(run.clone());
+                    }
+                    cx.notify();
+                })),
+        )
+    }
+
     pub(super) fn turn(
         &self,
         index: usize,
@@ -313,21 +356,16 @@ impl ThreadView {
                 let _ = view.update(cx, |this, cx| this.open_url(url, cx));
             })
         };
-        let mut column = div()
-            .flex()
-            .flex_col()
-            .gap(px(space::S4))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::S1 + 2.))
-                    .child(self.prompt_bubble(&id, &turn.prompt, &pages))
-                    .children(self.prompt_caption(turn)),
-            )
-            .children(turn.steers.iter().enumerate().map(|(steer, text)| {
-                self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
-            }));
+        let mut column =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::S4))
+                .child(self.prompt_bubble(&id, &turn.prompt, &pages))
+                .children(turn.steers.iter().enumerate().map(|(steer, text)| {
+                    self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
+                }))
+                .children(self.reply_caption(turn));
         let held = matches!(activity, Some((_, "waiting")));
         let activity = activity.map(|(title, status)| {
             div()
@@ -342,7 +380,12 @@ impl ThreadView {
             (activity, None)
         };
         let lines = turn.steps.len() + usize::from(activity.is_some());
-        if lines > 0 {
+        let fold = can_fold_steps(turn);
+        let expanded = self.expanded_steps.contains(&turn.run);
+        if fold {
+            column = column.child(self.steps_toggle(index, turn, expanded, cx));
+        }
+        if lines > 0 && (!fold || expanded) {
             column = column.child(
                 div()
                     .flex()
@@ -475,5 +518,41 @@ impl ThreadView {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+// Keep unsuccessful steps visible, even when the model recovered and replied.
+fn can_fold_steps(turn: &Turn) -> bool {
+    turn.status == "completed"
+        && !turn.reply.is_empty()
+        && turn.steps.len() >= 3
+        && turn.steps.iter().all(|step| step.status == "completed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_finished_work_with_a_reply_can_fold() {
+        let step = crate::ai::Step {
+            title: "Read a page".into(),
+            url: None,
+            status: "completed".into(),
+        };
+        let mut turn = Turn {
+            steps: vec![step; 3],
+            status: "running".into(),
+            ..Turn::default()
+        };
+        assert!(!can_fold_steps(&turn));
+        turn.reply = "Done".into();
+        assert!(!can_fold_steps(&turn));
+        turn.status = "completed".into();
+        assert!(can_fold_steps(&turn));
+        turn.steps[0].status = "failed".into();
+        assert!(!can_fold_steps(&turn));
+        turn.steps.remove(0);
+        assert!(!can_fold_steps(&turn));
     }
 }

@@ -98,6 +98,7 @@ pub(crate) struct ThreadView {
     who: String,
     request_error: Option<String>,
     can_reply: bool,
+    expanded_steps: HashSet<String>,
     expanded_rewind: HashSet<usize>,
     favicons: Favicons,
     queued: Option<Queued>,
@@ -214,6 +215,7 @@ impl ThreadView {
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
+            expanded_steps: HashSet::new(),
             expanded_rewind: HashSet::new(),
             favicons,
             queued: None,
@@ -437,19 +439,66 @@ impl ThreadView {
             )
     }
 
+    fn thread_mark(&self, side: f32) -> gpui::Div {
+        div()
+            .size(px(side))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(radius::LARGE))
+            .bg(self.theme.accent_fill)
+            .child(ui::icon(icons::SPOOL, self.theme.accent_ink).size(px(size::FAVORITE_ICON)))
+    }
+
+    fn thread_sources(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .mt(px(space::S4))
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .gap(px(space::S2))
+            .children(
+                [
+                    ("thread-tabs", "Add tabs", icons::AT, false),
+                    ("thread-library", "Library", icons::LIBRARY, true),
+                ]
+                .into_iter()
+                .map(|(id, label, icon, library)| {
+                    Button::secondary(id, label, theme)
+                        .icon(icon)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.close_menu(window, cx);
+                            this.start_mention(library, cx);
+                        }))
+                }),
+            )
+            .child(
+                Button::secondary("thread-files", "Attach files", theme)
+                    .icon(icons::FILE)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_menu(window, cx);
+                        this.add_files(cx);
+                    })),
+            )
+    }
+
     fn render_hero(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         div()
             .flex_1()
             .min_h_0()
             .px(px(space::S6))
-            .pb(px(space::S12 * 2.))
+            .pb(px(space::S8))
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
+            .child(self.thread_mark(space::S8 + space::S2).mb(px(space::S4)))
             .child(
                 div()
+                    .text_center()
                     .heading()
                     .text_color(theme.ink)
                     .child("What would you like to do?"),
@@ -461,9 +510,7 @@ impl ThreadView {
                     .text_center()
                     .body()
                     .text_color(theme.ink_2)
-                    .child(
-                        "I’ll keep the tabs I use here and ask before sending or buying anything.",
-                    ),
+                    .child("Choose a tab, a saved page or a file to work with."),
             )
             .child(if self.can_reply {
                 self.render_prompt_box(true, cx)
@@ -473,21 +520,7 @@ impl ThreadView {
                     .child("AI is off")
                     .into_any_element()
             })
-            .when(self.can_reply, |hero| {
-                hero.child(
-                    div()
-                        .mt(px(space::S2))
-                        .flex()
-                        .items_center()
-                        .gap(px(space::S1))
-                        .caption()
-                        .text_color(theme.ink_3)
-                        .child(ui::keycap("Enter", theme))
-                        .child("sends \u{b7}")
-                        .child(ui::keycap("Shift Enter", theme))
-                        .child("new line"),
-                )
-            })
+            .when(self.can_reply, |hero| hero.child(self.thread_sources(cx)))
             .children(
                 self.request_error
                     .clone()

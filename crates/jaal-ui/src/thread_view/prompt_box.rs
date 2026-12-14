@@ -452,10 +452,9 @@ impl ThreadView {
                     .flex_col()
                     .rounded(px(radius::LARGE + 4.))
                     .when(drawer, |field| field.rounded_t(px(0.)))
-                    .bg(self.page_bg())
+                    .bg(theme.surface_2)
                     .border_1()
                     .border_color(theme.line)
-                    .shadow(theme.pop_shadow.clone())
                     .child(
                         div()
                             .px(px(space::S4 + 2.))

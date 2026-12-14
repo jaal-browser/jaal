@@ -5,7 +5,8 @@
 //! Settings or the Library reach the page under them. The engine raises its
 //! views when Chromium creates that window, not when it shows it again. Until
 //! an engine build does, the shell watches for the show and places its page
-//! views again, which puts them back on top.
+//! views again. It also restores sidebar popovers after Chromium orders
+//! attached child windows by attachment time.
 
 use std::cell::{Cell, RefCell};
 
@@ -17,8 +18,8 @@ use windows_sys::Win32::{
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook},
         WindowsAndMessaging::{
-            EVENT_OBJECT_SHOW, GA_ROOT, GetAncestor, GetClassNameW, OBJID_WINDOW,
-            WINEVENT_OUTOFCONTEXT,
+            EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, GA_ROOT, GetAncestor, GetClassNameW,
+            OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
         },
     },
 };
@@ -27,20 +28,30 @@ use super::Shell;
 
 const PAGE_INPUT_CLASS: &str = "Chrome_RenderWidgetHostHWND";
 
+#[derive(Clone, Copy)]
+enum Change {
+    PageInputShown,
+    ChildrenReordered,
+}
+
+type WindowChange = (isize, Change);
+
 thread_local! {
-    /// One sender per shell, each told the top-level window whose page input
-    /// window just showed. Out-of-context events arrive on the thread that
-    /// set the hook, which is the UI thread every shell lives on.
-    static SHELLS: RefCell<Vec<mpsc::UnboundedSender<isize>>> =
+    /// Out-of-context events arrive on the UI thread that set the hook.
+    static SHELLS: RefCell<Vec<mpsc::UnboundedSender<WindowChange>>> =
         const { RefCell::new(Vec::new()) };
     static HOOKED: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Shell {
+    pub(super) fn sidebar_popover_over_page(&self) -> bool {
+        self.space_editor.is_some() || self.menu_reach != 0
+    }
+
     /// WS_CLIPSIBLINGS cuts the sidebar's entire rectangular window out of
     /// the page below it. Paint through its clear margins and rounded corners
-    /// while editing, then restore the engine's normal clipping on close.
-    pub(super) fn clip_page_behind_editor(view: jaal_engine::NativeView, clip: bool) {
+    /// while a popover is open, then restore normal clipping on close.
+    pub(super) fn clip_page_behind_sidebar(view: jaal_engine::NativeView, clip: bool) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
             SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_CHILD, WS_CLIPSIBLINGS,
@@ -64,17 +75,26 @@ impl Shell {
         }
     }
 
-    /// Settings, Library and thread pages attach after the sidebar. The engine
-    /// restores that order on layout, even when the editor extends over a page.
-    pub(super) fn raise_space_editor(&self) {
+    /// The engine restores attachment order on layout. Popovers that cross
+    /// the sidebar edge need to stay above the native page or attached app page.
+    pub(super) fn restack_sidebar_popover(&self) {
+        if self.native_modal || !self.sidebar_popover_over_page() {
+            return;
+        }
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GW_HWNDPREV, GetWindow, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+            GW_HWNDPREV, GetWindow, HWND_TOP, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SetWindowPos,
         };
         let sidebar = self.view.as_ptr() as HWND;
         // SAFETY: this is the live sidebar child, on its own UI thread. Only
-        // its sibling order changes. Leave keyboard focus in the name field.
+        // its sibling order changes. Leave keyboard focus in the popover.
         unsafe {
-            if !GetWindow(sidebar, GW_HWNDPREV).is_null() {
+            let root = GetAncestor(sidebar, GA_ROOT);
+            if !root.is_null()
+                && root != sidebar
+                && IsWindowVisible(sidebar) != 0
+                && !GetWindow(sidebar, GW_HWNDPREV).is_null()
+            {
                 SetWindowPos(
                     sidebar,
                     HWND_TOP,
@@ -89,7 +109,7 @@ impl Shell {
     }
 
     pub(super) fn watch_page_input_window(&mut self, cx: &mut Context<Self>) {
-        let (sender, mut shown) = mpsc::unbounded();
+        let (sender, mut changes) = mpsc::unbounded();
         SHELLS.with_borrow_mut(|shells| {
             shells.retain(|shell| !shell.is_closed());
             shells.push(sender);
@@ -100,9 +120,9 @@ impl Shell {
             let hook = unsafe {
                 SetWinEventHook(
                     EVENT_OBJECT_SHOW,
-                    EVENT_OBJECT_SHOW,
+                    EVENT_OBJECT_REORDER,
                     std::ptr::null_mut(),
-                    Some(on_show),
+                    Some(on_window_change),
                     GetCurrentProcessId(),
                     0,
                     WINEVENT_OUTOFCONTEXT,
@@ -114,7 +134,7 @@ impl Shell {
             }
         }
         cx.spawn(async move |this, cx| {
-            while let Some(window) = shown.next().await {
+            while let Some((window, change)) = changes.next().await {
                 let alive = this.update(cx, |this, _| {
                     // The sidebar joins the browser's frame only after the
                     // shell starts, so its root is read when the event comes.
@@ -122,7 +142,10 @@ impl Shell {
                     // stale handle answers null.
                     let root = unsafe { GetAncestor(this.view.as_ptr() as HWND, GA_ROOT) };
                     if root as isize == window {
-                        this.place_library(this.page_placement);
+                        if matches!(change, Change::PageInputShown) {
+                            this.place_library(this.page_placement);
+                        }
+                        this.restack_sidebar_popover();
                     }
                 });
                 if alive.is_err() {
@@ -134,22 +157,27 @@ impl Shell {
     }
 }
 
-unsafe extern "system" fn on_show(
+unsafe extern "system" fn on_window_change(
     _hook: HWINEVENTHOOK,
-    _event: u32,
+    event: u32,
     window: HWND,
     object: i32,
     _child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    if object != OBJID_WINDOW || window.is_null() || !is_page_input(window) {
+    if object != OBJID_WINDOW || window.is_null() {
         return;
     }
     // SAFETY: as above, a read of the window tree.
     let root = unsafe { GetAncestor(window, GA_ROOT) } as isize;
+    let change = match event {
+        EVENT_OBJECT_SHOW if is_page_input(window) => Change::PageInputShown,
+        EVENT_OBJECT_REORDER if root == window as isize => Change::ChildrenReordered,
+        _ => return,
+    };
     SHELLS.with_borrow_mut(|shells| {
-        shells.retain(|shell| shell.unbounded_send(root).is_ok());
+        shells.retain(|shell| shell.unbounded_send((root, change)).is_ok());
     });
 }
 

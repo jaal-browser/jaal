@@ -6,7 +6,7 @@
 //! in a window of its own over the page like the site controls. Windows
 //! clips a child window wherever a sibling covers it, even where the sibling
 //! is see-through, so a menu window would blank the sidebar rows around it.
-//! The menu fits the sidebar's width, so it stays inside it.
+//! Submenus open toward the page, with the sidebar window widened to fit them.
 
 use crate::sidebar::Id;
 use gpui::{Div, ElementId, SharedString, Stateful, div, prelude::*, px};
@@ -182,6 +182,52 @@ pub struct OpenMenu {
     pub sub: Option<usize>,
 }
 
+pub struct Submenu<'a> {
+    pub index: usize,
+    pub entries: &'a [Entry],
+    pub origin: (f32, f32),
+    height: f32,
+}
+
+impl OpenMenu {
+    pub fn submenu(&self, viewport_height: f32, sidebar_right: bool) -> Option<Submenu<'_>> {
+        let index = self.sub?;
+        let Entry::Submenu { entries, .. } = self.entries.get(index)? else {
+            return None;
+        };
+        let height = box_height(entries);
+        Some(Submenu {
+            index,
+            entries,
+            origin: submenu_origin(
+                self.origin,
+                entry_top(&self.entries, index),
+                height,
+                viewport_height,
+                sidebar_right,
+            ),
+            height,
+        })
+    }
+}
+
+impl Submenu<'_> {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        let (left, top) = self.origin;
+        x >= left && x <= left + WIDTH && y >= top && y <= top + self.height
+    }
+
+    pub fn sidebar_reach(&self, sidebar_width: i32, sidebar_right: bool) -> i32 {
+        let x = self.origin.0;
+        let shadow_room = 24.;
+        if sidebar_right {
+            sidebar_width + (shadow_room - x).max(0.).ceil() as i32
+        } else {
+            (x + WIDTH + shadow_room).ceil() as i32
+        }
+    }
+}
+
 pub fn box_height(entries: &[Entry]) -> f32 {
     2. * PADDING
         + entries
@@ -194,7 +240,7 @@ pub fn box_height(entries: &[Entry]) -> f32 {
 }
 
 /// How far down its box an entry's row starts.
-pub fn entry_top(entries: &[Entry], index: usize) -> f32 {
+fn entry_top(entries: &[Entry], index: usize) -> f32 {
     PADDING + box_height(&entries[..index.min(entries.len())]) - 2. * PADDING
 }
 
@@ -203,7 +249,7 @@ pub fn entry_top(entries: &[Entry], index: usize) -> f32 {
 /// height. It opens toward the page: right of the menu, or left of it when
 /// the sidebar is on the right. The sidebar's window reaches over the page
 /// for it.
-pub fn submenu_origin(
+fn submenu_origin(
     menu_origin: (f32, f32),
     row_top: f32,
     sub_height: f32,
@@ -260,6 +306,36 @@ mod tests {
             submenu_origin((8., 700.), 42., 100., 800., true),
             (8. - 220. + 4., 800. - 8. - 100.)
         );
+    }
+
+    #[test]
+    fn the_sidebar_window_contains_the_snooze_choice_on_either_side() {
+        let menu = OpenMenu {
+            entries: vec![Entry::submenu(
+                None,
+                "Later",
+                vec![Entry::item(None, "In 3 hours", Action::NewSpace)],
+            )],
+            origin: (8., 740.),
+            sub: Some(0),
+        };
+        let sidebar_width = 236;
+        for right in [false, true] {
+            let submenu = menu.submenu(760., right).expect("open Later submenu");
+            let (x, y) = submenu.origin;
+            let width = submenu.sidebar_reach(sidebar_width, right);
+            let offset = if right {
+                (width - sidebar_width) as f32
+            } else {
+                0.
+            };
+            let choice_x = x + WIDTH / 2.;
+            let choice_y = y + PADDING + ITEM_HEIGHT / 2.;
+            assert!(submenu.contains(choice_x, choice_y));
+            assert!(!submenu.contains(choice_x, y - 1.));
+            assert!(x + offset >= 0. && x + offset + WIDTH <= width as f32);
+            assert!(choice_y < 760.);
+        }
     }
 
     #[test]

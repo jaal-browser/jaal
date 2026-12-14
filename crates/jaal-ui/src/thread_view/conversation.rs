@@ -115,6 +115,7 @@ impl ThreadView {
             .collect();
         self.request_error = None;
         THINKING_LOGGED.store(0, Ordering::Relaxed);
+        self.thread.provider = self.pick.choice.provider.clone();
         let (thread, pick) = (self.thread.clone(), self.pick.clone());
         let _ = self.shell.update(cx, |shell, cx| {
             shell.send_prompt(thread, text, attachments, pick, false, cx);
@@ -163,6 +164,15 @@ impl ThreadView {
                 }
                 (_, model) => model.into(),
             })
+    }
+
+    /// The lab one run went to, which may not be the thread's current one.
+    pub(super) fn sent_provider<'a>(&'a self, sent: &'a crate::ai::Sent) -> &'a str {
+        if sent.provider.is_empty() {
+            &self.thread.provider
+        } else {
+            &sent.provider
+        }
     }
 
     /// The scroll's children, each one lane of the reading column.
@@ -260,7 +270,11 @@ impl ThreadView {
             .as_ref()
             .filter(|queued| !queued.texts.is_empty())?;
         let theme = &self.theme;
-        let model = self.model_name(&self.thread.provider, &self.pick.choice.model);
+        let choice = queued
+            .pick
+            .as_ref()
+            .map_or(&self.pick.choice, |pick| &pick.choice);
+        let model = self.model_name(&choice.provider, &choice.model);
         let action = |id: String, icon: &'static str, label: &'static str| {
             ui::IconButton::new(SharedString::from(id), icon, label, theme)
         };

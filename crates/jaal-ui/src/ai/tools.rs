@@ -154,10 +154,16 @@ impl ServerConfig {
         }
     }
 
-    /// Every `${NAME}` its values use, whose secrets go with the server.
+    /// Every `${NAME}` its address and values use, whose secrets go with the
+    /// server.
     pub fn variables(&self) -> Vec<String> {
         let mut names = Vec::new();
-        for value in self.values().values().chain(&self.args) {
+        for value in self
+            .url
+            .iter()
+            .chain(self.values().values())
+            .chain(&self.args)
+        {
             let mut rest = value.as_str();
             while let Some(start) = rest.find("${") {
                 let Some(end) = rest[start..].find('}') else {
@@ -382,6 +388,13 @@ mod tests {
         let changes = SecretChanges::between(("docs", &old), Some(("docs", &new)));
         assert!(changes.moved.is_empty());
         assert_eq!(changes.deleted, ["mcp/docs/TOKEN", "mcp/docs/oauth"]);
+    }
+
+    #[test]
+    fn a_token_in_the_address_goes_with_its_server() {
+        let config = server("https://a.example/mcp?api_key=${API_KEY}", &[]);
+        let changes = SecretChanges::between(("zap", &config), None);
+        assert_eq!(changes.deleted, ["mcp/zap/API_KEY", "mcp/zap/oauth"]);
     }
 
     #[test]

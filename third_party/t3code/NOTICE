@@ -16,6 +16,13 @@ https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef
 https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/provider/Drivers/ClaudeExecutable.ts
 https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/packages/contracts/src/providerInstance.ts
 
+ai/handoff.ts and ai/codex.ts's usage limits adapt these T3 Code sources at
+a154aa719262b714f65e043f020516cfb3764ef1: which turns a switched model gets
+and in what order they fill its budget, and which Codex errors mean a spent
+quota.
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/packages/provider-core/src/server/handoffBudget.ts
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts
+
 ai/title.ts, ai/claude.ts's model list and the thread page's model picker
 (crates/jaal-ui/src/ai/picker.rs) adapt these T3 Code sources at
 e26ff10a3de299c3d8ed4e87b533a2b487e25260: the thread title prompt and its

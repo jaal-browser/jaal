@@ -567,6 +567,9 @@ impl ThreadView {
                 "Connect ChatGPT or Claude"
             });
         }
+        if self.needs_account() {
+            return chip.child("Choose a model");
+        }
         let (name, effort) = self.pick.label(&self.instances);
         chip.child(crate::ai::model_menu::logo(
             &self.pick.choice.provider,

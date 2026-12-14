@@ -399,7 +399,11 @@ impl SettingsView {
             }
         } else {
             self.naming(
-                "Argument",
+                if config.url.is_some() {
+                    "Address"
+                } else {
+                    "Argument"
+                },
                 config.variables().join(", "),
                 ", kept in Windows Credential Manager",
             )

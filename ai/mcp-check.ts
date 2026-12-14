@@ -95,8 +95,11 @@ export async function resolveServer(secrets: SecretStore, name: string, config: 
 }
 
 /** Opens the server's sign-in in the user's browser and waits for the redirect, up to 5 minutes. */
-export async function signIn(secrets: SecretStore, name: string, config: McpServerConfig, open: (url: URL) => void) {
+export async function signIn(secrets: SecretStore, name: string, saved: McpServerConfig, open: (url: URL) => void) {
+  // The sign-in goes to the address requests go to, and is kept for it.
+  const { server: config, missing } = fill(name, saved, secrets);
   if (!isHttp(config)) throw new Error("Only servers at a URL have a sign-in");
+  if (missing.length) throw new Error(`Needs a value for ${missing.map((key) => `\${${key}}`).join(", ")}`);
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const state = crypto.randomUUID();
   const loopback = Bun.serve({
@@ -153,12 +156,12 @@ const withTimeout = <T>(promise: Promise<T>, ms: number) => Promise.race([
 /** Connects once and lists the server's tools. Never opens a sign-in. */
 export async function checkServer(secrets: SecretStore, name: string, config: McpServerConfig): Promise<ServerStatus> {
   const stored = load(secrets, name);
-  const signedIn = Boolean(stored.tokens) && isHttp(config) && stored.url === config.url;
+  const { server, missing } = fill(name, config, secrets);
+  const signedIn = Boolean(stored.tokens) && isHttp(server) && stored.url === server.url;
   const base = { name, tools: [] as string[], signedIn };
   if (isHttp(config) && config.type === "sse") {
     return { ...base, state: "error", detail: "Uses SSE, which jaal doesn't support. Use the server's HTTP address." };
   }
-  const { server, missing } = fill(name, config, secrets);
   if (missing.length) return { ...base, state: "error", detail: `Needs a value for ${missing.map((key) => `\${${key}}`).join(", ")}` };
   const client = new Client({ name: "jaal", version: "1" });
   try {

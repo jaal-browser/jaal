@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record, sleep,
+  EXE, barWindowWidth, typeAsk, children, finish, inBackground, profileDir, ps, readLog, record, sleep,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -82,9 +82,7 @@ async function journey(theme: "light" | "dark", mode: "search" | "recap") {
     ps("postclick", sidebar.hwnd, Math.round(68 * scale), Math.round(156 * scale));
     const bar = await waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar") :
       views().find(row => Math.abs(row.rect.right - row.rect.left - barWindowWidth(log, scale)) < 4));
-    ps("postchars", bar.hwnd, prompt);
-    await waitFor("Ask first in the composer", 10_000, () =>
-      readLog(log).includes(`ui: composer local Ask "${prompt}"`));
+    await typeAsk(bar.hwnd, log, prompt);
     ps("postkey", bar.hwnd, "enter");
     await waitFor("Ask selected", 6_000, () => readLog(log).includes("ui: bar picked Ask"));
     const rows = await waitFor("Rewind answer and transcript", 20_000, messages);

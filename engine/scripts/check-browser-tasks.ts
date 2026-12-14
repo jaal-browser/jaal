@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
+  EXE, barWindowWidth, typeAsk, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { ASKING_ABI, UNSUPPORTED, engineAbiMinor } from "../../ai/browser-tasks-fixture";
@@ -138,9 +138,7 @@ async function main(sidecar: string) {
     const bar = await waitFor("command bar", 8_000, () => shared
       ? sharedRegion(main.hwnd, log, "command-bar") :
       views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
-    ps("postchars", bar.hwnd, prompt);
-    await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
-    ps("postkey", bar.hwnd, "down");
+    await typeAsk(bar.hwnd, log, prompt);
     ps("postkey", bar.hwnd, "enter");
     let dialogs = 0;
     const answer = cardClicker(log, (x, y) => {

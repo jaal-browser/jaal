@@ -74,7 +74,11 @@ async function composer(window: Awaited<ReturnType<typeof start>>, theme: string
   const bar = await openBar(window);
   ps("postchars", bar.hwnd, prompt);
   await waitFor("results for the typed text", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
-  ps("postkey", bar.hwnd, "down");
+  await sleep(250);
+  ps("print", main.hwnd, join(artifacts, 'browser-' + theme + '.png'));
+  ps("postkey", bar.hwnd, "tab");
+  await waitFor("Ask with the typed text and no attached tab", 6_000, () =>
+    readLog(log).includes('ui: composer Ask, bytes=' + Buffer.byteLength(prompt) + ', attached=false'));
   await sleep(350);
   ps("print", main.hwnd, join(artifacts, `composer-${theme}.png`));
   return bar;
@@ -168,7 +172,7 @@ try {
   const empty = await composer(first, "light");
   const opened = readLog(log);
   record("Ctrl+T opens on places to go, not on Ask",
-    opened.includes("ui: bar empty: recent [") && !opened.includes('ui: bar first row "Ask about this page"'), log);
+    opened.includes("ui: bar empty: recent [") && !opened.includes('ui: composer Ask, bytes=0, attached=true'), log);
   ps("postkey", empty.hwnd, "esc");
   await waitFor("the first Esc clearing the words", 6_000, () => readLog(log).includes("ui: bar cleared"));
   record("The first Esc clears the words and leaves the composer open", !readLog(log).includes("ui: command bar closed"), log);
@@ -179,7 +183,7 @@ try {
   const bar = await openBar(first, openAsk);
   await waitFor("Ctrl+J opens Ask with This tab", 6_000, () =>
     fresh().includes("ui: command bar opened (Ask)") &&
-    fresh().includes('ui: bar first row "Ask about this page", This tab: true'));
+    fresh().includes('ui: composer Ask, bytes=0, attached=true'));
   ps("print", first.main.hwnd, join(artifacts, "ask-composer-light.png"));
   ps("postchars", bar.hwnd, prompt);
   const enter = Number(ps("postkey", bar.hwnd, "enter", "timestamp"));

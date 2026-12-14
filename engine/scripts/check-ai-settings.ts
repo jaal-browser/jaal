@@ -178,7 +178,7 @@ try {
         && Math.abs(window.rect.right - window.rect.left - barWindowWidth(log, scale)) < 4));
     const prompt = "What is on this page?";
     ps("postchars", bar.hwnd, prompt);
-    await marker(`ui: composer local Ask "${prompt}"`, beforeAsk);
+    await marker(`ui: composer Ask, bytes=${Buffer.byteLength(prompt)}, attached=`, beforeAsk);
     ps("postkey", bar.hwnd, "enter");
     const request = await marker("ui: Ask browser tools ", beforeAsk);
     record(`ai settings: the next Ask honors Browser use ${enabled ? "on" : "off"}`,

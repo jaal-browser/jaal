@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
+  EXE, barWindowWidth, typeAsk, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -123,9 +123,7 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     const bar = await waitFor("command bar", 8_000, () => shared
       ? sharedRegion(main.hwnd, log, "command-bar") :
       views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
-    ps("postchars", bar.hwnd, prompt);
-    await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
-    ps("postkey", bar.hwnd, "down");
+    await typeAsk(bar.hwnd, log, prompt);
     ps("postkey", bar.hwnd, "enter");
     if (!enabled) {
       await waitFor("unavailable browser tools", 20_000, () =>

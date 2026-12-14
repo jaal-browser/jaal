@@ -503,3 +503,14 @@ export function fixtureCert(dir: string, name: string, hosts: string[]) {
   const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
   return { cert, key: readFileSync(keyPath), fingerprint: createHash("sha256").update(spki).digest("base64") };
 }
+
+// Switch before typing so a prompt never goes to a browser suggestion provider.
+export async function typeAsk(hwnd: string, log: string, prompt: string) {
+  const from = readLog(log).length;
+  ps("postkey", hwnd, "tab");
+  await waitFor("Tab to switch into Ask", 6_000, () =>
+    readLog(log).slice(from).includes("ui: composer Ask, bytes=0, attached=false"));
+  ps("postchars", hwnd, prompt);
+  await waitFor("the complete Ask prompt", 10_000, () =>
+    readLog(log).slice(from).includes('ui: composer Ask, bytes=' + Buffer.byteLength(prompt) + ', attached=false'));
+}

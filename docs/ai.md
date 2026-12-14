@@ -182,15 +182,15 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 ### Starting a thread
 
-1. Ctrl+T opens the composer over the current page. There is no new-tab page.
-2. The user types. Enter does the top hit, as today: open a site, search, run a command, or Ask when the text reads as a question.
-3. **Ctrl+Enter opens a new thread page** with the typed text in its box, on the default model, offering the current page as a "+ page title" chip. Ctrl+Enter or Enter there sends. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
+1. **Ctrl+T** opens in Browser over the current page. Enter acts on the selected result. A question stays a web search unless you choose Ask. Right Arrow or End accepts the highlighted completion. Shift+Tab fills the selected suggestion.
+2. **Tab** or the mode button switches between Browser and Ask when AI is on. The text you typed stays in the field. The suggested suffix drops away. Ask stops browser suggestions and hides the list. Switching back resumes suggestions for the whole draft.
+3. **Enter in Ask** sends the prompt in a new thread. Ctrl+T leaves the current page out. **Ctrl+Enter** opens a draft for review before sending.
 4. The thread row appears at the top of Today, selected. The page area shows the thread page. The first reply streams in.
 
 - **Model chip.** In the thread page's box: one chip, "Opus 5.5 · Max". A click or Ctrl+Shift+M opens one panel with the labs on a rail, the lab's models, and a Thinking column with rising bars. Left and Right move between the columns; typing searches every lab. A pick applies to this thread, and becomes the default while "Use the last model and reasoning I picked" is on. It works mid-thread too, on any lab (section 2, Switching models).
 - **`@` adds pages.** In the thread page's box, `@` lists open tabs, then matching Library pages (Later and Archive), then "A file" and "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. A prompt carries 8 pages at most. On send, the tabs nest under the thread as section 1 describes.
 - **+ adds files.** Text files up to 256 KB go to the model whole; Ctrl+U opens the file picker. Images and screenshots wait until jaal-ai can send them.
-- **Ctrl+J** opens the composer with the current tab already attached. It uses the same send path.
+- **Ctrl+J** opens Ask with the current web page attached. Tab switches back to Browser. The page is only attached while Ask is active.
 - **No account yet.** Ctrl+Enter keeps the prompt and shows one row, "Connect ChatGPT or Claude", which opens Settings › AI. The prompt sends after the account connects.
 - **Latency.** The sidecar and the provider session are warm after first use. Target: Ctrl+Enter to first visible token within 2 s warm and 5 s cold, median of five runs.
 

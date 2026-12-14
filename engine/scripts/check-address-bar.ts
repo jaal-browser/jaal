@@ -356,6 +356,16 @@ try {
     ),
   )).catch(() => undefined);
   record("address bar: a page first opened in a new tab completes inline", !!inline, inline ?? "no completion shown");
+  if (inline) {
+    ps("postkey", repeat.hwnd, "tab");
+    await waitFor("Ask to receive only the prefix", 5_000, () =>
+      fresh().includes('ui: composer Ask, bytes=' + prefix.length + ', attached=false'));
+    since();
+    ps("postkey", repeat.hwnd, "tab");
+    await answered(prefix);
+    record("composer: Tab drops the suggested suffix and preserves the typed address",
+      fresh().includes('ui: asked Chrome for "' + prefix + '"'), prefix);
+  }
   await escapeBar(repeat.hwnd, log);
   await closed(repeat.hwnd);
 
@@ -427,10 +437,21 @@ try {
   await closed(bang.hwnd);
 
   const question = await compose("what is a tab group");
-  const ask = await waitFor("Ask for a question without punctuation", 5_000, () =>
-    fresh().includes('ui: composer local Ask "what is a tab group"'),
-  ).catch(() => false);
-  record("composer: a question offers Ask", ask === true, "what is a tab group");
+  const query = "what is a tab group";
+  await waitFor("a question to stay in Browser", 5_000, () =>
+    fresh().includes('ui: composer local Search "' + query + '"'));
+  ps("postkey", question.hwnd, "tab");
+  await waitFor("Tab to preserve the question without attaching this page", 5_000, () =>
+    fresh().includes('ui: composer Ask, bytes=' + query.length + ', attached=false'));
+  since();
+  ps("postchars", question.hwnd, "?");
+  await waitFor("editing in Ask", 5_000, () =>
+    fresh().includes('ui: composer Ask, bytes=' + (query.length + 1) + ', attached=false'));
+  await sleep(150);
+  record("composer: Ask keeps edits out of browser suggestions", !fresh().includes("ui: asked Chrome"), fresh());
+  ps("postkey", question.hwnd, "tab");
+  await answered(query + "?");
+  record("composer: Tab returns the edited question to Browser", fresh().includes('ui: asked Chrome for "' + query + '?"'), fresh());
   await escapeBar(question.hwnd, log);
   await closed(question.hwnd);
 

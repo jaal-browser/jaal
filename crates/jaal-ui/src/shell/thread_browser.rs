@@ -79,6 +79,9 @@ pub(super) struct AgentTab {
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
     opening: bool,
+    /// Only pages created by this run can be discarded. Giving control back
+    /// after a takeover never restores permission to close the user's page.
+    disposable: bool,
     pub(super) queue: VecDeque<Value>,
     pub(super) active: Option<Value>,
     /// A `sign_in` waiting for the user's approval.
@@ -100,6 +103,7 @@ impl AgentTab {
             lease: None,
             paused: false,
             opening: false,
+            disposable: false,
             queue: VecDeque::new(),
             active: None,
             sign_in: None,
@@ -232,29 +236,6 @@ impl Shell {
             .is_some_and(|run| frame["threadId"] == run.thread)
     }
 
-    fn list_browser_tabs(&self, run: &str, space: u64) -> Value {
-        let tabs: Vec<_> = self
-            .tabs()
-            .iter()
-            .filter(|row| {
-                self.places
-                    .get(&row.tab)
-                    .and_then(|place| self.space_of(*place))
-                    == Some(space)
-            })
-            .map(|row| {
-                let owned = self
-                    .thread_browser
-                    .tabs
-                    .get(&row.tab)
-                    .filter(|tab| tab.run == run);
-                json!({"spaceTab": space_tab_id(row.tab), "tab": owned.map(|tab| &tab.id),
-                "title": row.title.to_string(), "url": row.url})
-            })
-            .collect();
-        json!(tabs)
-    }
-
     fn attach_browser_tab(
         &mut self,
         run: &str,
@@ -330,11 +311,10 @@ impl Shell {
         let mut entry = AgentTab::new(run.to_owned(), thread.to_owned());
         entry.lease = Some(lease);
         entry.opening = opening;
+        entry.disposable = opening;
         let id = entry.id.clone();
         self.thread_browser.tabs.insert(lease.tab, entry);
-        let owner = u128::from_str_radix(&thread.replace('-', ""), 16)
-            .ok()
-            .map(u128::to_be_bytes);
+        let owner = ai::thread_owner(thread);
         if let Some(owner) = owner {
             self.places
                 .insert(lease.tab, Place::Thread { space, owner });
@@ -741,6 +721,7 @@ impl Shell {
         if let Some(lease) = owned.lease.take() {
             let _ = self.engine.browser_lease_end(lease);
         }
+        owned.disposable = false;
         owned.paused = false;
         owned.dispatch_serial += 1;
         if let Some(frame) = owned.active.take() {

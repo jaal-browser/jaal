@@ -138,11 +138,25 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate {
   }
 
   void OnPaintLayer(const ui::PaintContext& context) override {
+    ui::PaintRecorder recorder(context, layer_->size());
+    auto* canvas = recorder.canvas();
+    // A page can be under control before the first element is targeted.
+    // The compositor clips these strokes to the page and never hit-tests them.
+    cc::PaintFlags edge;
+    edge.setStyle(cc::PaintFlags::kStroke_Style);
+    edge.setAntiAlias(true);
+    const gfx::Rect bounds(layer_->size());
+    for (int width = 32; width >= 4; width -= 4) {
+      edge.setStrokeWidth(width);
+      edge.setColor(SkColorSetA(accent_, 12 - width / 4));
+      canvas->DrawRoundRect(bounds, 10, edge);
+    }
+    edge.setStrokeWidth(3);
+    edge.setColor(SkColorSetA(accent_, 194));
+    canvas->DrawRoundRect(bounds, 10, edge);
     if (target_.IsEmpty()) {
       return;
     }
-    ui::PaintRecorder recorder(context, layer_->size());
-    auto* canvas = recorder.canvas();
     cc::PaintFlags paint;
     paint.setAntiAlias(true);
     const auto now = base::TimeTicks::Now();

@@ -358,10 +358,9 @@ impl ThreadView {
         div()
             .flex_1()
             .min_h_0()
-            // Clear of the close button, which a narrow column runs under.
-            .pt(px(space::S8 + space::S2))
             .flex()
             .flex_col()
+            .child(self.thread_header(cx))
             .child(
                 div()
                     .id("ai-transcript")

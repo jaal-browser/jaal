@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -138,6 +138,16 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     await waitFor("the fake provider fills the form", 20_000, () =>
       assistantText(store).includes("I filled the fixture note."));
     click(sidebar.hwnd, ...await target("agent-tab"));
+    const controls = await waitFor("controls above the agent tab", 8_000, () => {
+      const bar = shared ? sharedRegion(main.hwnd, log, "agent-bar") :
+        owned(main.hwnd).find(view => Math.abs(view.rect.bottom - view.rect.top - 44 * scale) < 3 &&
+          view.rect.right - view.rect.left > 300 * scale);
+      return bar && Math.abs(bar.rect.top - sidebar.rect.top) < 10 * scale ? bar : undefined;
+    });
+    const live = join(artifacts, `controlled-tab-${theme}.png`);
+    ps("print", main.hwnd, live);
+    if (!shared) ps("print", controls.hwnd, join(artifacts, `controls-${theme}.png`));
+    record(`Agent controls above the page (${theme})`, controls.rect.bottom > controls.rect.top, live);
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
     click(sidebar.hwnd, ...await target("give-back"));

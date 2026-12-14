@@ -143,20 +143,24 @@ async function separate() {
 
 const SECRET = `key-${crypto.randomUUID().slice(0, 8)}/&"x"`;
 const typed: string[] = [];
+const passwords: string[] = [];
 // The page tells its server what was typed, and shows it back in plain text
 // and in two encodings. It asks with a GET, because jaal holds an agent's POST
 // for the user.
 function fixturePage(request: Request): Response {
   const value = request.headers.get("x-typed");
   if (value !== null) {
-    typed.push(atob(value));
+    const inputs = new URL(request.url).pathname === "/password" ? passwords : typed;
+    inputs.push(atob(value));
     return new Response(null, { status: 204 });
   }
   return new Response(`<!doctype html><title>Secret fixture</title>
     <label>Key <input id="key"></label>
-    <label>Password <input type="password"></label>
+    <label>Password <input id="pass" type="password"></label>
     <button id="echo">Nothing typed</button>
-    <script>key.oninput = () => {
+    <script>
+    pass.oninput = () => fetch("/password", { headers: { "x-typed": btoa(pass.value) } });
+    key.oninput = () => {
       fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
       echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
     };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -205,8 +209,15 @@ async function secrets() {
   const read = await say(1, "read", opened.tab);
   if (!read.stderr.includes("sealed")) throw new Error(`read on a filled tab said ${read.stderr}`);
   await say(1, "screenshot", opened.tab);
-  const password = await say(1, "act", opened.tab, fill("Password"));
-  if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  const plain = JSON.stringify([{ type: "fill", ref: ref("Password"), text: "plain text" }]);
+  const password = await say(1, "act", opened.tab, plain);
+  if (!password.stderr.includes("Use sign_in") || passwords.length) {
+    throw new Error(`A plain password fill said ${password.stderr}`);
+  }
+  await say(0, "act", opened.tab, fill("Password"));
+  await waitFor("a host-bound secret in the password field", 5_000, () => passwords.includes(SECRET));
+  await say(1, "read", opened.tab);
+  await say(1, "screenshot", opened.tab);
   const free = Bun.spawn([cli, "secret", "set", "FREE_KEY"], {
     env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
   });

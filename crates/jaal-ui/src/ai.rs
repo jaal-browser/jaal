@@ -99,10 +99,14 @@ impl Activity {
 
 impl Thread {
     pub fn owner_key(&self) -> Option<[u8; 16]> {
-        u128::from_str_radix(&self.id.replace('-', ""), 16)
-            .ok()
-            .map(u128::to_be_bytes)
+        thread_owner(&self.id)
     }
+}
+
+pub(crate) fn thread_owner(id: &str) -> Option<[u8; 16]> {
+    u128::from_str_radix(&id.replace('-', ""), 16)
+        .ok()
+        .map(u128::to_be_bytes)
 }
 
 #[derive(Default)]

@@ -447,7 +447,8 @@ impl Render for Shell {
             .as_ref()
             .filter(|(bar, _)| bar.child.is_none())
             .map(|(bar, _)| {
-                let placement = find_bar::view_options(self.page_right()).placement;
+                let placement =
+                    find_bar::view_options(self.page_right(), self.agent_bar_room()).placement;
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(3)
             });

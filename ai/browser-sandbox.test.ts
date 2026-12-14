@@ -9,6 +9,17 @@ async function sandbox() {
   return native;
 }
 
+test("closing a finished QuickJS tab sends its run-scoped ID", async () => {
+  const calls: BrowserRequest[] = [];
+  const call = browserToolHandler(async request => {
+    calls.push(request);
+    return request.method === "open" ? { ...fixtureTree("shop", 1), tab: "scratch" } : { closed: true };
+  }, await sandbox());
+  const result = await call("run", { title: "Compare prices", script: 'const t = open("https://shop.test"); return t.close();' });
+  expect(result.isError).toBeFalsy();
+  expect(calls.at(-1)).toMatchObject({ method: "tabs", close: "scratch" });
+});
+
 test("one QuickJS tool call navigates and reads through the guarded dispatcher", async () => {
   let page = "shop";
   let document = 1;

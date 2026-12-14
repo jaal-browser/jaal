@@ -95,7 +95,7 @@ impl Shell {
                 if self.user_went_on(found) {
                     return reply.error("The user went on with this thread, so it stays open");
                 }
-                self.archive_thread(&session, cx);
+                self.shelve_thread(&session, cx);
                 if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
                     sessions.forget(&session);
                 }

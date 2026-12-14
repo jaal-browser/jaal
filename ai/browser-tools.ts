@@ -14,7 +14,7 @@ function isHandle(value: unknown) {
 }
 
 export type BrowserRequest = { title: string } & (
-  | { method: "tabs"; attach?: string }
+  | { method: "tabs"; attach?: string; close?: string }
   | { method: "open"; url: string }
   | { method: "snapshot"; tab: string; mode?: "full" | "interactive"; within?: string; max_bytes?: number }
   | { method: "read"; tab: string; from?: number }
@@ -50,7 +50,12 @@ const actionArguments = {
 };
 
 export const browserTools = [
-  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover"),
+  {
+    name: "tabs",
+    description: "List, attach or close finished background tabs you opened.",
+    inputSchema: { ...object({ title, attach: string, close: string }), required: ["title"] },
+  },
+  ...outsideBrowserTools.filter(({ name }) => name !== "tabs" && name !== "sign_in" && name !== "request_takeover"),
   { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
   {
     name: "sign_in",
@@ -62,7 +67,7 @@ export const browserTools = [
 
 const runTool = {
   name: "run",
-  description: "Combine dependent browser operations in one synchronous QuickJS script. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), refs(text, role?), and wait(milliseconds). refs returns matching element IDs in page order. Other tab methods return text. Example: const t = open(url); t.click(t.refs('Details', 'link')[0]); return t.read(); Look up new refs after navigation in the same script. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
+  description: "Combine dependent browser operations in one synchronous QuickJS script. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Close unneeded background tabs you opened with t.close(). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), refs(text, role?), and wait(milliseconds). refs returns matching element IDs in page order. Other tab methods return text. Example: const t = open(url); t.click(t.refs('Details', 'link')[0]); return t.read(); Look up new refs after navigation in the same script. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
   inputSchema: object({
     title: { type: "string", minLength: 1, maxLength: 128 },
     script: { type: "string", minLength: 1, maxLength: 32_768 },
@@ -90,6 +95,13 @@ export function parseBrowserTool(name: unknown, input: unknown, outside = false)
   }
   const title = args.title.trim();
   if (name === "tabs") {
+    if (!outside && Object.hasOwn(args, "close")) {
+      exact(args, ["title", "close"]);
+      if (typeof args.close !== "string" || !args.close.trim() || args.close.length > 128) {
+        throw new Error("Expected an agent tab ID");
+      }
+      return { method: name, title, close: args.close };
+    }
     exact(args, Object.hasOwn(args, "attach") ? ["title", "attach"] : ["title"]);
     if (args.attach !== undefined && (typeof args.attach !== "string" ||
         !/^\d{1,10}:\d{1,10}$/.test(args.attach))) {
@@ -229,6 +241,10 @@ export function browserToolHandler(
 
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
     let result = await dispatch(call);
+    if (call.method === "tabs" && call.close) {
+      pages.delete(call.close);
+      samples.delete(call.close);
+    }
     if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);
     if (call.method === "screenshot" && typeof result === "string") {
       return { content: [{ type: "image", mimeType: "image/png", data: result }] };

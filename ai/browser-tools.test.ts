@@ -42,6 +42,11 @@ test("browser tools validate arguments before dispatch", async () => {
   expect((await call("sign_in", { tab: "a", title, hint: "x".repeat(129) })).isError).toBe(true);
   expect((await call("sign_in", { tab: "a", title, password: "x" })).isError).toBe(true);
   expect(dispatched).toHaveLength(9);
+  await call("tabs", { title, close: "temporary" });
+  expect(dispatched.at(-1)).toEqual({ method: "tabs", title, close: "temporary" });
+  expect((await call("tabs", { title, close: "a", attach: "9:2" })).isError).toBe(true);
+  expect((await call("tabs", { title, close: "" })).isError).toBe(true);
+  expect(() => parseBrowserTool("tabs", { title, close: "a" }, true)).toThrow();
   await call("tabs", { title, attach: "9:2" });
   expect(dispatched.at(-1)).toEqual({ method: "tabs", title, attach: "9:2" });
 });

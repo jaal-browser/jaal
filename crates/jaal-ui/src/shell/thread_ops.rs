@@ -110,14 +110,16 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.close_thread(id, cx);
-        self.hide_thread(true, cx);
-    }
-
-    /// Closes a thread for an outside agent, leaving any other thread the
-    /// user has open on screen.
-    #[cfg(windows)]
-    pub(super) fn archive_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A background row can close while a different thread has focus.
+        if self.ai.threads.iter().any(|t| {
+            t.id == id
+                && t.provider != "outside"
+                && (t.activity.running() || self.browser_run_going(id))
+        }) {
+            self.take_queued(id);
+            self.stop_browsing(id);
+            self.send_ai(json!({ "method": "interrupt", "threadId": id }), cx);
+        }
         self.close_thread(id, cx);
         if self
             .selected_thread

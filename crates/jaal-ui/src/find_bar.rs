@@ -49,13 +49,13 @@ pub fn bind_keys(cx: &mut App) {
 
 /// `page_right`: how far the page's right edge is from the window's, a
 /// sidebar's width when the sidebar is on the right.
-pub(crate) fn view_options(page_right: i32) -> ViewOptions {
+pub(crate) fn view_options(page_right: i32, bar: i32) -> ViewOptions {
     ViewOptions {
         placement: Placement {
             left: None,
             right: Some(page_right + INSET - MARGIN),
             width: Some(WIDTH + 2 * MARGIN),
-            top: Some(PAGE_FRAME + INSET - MARGIN),
+            top: Some(PAGE_FRAME + bar + INSET - MARGIN),
             height: Some(HEIGHT + 2 * MARGIN),
             bottom: None,
         },
@@ -101,10 +101,10 @@ impl FindBar {
         tab: Tab,
         text: &str,
         theme: Theme,
-        page_right: i32,
+        page: (i32, i32),
         cx: &mut App,
     ) -> Option<(WindowHandle<FindBar>, NativeView)> {
-        let options = view_options(page_right);
+        let options = view_options(page.0, page.1);
         let text = text.to_string();
         let bar = cx
             .open_window(
@@ -332,10 +332,13 @@ mod tests {
 
     #[test]
     fn the_bar_sits_10_dips_inside_the_page_cards_top_right_corner() {
-        let options = view_options(PAGE_FRAME);
+        let options = view_options(PAGE_FRAME, 0);
         assert_eq!(options.placement.right, Some(PAGE_FRAME + 10 - MARGIN));
         // With the sidebar on the right, inside the page's corner still.
-        assert_eq!(view_options(236).placement.right, Some(236 + 10 - MARGIN));
+        assert_eq!(
+            view_options(236, 0).placement.right,
+            Some(236 + 10 - MARGIN)
+        );
         assert_eq!(options.placement.top, Some(PAGE_FRAME + 10 - MARGIN));
         assert_eq!(options.placement.width, Some(300 + 2 * MARGIN));
         assert_eq!(options.placement.height, Some(38 + 2 * MARGIN));

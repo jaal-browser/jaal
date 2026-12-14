@@ -1,11 +1,11 @@
-//! What jaal shows over and under a tab an agent works in: its question and
+//! What jaal shows above a tab an agent works in: its question and
 //! the bar. The browser window shows them on the tab in view; the Agent
 //! window, which has no jaal chrome of its own, on the tab it shows.
 
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, Window as GpuiWindow, prelude::*};
-use jaal_engine::{Event, Placement, Tab, Window};
+use jaal_engine::{AgentOverlay, BrowserLease, Event, Placement, Tab, Window};
 use serde_json::json;
 
 use super::super::{Shell, vault_ops::SignInChoice};
@@ -31,6 +31,7 @@ pub(in crate::shell) struct OverTabs {
 struct OverTab {
     tab: Tab,
     bar: Hosted<AgentBar>,
+    styled: Option<BrowserLease>,
     card: Option<Card>,
 }
 
@@ -149,12 +150,49 @@ impl Shell {
         } else if asks {
             Doing::Waiting
         } else {
-            Doing::Working(self.browser_thread_step(&thread))
+            // A run can be typing in one tab while another loads.
+            let step = owned
+                .active
+                .as_ref()
+                .and_then(|frame| frame["call"]["title"].as_str());
+            Doing::Working(step.map(str::to_owned))
         };
+        let lease = owned.lease;
         let theme = self.theme.clone();
-        if let Some(over) = self.thread_browser.over.open.get(&window) {
+        let asker = self.asker(&thread);
+        let name = if asker.session.is_empty() {
+            &asker.who
+        } else {
+            &asker.session
+        };
+        let session = if asker.outside {
+            format!("Outside · {name}")
+        } else {
+            name.clone()
+        };
+        let page = self
+            .browser_thread_tabs(&thread)
+            .into_iter()
+            .find(|work| work.tab == tab)
+            .map(|work| work.title)
+            .unwrap_or_default();
+        if let Some(over) = self.thread_browser.over.open.get_mut(&window) {
+            if over.styled != lease || over.bar.entity.read(cx).theme != theme {
+                over.styled = lease;
+                style_overlay(self.engine, lease, &theme);
+            }
             over.bar.entity.update(cx, |bar, cx| {
-                if bar.doing != doing || bar.theme != theme {
+                if bar.doing != doing
+                    || bar.theme != theme
+                    || bar.session != session
+                    || bar.page != page
+                    || bar.provider != asker.provider
+                    || bar.outside != asker.outside
+                {
+                    bar.session = session;
+                    bar.page = page;
+                    bar.provider = asker.provider;
+                    bar.outside = asker.outside;
                     bar.doing = doing;
                     bar.theme = theme;
                     cx.notify();
@@ -162,14 +200,16 @@ impl Shell {
             });
             return;
         }
-        let asker = self.asker(&thread);
+        style_overlay(self.engine, lease, &theme);
         let bare = window != self.engine_window;
         let shared = !bare && (self.shared_overlay || self.engine.is_mock());
         let bar = AgentBar {
             shell: cx.entity().downgrade(),
             thread,
             tab,
-            who: asker.who,
+            session,
+            page,
+            outside: asker.outside,
             provider: asker.provider,
             doing,
             theme,
@@ -189,12 +229,13 @@ impl Shell {
             return;
         };
         if bare {
-            let page = Placement::inset(0, 0, 0, agent_bar::HEIGHT);
+            let page = Placement::inset(0, agent_bar::HEIGHT, 0, 0);
             let _ = self.engine.set_page_placement(window, page);
         }
         let over = OverTab {
             tab,
             bar,
+            styled: lease,
             card: None,
         };
         self.thread_browser.over.open.insert(window, over);
@@ -314,7 +355,7 @@ impl Shell {
         } else {
             0
         };
-        tab_ask::low_placement(tall, sides, frame + agent_bar::HEIGHT)
+        tab_ask::low_placement(tall, sides, frame)
     }
 
     /// The question waiting on `tab`, and the thread that asks it. A tab the
@@ -422,6 +463,27 @@ impl Shell {
             parts.push(gpui::deferred(card).with_priority(3).into_any_element());
         }
         parts
+    }
+}
+
+fn style_overlay(
+    engine: jaal_engine::Engine,
+    lease: Option<BrowserLease>,
+    theme: &crate::theme::Theme,
+) {
+    use crate::theme::argb;
+    if let Some(lease) = lease {
+        let _ = engine.browser_lease_set_overlay(
+            lease,
+            Some(AgentOverlay {
+                accent: argb(theme.accent),
+                on_accent: argb(theme.on_accent),
+                wait: argb(theme.accent),
+                wait_fill: argb(theme.accent_fill),
+                label: "Agent",
+                dark: theme.dark,
+            }),
+        );
     }
 }
 

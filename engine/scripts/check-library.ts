@@ -228,7 +228,7 @@ try {
   for (const url of [hopUrl, fixtureUrl("/verify"), fixtureUrl("/long")]) devToolsHttp(profile, `/json/new?${url}`, "PUT");
   await sleep(4000);
   const deleted = () => [...readLog(log).matchAll(/ui: library deleted a history page: (\S+)/g)].map((match) => match[1]);
-  type Pane = Pick<ChildWindow, "hwnd" | "rect"> & { x?: number; y?: number };
+  type Pane = Pick<ChildWindow, "hwnd" | "rect"> & { x?: number };
   const pickAndDelete = async (library: Pane) => {
     ps("postkey", library.hwnd, "down");
     await sleep(300);
@@ -255,8 +255,13 @@ try {
   // The first row, under the day's header. The pointer on it brings out its
   // buttons, and the last one removes it.
   const titled = await deleteFirstMatch("Designing a calm", async (library) => {
-    const { x: left = 0, y: top = 0 } = library;
-    const y = top + px(151);
+    const { x: left = 0 } = library;
+    // Search wraps below the sections on narrow panels. Its logged center
+    // is in window pixels, including any shared overlay offset.
+    const search = [...readLog(log).matchAll(/ui: library section Search (\d+) (\d+)/g)].at(-1);
+    if (!search) throw new Error("Missing Library search position");
+    // Half the field, bottom padding, day heading, then half a row.
+    const y = Number(search[2]) + px(16 + 8 + 36 + 18);
     ps("postmove", library.hwnd, left + px(160), y);
     await sleep(800);
     ps("print", main.hwnd, join(profile, "..", "history-hover.png"));

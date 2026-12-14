@@ -39,7 +39,7 @@
     const find = text => call("find", { tab: id, text });
     return {
       id, page,
-      close: () => call("tabs", { close: id }),
+      ...(!repl && { close: () => call("tabs", { close: id }) }),
       snapshot: (options = {}) => call("snapshot", { ...options, tab: id }),
       act,
       click: ref => act([{ type: "click", ref }]),

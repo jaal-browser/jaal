@@ -56,9 +56,8 @@ impl Shell {
             .tabs
             .iter()
             .filter(|(_, owned)| owned.thread == thread && !owned.paused)
-            // A hidden page, or one waiting on its file chooser, presents no
-            // frame. The capture would run into the engine's 15 s limit,
-            // which ends the lease and takes the question off the screen.
+            // Approval previews only need the visible tab. Uploads keep the
+            // file chooser open, so the engine refuses to capture them.
             .filter(|(tab, _)| self.agent_tab_in_view(**tab))
             .filter(|(_, owned)| !owned.approvals.iter().any(|held| held["kind"] == "upload"))
             .filter_map(|(&tab, owned)| Some((tab, owned.lease?, owned.approvals.first()?.clone())))

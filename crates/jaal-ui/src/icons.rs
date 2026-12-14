@@ -58,6 +58,8 @@ pub const EYE: &str = "icons/eye.svg";
 pub const ARROW: &str = "icons/arrow.svg";
 /// The AI mark from the landing page: a spool with its thread running off.
 pub const SPOOL: &str = "icons/spool.svg";
+pub const THREAD_CURVE: &str = "icons/thread-curve.svg";
+pub const TAB_PAGE: &str = "icons/tab-page.svg";
 /// Three quarters of a ring; turned by the caller while something works.
 pub const SPINNER: &str = "icons/spinner.svg";
 pub const SUN: &str = "icons/space-sun.svg";
@@ -240,6 +242,14 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             r#"<path d="M1.8 8s2.3-4.5 6.2-4.5S14.2 8 14.2 8s-2.3 4.5-6.2 4.5S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/>"#,
         ),
         ARROW => outline(r#"<path d="M3 8h10M9 4l4 4-4 4"/>"#),
+        TAB_PAGE => {
+            outline(r#"<rect x="1.5" y="2.5" width="13" height="11" rx="2.5"/><path d="M2 6h12"/>"#)
+        }
+        THREAD_CURVE => Some((
+            "0 0 112 48",
+            "1.5",
+            r#"<path d="M2 32C21 32 27 8 43 8S63 40 78 40S94 18 110 18"/><path opacity=".8" d="M2 32C24 32 26 11 43 11S62 37 78 37S96 18 110 18"/><path opacity=".6" d="M2 32C27 32 28 14 43 14S60 34 78 34S98 18 110 18"/><path opacity=".42" d="M2 32C32 32 31 17 43 17S59 31 78 31S99 18 110 18"/>"#,
+        )),
         SPOOL => Some((
             "0 0 24 24",
             "2",
@@ -506,6 +516,8 @@ mod tests {
     /// Every icon the UI names, in one place for the test below.
     const NAMED: &[&str] = &[
         SPOOL,
+        THREAD_CURVE,
+        TAB_PAGE,
         PLUG,
         CUBE,
         AGENT,

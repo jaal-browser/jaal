@@ -98,6 +98,7 @@ pub(crate) struct ThreadView {
     who: String,
     request_error: Option<String>,
     can_reply: bool,
+    step_visibility: HashMap<String, bool>,
     expanded_rewind: HashSet<usize>,
     favicons: Favicons,
     queued: Option<Queued>,
@@ -214,6 +215,7 @@ impl ThreadView {
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
+            step_visibility: HashMap::new(),
             expanded_rewind: HashSet::new(),
             favicons,
             queued: None,
@@ -401,7 +403,7 @@ fn trace(target: String) -> Option<AnyElement> {
 
 fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
     match (started, running, provider) {
-        (false, _, _) => "Ask anything. @ tabs and pages, / commands",
+        (false, _, _) => "Ask anything",
         (true, true, "claude") => "Add a follow-up to the queue",
         (true, true, _) => "Steer the agent, or ask a follow-up",
         (true, false, _) => "Ask a follow-up",
@@ -437,56 +439,42 @@ impl ThreadView {
             )
     }
 
-    fn render_hero(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn thread_mark(&self, side: f32) -> gpui::Div {
+        div()
+            .size(px(side))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(radius::LARGE))
+            .bg(self.theme.accent_fill)
+            .child(ui::icon(icons::SPOOL, self.theme.accent_ink).size(px(size::FAVORITE_ICON)))
+    }
+
+    fn render_hero(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         div()
             .flex_1()
             .min_h_0()
             .px(px(space::S6))
-            .pb(px(space::S12 * 2.))
+            .pb(px(space::S8))
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .child(
-                div()
-                    .heading()
-                    .text_color(theme.ink)
-                    .child("What would you like to do?"),
-            )
-            .child(
-                div()
-                    .mt(px(space::S2))
-                    .mb(px(space::S6))
-                    .text_center()
-                    .body()
-                    .text_color(theme.ink_2)
-                    .child(
-                        "I’ll keep the tabs I use here and ask before sending or buying anything.",
-                    ),
+                ui::icon(icons::THREAD_CURVE, theme.accent)
+                    .w(px(112.))
+                    .h(px(space::S12))
+                    .mb(px(space::S6)),
             )
             .child(if self.can_reply {
-                self.render_prompt_box(true, cx)
+                self.render_prompt_box(Some(window.viewport_size().width), cx)
             } else {
                 div()
                     .text_color(theme.ink_3)
                     .child("AI is off")
                     .into_any_element()
-            })
-            .when(self.can_reply, |hero| {
-                hero.child(
-                    div()
-                        .mt(px(space::S2))
-                        .flex()
-                        .items_center()
-                        .gap(px(space::S1))
-                        .caption()
-                        .text_color(theme.ink_3)
-                        .child(ui::keycap("Enter", theme))
-                        .child("sends \u{b7}")
-                        .child(ui::keycap("Shift Enter", theme))
-                        .child("new line"),
-                )
             })
             .children(
                 self.request_error
@@ -498,7 +486,7 @@ impl ThreadView {
 }
 
 impl Render for ThreadView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
             .size_full()
             .relative()
@@ -521,7 +509,7 @@ impl Render for ThreadView {
         let page = if self.started {
             page.child(self.render_conversation(cx))
         } else {
-            page.child(self.render_hero(cx))
+            page.child(self.render_hero(window, cx))
         };
         page.child(self.render_close(cx))
     }

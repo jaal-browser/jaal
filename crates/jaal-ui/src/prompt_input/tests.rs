@@ -1,4 +1,4 @@
-use super::draft::{Attachment, Draft, Source};
+use super::draft::{Attachment, Draft, Source, page_label, page_tip};
 
 fn page(title: &str) -> Attachment {
     Attachment {
@@ -99,4 +99,28 @@ fn esc_in_the_list_drops_only_the_at_word() {
     draft.drop_mention_query();
     assert_eq!(draft.content, "Summarize ");
     assert_eq!(draft.cursor(), draft.content.len());
+}
+
+#[test]
+fn untitled_test_pages_have_a_readable_chip_and_keep_their_origin_on_hover() {
+    for host in ["127.0.0.1:5173", "localhost:3000", "[::1]:8000"] {
+        let url = format!("http://{host}/");
+        assert_eq!(page_label(host, &url), "Local page");
+        assert_eq!(page_label("Design notes", &url), "Design notes");
+        assert_eq!(page_tip(host, &url), format!("Local page · http://{host}"));
+    }
+    assert_eq!(
+        page_tip("", "https://example.org/path?q=test"),
+        "Untitled page · https://example.org"
+    );
+}
+
+#[test]
+fn sending_a_chip_keeps_the_visible_label_and_original_source() {
+    let mut draft = Draft::default();
+    let mut local = page("localhost:1234");
+    local.url = "http://localhost:1234/".into();
+    draft.insert_chip(local);
+    assert_eq!(draft.plain(0..draft.content.len()).trim(), "Local page");
+    assert_eq!(draft.chips[0].attachment.url, "http://localhost:1234/");
 }

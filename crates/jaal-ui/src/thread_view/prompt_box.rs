@@ -17,7 +17,7 @@ use super::{
 use crate::{
     ai::picker::{Input, ModelPick, Outcome, Panel, Picker},
     icons,
-    prompt_input::{Attachment, Source},
+    prompt_input::{self, Attachment, Source},
     theme::{TypeScale, radius, size, space},
 };
 
@@ -372,8 +372,14 @@ impl ThreadView {
         cx.stop_propagation();
     }
 
-    pub(super) fn render_prompt_box(&self, hero: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_prompt_box(
+        &self,
+        hero_width: Option<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = &self.theme;
+        let hero = hero_width.is_some();
+        let compact = hero_width.is_some_and(|width| width < px(520.));
         // Under a conversation a list opens as a drawer on the box's top
         // edge, the box's width, as T3 Code's does; the picker keeps its
         // own size at the right.
@@ -444,18 +450,22 @@ impl ThreadView {
             .id("thread-prompt-box")
             .relative()
             .w_full()
-            .max_w(px(720.))
+            .max_w(px(if hero { 648. } else { super::COLUMN }))
             .flex_none()
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .rounded(px(radius::LARGE + 4.))
+                    .when(hero, |field| {
+                        field
+                            .rounded(px(space::S5))
+                            .shadow(theme.thread_prompt_shadow())
+                    })
                     .when(drawer, |field| field.rounded_t(px(0.)))
-                    .bg(self.page_bg())
+                    .bg(theme.surface_2)
                     .border_1()
                     .border_color(theme.line)
-                    .shadow(theme.pop_shadow.clone())
                     .child(
                         div()
                             .px(px(space::S4 + 2.))
@@ -465,19 +475,21 @@ impl ThreadView {
                             .body()
                             .child(self.prompt.clone()),
                     )
-                    .child(self.render_tools(cx)),
+                    .child(self.render_tools(compact, cx)),
             )
             .children(menu)
             .into_any_element()
     }
 
-    fn render_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_tools(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let running = self.running();
         let empty = self.prompt.read(cx).is_empty();
         let plus_open = matches!(self.menu, Some(Menu::Plus(_)));
+        let tip = crate::ui::TipColors::of(theme);
         let plus = div()
             .id("thread-plus")
+            .tooltip(move |_, cx| tip.view("Add tabs, Library pages or files".into(), cx))
             .relative()
             .children(super::trace("thread-plus".into()))
             .size(px(size::CONTROL - 2.))
@@ -496,32 +508,26 @@ impl ThreadView {
                 }
             }));
         let offer = self.offered.as_ref().filter(|_| !self.started).map(|page| {
+            let tip = crate::ui::TipColors::of(theme);
+            let source = prompt_input::page_tip(&page.title, &page.url);
             div()
                 .id("thread-offered-page")
+                .tooltip(move |_, cx| tip.view(source.clone().into(), cx))
                 .relative()
                 .children(super::trace("thread-offered-page".into()))
-                .ml(px(space::S1))
-                .h(px(size::CONTROL - 6.))
-                .max_w(px(240.))
-                .pl(px(space::S2 - 1.))
-                .pr(px(space::S2 + 1.))
+                .h(px(size::CONTROL))
+                .flex_none()
+                .px(px(space::S2))
                 .flex()
                 .items_center()
                 .gap(px(space::S2 - 2.))
-                .rounded_full()
-                .border_1()
-                .border_color(theme.line)
+                .rounded(px(radius::MEDIUM))
                 .cursor_pointer()
                 .caption()
                 .text_color(theme.ink_2)
                 .hover(|chip| chip.bg(theme.fill_hover))
-                .child(crate::ui::icon(icons::PLUS, theme.ink_3).size(px(size::ICON - 5.)))
-                .child(crate::favicons::render(
-                    page.icon.as_ref(),
-                    crate::favicons::Ground::of(theme),
-                    size::ICON - 2.,
-                ))
-                .child(div().min_w_0().truncate().child(page.title.clone()))
+                .child(crate::ui::icon(icons::TAB_PAGE, theme.accent_ink))
+                .child(div().min_w_0().truncate().child("Add current tab"))
                 .on_click(cx.listener(|this, _, _, cx| this.accept_offer(cx)))
         });
         div()
@@ -534,15 +540,16 @@ impl ThreadView {
             .child(plus)
             .children(offer)
             .child(div().flex_1())
-            .child(self.render_model_chip(cx))
+            .child(self.render_model_chip(compact, cx))
             .child(self.render_send(running, empty, cx))
     }
 
-    fn render_model_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_model_chip(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let open = matches!(self.menu, Some(Menu::Picker(_)));
         let chip = div()
             .id("thread-model-chip")
+            .min_w_0()
             .relative()
             .children(super::trace("thread-model-chip".into()))
             .h(px(size::CONTROL - 2.))
@@ -561,7 +568,9 @@ impl ThreadView {
                 }
             }));
         if self.instances.is_empty() {
-            return chip.child(if self.context.checking_accounts {
+            return chip.child(if compact {
+                "Models"
+            } else if self.context.checking_accounts {
                 "Finding your models…"
             } else {
                 "Connect ChatGPT or Claude"
@@ -576,14 +585,25 @@ impl ThreadView {
             theme.dark,
             size::ICON - 1.,
         ))
-        .child(div().strong().text_color(theme.ink).child(name))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .strong()
+                .text_color(theme.ink)
+                .child(name),
+        )
         .when(
             self.pick.fast && self.pick.choice.provider == "codex",
             |chip| {
                 chip.child(crate::ui::icon(icons::BOLT, theme.accent_ink).size(px(size::ICON - 4.)))
             },
         )
-        .children(effort.map(|effort| div().text_color(theme.ink_3).child(effort)))
+        .children(
+            effort
+                .filter(|_| !compact)
+                .map(|effort| div().text_color(theme.ink_3).child(effort)),
+        )
         .child(crate::ui::icon(icons::CHEVRON_DOWN, theme.ink_3).size(px(size::ICON - 5.)))
     }
 

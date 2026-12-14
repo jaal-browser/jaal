@@ -30,10 +30,31 @@ impl ThreadView {
                     .child(
                         div()
                             .mr(px(space::S8))
-                            .truncate()
-                            .display()
-                            .strong()
-                            .child(title.to_owned()),
+                            .flex()
+                            .items_center()
+                            .gap(px(space::S3))
+                            .child(self.thread_mark(size::CONTROL))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .display()
+                                    .strong()
+                                    .child(title.to_owned()),
+                            )
+                            .when(!tabs.is_empty(), |line| {
+                                let count = match tabs.len() {
+                                    1 => "1 tab".to_owned(),
+                                    n => format!("{n} tabs"),
+                                };
+                                line.child(
+                                    div()
+                                        .flex_none()
+                                        .caption()
+                                        .text_color(self.theme.ink_3)
+                                        .child(count),
+                                )
+                            }),
                     )
                     .when(!tabs.is_empty(), |header| {
                         header.child(
@@ -59,6 +80,8 @@ impl ThreadView {
             Some("Needs you")
         } else if work.paused {
             Some("Yours")
+        } else if work.acting {
+            Some("Working")
         } else {
             None
         };
@@ -89,10 +112,16 @@ impl ThreadView {
                 Ground::of(theme),
                 size::ICON,
             ))
-            .child(div().max_w(px(168.)).truncate().child(work.title.clone()))
-            .when(work.acting && label.is_none(), |link| {
-                link.child(div().size(px(space::S2)).rounded_full().bg(theme.accent))
-            })
+            .child(
+                div()
+                    .max_w(px(168.))
+                    .truncate()
+                    .child(if work.title.is_empty() {
+                        "Untitled tab".into()
+                    } else {
+                        work.title.clone()
+                    }),
+            )
             .when_some(label, |link, text| {
                 link.child(div().badge_text().text_color(theme.accent_ink).child(text))
             })

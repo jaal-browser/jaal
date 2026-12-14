@@ -15,6 +15,34 @@ const PINNED: &str = "https://example.org/";
 const OTHER: &str = "https://example.com/";
 
 #[gpui::test]
+fn closing_a_background_thread_keeps_the_current_conversation(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            let other = crate::ai::Thread {
+                id: "other".into(),
+                ..Default::default()
+            };
+            shell.ai.threads.push(other);
+            shell.selected_thread = Some(crate::ai::Thread {
+                id: "current".into(),
+                ..Default::default()
+            });
+            shell.shelve_thread("other", cx);
+            assert_eq!(shell.selected_thread.as_ref().unwrap().id, "current");
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            assert!(requests.iter().any(|r| r["method"] == "shelve"
+                && r["threadId"] == "other"
+                && r["closed"] == true));
+            drop(requests);
+            shell.shelve_thread("current", cx);
+            assert!(shell.selected_thread.is_none());
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
     let (_mock, window) = browser(cx);
     window
@@ -269,7 +297,9 @@ fn accounts_found_after_a_new_thread_opens_set_its_model(cx: &mut TestAppContext
     assert_eq!(ask["model"], "opus");
 }
 
-fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
+pub(in crate::shell) fn browser(
+    cx: &mut TestAppContext,
+) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {
         crate::bind_keys(cx);

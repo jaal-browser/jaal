@@ -66,7 +66,7 @@ impl CommandBar {
             }
         }
         if self.suggestions.done {
-            self.append_suggestions(chrome);
+            self.results.append_suggestions(chrome);
         }
         self.resize(cx);
         if self.suggestions.done
@@ -85,50 +85,6 @@ impl CommandBar {
                 top.kind, top.title, top.pick, self.completion
             ));
         }
-    }
-
-    pub(super) fn append_suggestions(&mut self, extra: Results) {
-        let library = match self.results.blocks.last() {
-            Some(Block::Library(_)) => self.results.blocks.pop(),
-            _ => None,
-        };
-        let shown: Vec<String> = self
-            .results
-            .blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::TopHit(row) | Block::Row(row) => match &row.lead {
-                    bar_model::Lead::Page { url, .. } => Some(url.clone()),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
-        for block in extra.blocks {
-            if let Block::Row(row) | Block::TopHit(row) = &block
-                && let bar_model::Lead::Page { url, .. } = &row.lead
-                && shown.iter().any(|old| bar_model::same_page(old, url))
-            {
-                continue;
-            }
-            let block = match block {
-                Block::TopHit(row) => Block::Row(row),
-                other => other,
-            };
-            let unique = |pick: &Pick| !self.results.picks().into_iter().any(|old| old == pick);
-            let append = match block {
-                Block::Row(row) | Block::Answer(row) if unique(&row.pick) => Some(Block::Row(row)),
-                Block::Chips(mut chips) => {
-                    chips.retain(|chip| unique(&chip.pick));
-                    (!chips.is_empty()).then_some(Block::Chips(chips))
-                }
-                _ => None,
-            };
-            if let Some(block) = append {
-                self.results.blocks.push(block);
-            }
-        }
-        self.results.blocks.extend(library);
     }
 
     pub(super) fn show_results(&mut self, cx: &mut Context<Self>) {
@@ -172,5 +128,58 @@ impl CommandBar {
         }
         self.reveal_selected();
         self.resize(cx);
+    }
+}
+
+impl Results {
+    pub(super) fn append_suggestions(&mut self, extra: Results) {
+        let library = match self.blocks.last() {
+            Some(Block::Library(_)) => self.blocks.pop(),
+            _ => None,
+        };
+        let shown: Vec<String> = self
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::TopHit(row) | Block::Row(row) => match &row.lead {
+                    bar_model::Lead::Page { url, .. } => Some(url.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        for block in extra.blocks {
+            if let Block::Row(row) | Block::TopHit(row) = &block {
+                // Chrome returns a provider URL for the local query, so
+                // comparing the actions alone would list the search twice.
+                if row.kind == "Search" && self.picks().iter().any(|pick| {
+                    matches!(pick, Pick::Search(query) if query.eq_ignore_ascii_case(&row.title))
+                }) {
+                    continue;
+                }
+                if let bar_model::Lead::Page { url, .. } = &row.lead
+                    && shown.iter().any(|old| bar_model::same_page(old, url))
+                {
+                    continue;
+                }
+            }
+            let block = match block {
+                Block::TopHit(row) => Block::Row(row),
+                other => other,
+            };
+            let unique = |pick: &Pick| !self.picks().into_iter().any(|old| old == pick);
+            let append = match block {
+                Block::Row(row) | Block::Answer(row) if unique(&row.pick) => Some(Block::Row(row)),
+                Block::Chips(mut chips) => {
+                    chips.retain(|chip| unique(&chip.pick));
+                    (!chips.is_empty()).then_some(Block::Chips(chips))
+                }
+                _ => None,
+            };
+            if let Some(block) = append {
+                self.blocks.push(block);
+            }
+        }
+        self.blocks.extend(library);
     }
 }

@@ -633,7 +633,7 @@ impl Shell {
             tab,
             &self.last_find,
             self.theme.clone(),
-            self.page_right(),
+            (self.page_right(), self.agent_bar_room()),
             cx,
         )
         .and_then(|(bar, view)| Hosted::attached(bar, view, cx));

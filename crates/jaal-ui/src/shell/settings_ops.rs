@@ -46,6 +46,10 @@ const SEARCH: &[OptionItem] = &[
 ];
 
 impl Shell {
+    pub(crate) fn transparency_off(&self) -> bool {
+        self.settings.opaque
+    }
+
     pub(super) fn settings_theme(&self, look: &Look) -> Theme {
         Self::theme_with_settings(look, self.dark, &self.settings)
     }

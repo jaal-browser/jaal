@@ -426,10 +426,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu = None;
         let Some(space) = self.layout.space(id).cloned() else {
             return;
         };
+        self.close_menu(cx);
         let shell = cx.entity().downgrade();
         let (system_dark, right, ai) = (self.dark, self.layout.sidebar_right, self.space_ai(id));
         self.space_editor = Some(cx.new(|cx| {
@@ -465,11 +465,8 @@ impl Shell {
     ) {
         self.close_space_editor(cx);
         let height = window.viewport_size().height.into();
-        let sidebar_offset = if self.shared_overlay && self.layout.sidebar_right {
-            (f32::from(window.viewport_size().width) - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
+        let sidebar_offset = self.menu_sidebar_offset(window);
+        self.close_menu(cx);
         let origin = menu::box_origin(
             (
                 f32::from(event.position.x) - sidebar_offset,
@@ -495,6 +492,15 @@ impl Shell {
                 self.apply_layout(cx);
             }
             cx.notify();
+        }
+    }
+
+    fn menu_sidebar_offset(&self, window: &Window) -> f32 {
+        let viewport: f32 = window.viewport_size().width.into();
+        if self.layout.sidebar_right {
+            (viewport - self.sidebar_width() as f32).max(0.)
+        } else {
+            0.
         }
     }
 
@@ -1806,26 +1812,9 @@ impl Shell {
             return;
         }
         menu.sub = index;
-        self.menu_reach = match index.and_then(|index| Some((index, menu.entries.get(index)?))) {
-            Some((index, Entry::Submenu { entries, .. })) => {
-                let height: f32 = window.viewport_size().height.into();
-                let (x, _) = menu::submenu_origin(
-                    menu.origin,
-                    menu::entry_top(&menu.entries, index),
-                    menu::box_height(entries),
-                    height,
-                    right,
-                );
-                // Room for the box and its shadow, beyond the sidebar.
-                let room = 24.;
-                if right {
-                    width + (room - x).max(0.).ceil() as i32
-                } else {
-                    (x + menu::WIDTH + room).ceil() as i32
-                }
-            }
-            _ => 0,
-        };
+        self.menu_reach = menu
+            .submenu(window.viewport_size().height.into(), right)
+            .map_or(0, |submenu| submenu.sidebar_reach(width, right));
         self.apply_layout(cx);
         cx.notify();
     }
@@ -1845,12 +1834,7 @@ impl Shell {
         // Menus are placed in the sidebar's DIPs. With the sidebar on the
         // right, its window reaches left over the page for a submenu, and
         // the sidebar sits at that window's right end.
-        let viewport: f32 = window.viewport_size().width.into();
-        let shift = if self.layout.sidebar_right {
-            (viewport - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
+        let shift = self.menu_sidebar_offset(window);
         let height: f32 = window.viewport_size().height.into();
         let rows = self.menu_rows(&menu.entries, true, cx);
         let main = deferred(
@@ -1878,29 +1862,20 @@ impl Shell {
                 ),
         )
         .with_priority(1);
-        let sub = menu.sub.and_then(|index| match menu.entries.get(index) {
-            Some(Entry::Submenu { entries, .. }) => {
-                let (x, y) = menu::submenu_origin(
-                    menu.origin,
-                    menu::entry_top(&menu.entries, index),
-                    menu::box_height(entries),
-                    height,
-                    self.layout.sidebar_right,
-                );
-                let rows = self.menu_rows(entries, false, cx);
-                Some(
-                    deferred(anchored().position(point(px(x + shift), px(y))).child(
-                        self.menu_box("submenu", rows).with_animation(
-                            ("submenu-in", index),
-                            motion::pop_in(),
-                            |menu, t| menu.opacity(motion::pop(t).clamp(0., 1.)),
-                        ),
-                    ))
-                    .with_priority(2),
-                )
-            }
-            _ => None,
-        });
+        let sub = menu
+            .submenu(height, self.layout.sidebar_right)
+            .map(|submenu| {
+                let (x, y) = submenu.origin;
+                let rows = self.menu_rows(submenu.entries, false, cx);
+                deferred(anchored().position(point(px(x + shift), px(y))).child(
+                    self.menu_box("submenu", rows).with_animation(
+                        ("submenu-in", submenu.index),
+                        motion::pop_in(),
+                        |menu, t| menu.opacity(motion::pop(t).clamp(0., 1.)),
+                    ),
+                ))
+                .with_priority(2)
+            });
         div()
             .children(
                 [
@@ -1915,28 +1890,14 @@ impl Shell {
 
     /// Whether a point (in the sidebar window's DIPs) is on the open submenu.
     fn in_submenu(&self, position: gpui::Point<gpui::Pixels>, window: &Window) -> bool {
-        let Some(menu) = &self.menu else { return false };
-        let Some(index) = menu.sub else { return false };
-        let Some(Entry::Submenu { entries, .. }) = menu.entries.get(index) else {
-            return false;
-        };
         let height: f32 = window.viewport_size().height.into();
-        let viewport: f32 = window.viewport_size().width.into();
-        let shift = if self.layout.sidebar_right {
-            (viewport - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
-        let sub_height = menu::box_height(entries);
-        let (x, y) = menu::submenu_origin(
-            menu.origin,
-            menu::entry_top(&menu.entries, index),
-            sub_height,
-            height,
-            self.layout.sidebar_right,
-        );
-        let (px_, py) = (f32::from(position.x) - shift, f32::from(position.y));
-        px_ >= x && px_ <= x + menu::WIDTH && py >= y && py <= y + sub_height
+        let shift = self.menu_sidebar_offset(window);
+        self.menu
+            .as_ref()
+            .and_then(|menu| menu.submenu(height, self.layout.sidebar_right))
+            .is_some_and(|submenu| {
+                submenu.contains(f32::from(position.x) - shift, position.y.into())
+            })
     }
 
     /// What floats over the sidebar: the site panel, and a menu (which may

@@ -97,6 +97,25 @@ try {
   const sidebar = () => shared ? sharedRegion(main.hwnd, log, "sidebar")!
     : views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
   const px = (v: number) => Math.round(v * scale);
+  const todayFirst = 192;
+  const laterRow = 5 + 3 * 28 + 9;
+  const laterPoint = { x: px(8 + 216 + 100), y: px(todayFirst + laterRow + 28 + 14) };
+  const [clientLeft, clientTop] = ps("client", main.hwnd).split(/\s+/).map(Number);
+  const laterHit = () => {
+    const side = sidebar();
+    return ps("childat", main.hwnd,
+      side.rect.left - clientLeft + laterPoint.x,
+      side.rect.top - clientTop + laterPoint.y).split(/\s+/)[0];
+  };
+  const openLaterMenu = async () => {
+    ps("postright", sidebar().hwnd, px(100), px(todayFirst));
+    await sleep(700);
+    ps("postclick", sidebar().hwnd, px(100), px(todayFirst + laterRow + 14));
+    return await waitFor("the Later submenu over the page", 5_000, () =>
+      (!shared || sharedRegion(main.hwnd, log, "submenu") !== undefined)
+      && laterHit() === sidebar().hwnd,
+    ).catch(() => false);
+  };
 
   // Close example.org's tab.
   const org = await waitFor("example.org's target", 10_000, () =>
@@ -138,6 +157,13 @@ try {
   ps("print", main.hwnd, join(profile, "..", "library.png"));
 
   if (library) {
+    if (!shared) {
+      record("library: the tab's Later submenu sits above the Library",
+        await openLaterMenu(), "checks window order at the submenu's second choice");
+      ps("postkey", sidebar().hwnd, "esc");
+      await waitFor("the sidebar to return to its normal width", 5_000, () =>
+        sidebar().rect.right - sidebar().rect.left < laterPoint.x);
+    }
     ps("postkey", library.hwnd, "esc");
     const closed = await waitFor("the close", 5_000, () => readLog(log).includes("ui: library closed")).catch(() => false);
     const hidden = await waitFor("the Library to leave the page", 5_000, () =>
@@ -150,16 +176,13 @@ try {
   // first, 192 DIPs down), then Later, under Copy link, Pin and Add to
   // favorites and a separator, which opens its times beside the menu; the
   // second is "In 3 hours".
-  const TODAY_FIRST = 192;
-  ps("postright", sidebar().hwnd, px(100), px(TODAY_FIRST));
-  await sleep(700);
-  const laterRow = 5 + 3 * 28 + 9;
-  ps("postclick", sidebar().hwnd, px(100), px(TODAY_FIRST + laterRow + 14));
-  await sleep(700);
+  const submenuHit = await openLaterMenu();
+  record("library: the Later submenu sits above the native web page",
+    submenuHit, "checks window order at the submenu's second choice");
   ps("print", main.hwnd, join(profile, "..", "later-menu.png"));
   // The menu sits 8 DIPs in; its submenu 220 - 4 DIPs right of it, level
   // with the Later row.
-  ps("postclick", sidebar().hwnd, px(8 + 216 + 100), px(TODAY_FIRST + laterRow - 5 + 5 + 28 + 14));
+  if (submenuHit) ps("postclick", sidebar().hwnd, laterPoint.x, laterPoint.y);
   const snoozed = await waitFor("the snooze", 10_000, () =>
     tasks().find((t) => t.how === "snoozed" && t.pages.some((p) => p.url.includes("example.com"))),
   ).catch(() => undefined);
@@ -205,7 +228,7 @@ try {
   for (const url of [hopUrl, fixtureUrl("/verify"), fixtureUrl("/long")]) devToolsHttp(profile, `/json/new?${url}`, "PUT");
   await sleep(4000);
   const deleted = () => [...readLog(log).matchAll(/ui: library deleted a history page: (\S+)/g)].map((match) => match[1]);
-  type Pane = Pick<ChildWindow, "hwnd" | "rect"> & { x?: number; y?: number };
+  type Pane = Pick<ChildWindow, "hwnd" | "rect"> & { x?: number };
   const pickAndDelete = async (library: Pane) => {
     ps("postkey", library.hwnd, "down");
     await sleep(300);
@@ -232,8 +255,13 @@ try {
   // The first row, under the day's header. The pointer on it brings out its
   // buttons, and the last one removes it.
   const titled = await deleteFirstMatch("Designing a calm", async (library) => {
-    const { x: left = 0, y: top = 0 } = library;
-    const y = top + px(151);
+    const { x: left = 0 } = library;
+    // Search wraps below the sections on narrow panels. Its logged center
+    // is in window pixels, including any shared overlay offset.
+    const search = [...readLog(log).matchAll(/ui: library section Search (\d+) (\d+)/g)].at(-1);
+    if (!search) throw new Error("Missing Library search position");
+    // Half the field, bottom padding, day heading, then half a row.
+    const y = Number(search[2]) + px(16 + 8 + 36 + 18);
     ps("postmove", library.hwnd, left + px(160), y);
     await sleep(800);
     ps("print", main.hwnd, join(profile, "..", "history-hover.png"));

@@ -180,7 +180,7 @@ impl CommandBar {
         let theme = &self.theme;
         div()
             .h(px(24.))
-            .flex_none()
+            .min_w_0()
             .px(px(space::S3 - 2.))
             .flex()
             .items_center()
@@ -196,7 +196,7 @@ impl CommandBar {
             } else {
                 gpui::transparent_black().into()
             })
-            .child(chip.text.clone())
+            .child(div().min_w_0().truncate().child(chip.text.clone()))
     }
 
     fn input_lead(&self) -> AnyElement {
@@ -286,6 +286,7 @@ impl CommandBar {
             let enter = picked.as_ref().map(|pick| self.enter_word(pick, kind));
             self.log_controls(&hints, enter.as_deref());
         }
+        let navigation = hints.is_empty() || self.fit.compact();
         div()
             .h(px(FOOTER_HEIGHT as f32))
             .flex_none()
@@ -301,6 +302,20 @@ impl CommandBar {
                     .filter(|_| !self.fit.compact())
                     .map(|(keys, word)| hint(keys, word)),
             )
+            .when(navigation, |footer| {
+                footer
+                    .when(self.results.picks().len() > 1, |row| {
+                        row.child(hint("↑↓", "Move"))
+                    })
+                    .child(hint(
+                        "Esc",
+                        if self.escape_closes() {
+                            "Close"
+                        } else {
+                            "Clear"
+                        },
+                    ))
+            })
     }
 }
 
@@ -419,9 +434,7 @@ impl CommandBar {
                         div()
                             .h(px(1.))
                             .my(px(space::S1))
-                            .mx(px(-LIST_PADDING as f32))
                             .flex_none()
-                            .bg(theme.line)
                             .into_any_element(),
                     );
                     let element = self.render_row(row, false, self.selected == Some(at));
@@ -569,12 +582,12 @@ impl Render for CommandBar {
                             BLUR,
                         ))
                     })
-                    // The glass: a tint over the page the engine blurred, with
-                    // the design's hairline as its edge.
+                    // The sidebar and page have different backdrops. Keep
+                    // their seam from cutting through a narrow composer.
                     .bg(if self.engine.is_mock() || self.fit.over_sidebar {
                         theme.menu
                     } else {
-                        theme.bar_fill()
+                        theme.glass
                     })
                     .border_1()
                     .border_color(theme.glass_edge)
@@ -597,12 +610,15 @@ impl Render for CommandBar {
                             ),
                     )
                     .when(!list.is_empty(), |bar| {
-                        bar.child(div().h(px(1.)).flex_none().bg(theme.line)).child(
+                        bar.child(
                             div()
                                 .id("list")
-                                .h(px(self.list_height() as f32 + 2. * LIST_PADDING as f32))
+                                .h(px(self.list_height() as f32
+                                    + 2. * LIST_PADDING as f32
+                                    + 1.))
                                 .flex_none()
                                 .p(px(LIST_PADDING as f32))
+                                .pt(px(LIST_PADDING as f32 + 1.))
                                 .flex()
                                 .flex_col()
                                 .overflow_y_scroll()
@@ -611,7 +627,6 @@ impl Render for CommandBar {
                         )
                     })
                     .child(div().flex_1())
-                    .child(div().h(px(1.)).flex_none().bg(theme.line))
                     .child(footer),
             )
             .with_animation(

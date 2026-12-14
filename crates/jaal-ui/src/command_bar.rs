@@ -32,7 +32,7 @@ const BAR_RADIUS: f32 = 12.;
 const BLUR: f32 = 28.;
 
 const INPUT_HEIGHT: i32 = 52;
-/// Under a hairline: what Enter and Ctrl+Enter do.
+/// Room for shortcuts without moving the list as the selection changes.
 const FOOTER_HEIGHT: i32 = 32;
 /// Around the list, inside the glass: the rows' selection keeps this much
 /// of the bar's edge, so its radius is the bar's less this.
@@ -220,6 +220,7 @@ impl CommandBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let theme = theme.for_composer();
         let ask = context.ai_available;
         let input = cx.new(|cx| {
             TextInput::new(
@@ -345,7 +346,6 @@ impl CommandBar {
         bar
     }
 
-    /// The list's height as drawn now, while it may still be easing taller.
     fn list_height(&self) -> i32 {
         self.height.shown().min(self.fit.max_list)
     }
@@ -548,7 +548,7 @@ impl CommandBar {
             self.show_local_completion(String::new(), cx);
         } else {
             self.can_promote_chrome = can_promote;
-            self.append_suggestions(results);
+            self.results.append_suggestions(results);
         }
         self.resize(cx);
     }

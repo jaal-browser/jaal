@@ -105,8 +105,7 @@ pub(super) fn view_options(list: i32, fit: Fit) -> ViewOptions {
     }
 }
 
-/// The field, then under a hairline the list in its padding, then under
-/// another the footer, inside the glass's 1 DIP edge.
+/// A pixel of breathing room before the list and footer, inside the edge.
 pub(crate) fn bar_height(list: i32) -> i32 {
     let list = if list == 0 {
         0

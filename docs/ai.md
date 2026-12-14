@@ -95,7 +95,7 @@ Threads get four fields beside what A1 stores: `kind` (`chat` or `outside`), `cl
 - **Same profile.** `@` offers tabs from every space of this profile. An attached Today tab moves under the thread and goes back to its origin when it is detached or the thread closes. Attached pinned tabs and favorites stay where they are and show a linked row under the thread. The user can drag a thread to another space of the same profile.
 - **Another profile.** A thread never reads, opens or moves a tab in another profile. "Continue in Work" in the thread menu starts a new thread there with the prompt and a summary. No tabs, cookies, grants or vault access come along.
 - **What the agent can see.** It can list the titles and addresses of open tabs in its own space. It can read and act only on tabs in its thread. `tabs.attach` on a user's tab nests it under the thread, so the user always sees which tabs an agent can read.
-- **Closing.** Closing a thread sends it to Library › History with an Undo toast. Its agent-opened tabs close with it. Attached tabs return to their origin.
+- **Closing.** The sidebar × closes a thread into Library › History. The chevron only folds its tabs. Closing a running thread interrupts the turn. Remaining tabs in that group move to Today.
 
 ### Outside agents and the Agent profile
 
@@ -227,10 +227,10 @@ Nine fixed tools, plus `run` and `task`. Built-in threads and outside agents get
 
 | Tool | Does | Description budget | Result budget, default and cap |
 |---|---|---:|---:|
-| `tabs` | lists the thread's tabs, and titles and addresses in its space | 60 | 25 per tab, 1,200 |
+| `tabs` | list tabs, attach a space tab or pass `close` with the ID of an idle background tab the current run opened | 60 | 25 per tab, 1,200 |
 | `open` | opens a tab under the thread, or navigates one; returns a snapshot | 60 | 1,500, 4,000 |
 | `snapshot` | the page as lines with refs; `mode`, `within`, `max_bytes` | 150 | 1,500, 4,000 |
-| `act` | a batch of up to 20 actions: click, fill, press, select, scroll, wait | 220 | 500, 1,500 |
+| `act` | a batch of up to 20 actions: click, hover, fill, press, select, scroll, wait, back, forward, and a dialog answer | 220 | 500, 1,500 |
 | `read` | the main content as Markdown, paged with `from` | 80 | 2,000, 4,000 |
 | `find` | text search; up to 10 matches with refs and context | 60 | 300, 600 |
 | `screenshot` | one image, at most 1,024 px on the long edge, only when asked | 60 | one image |
@@ -310,11 +310,11 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four states: the agent driving, the last steps, the user driving, and the live card on the thread page. Screenshots in both themes are in `design/proposals/2026-12-07-ai-v2/shots/`.
 
 - **Sidebar.** The thread row shows the spinner and the step title. The tab being driven shows a small moving mark on its icon. A space with a waiting run gets a dot on its icon.
-- **The agent bar.** A 44 px bar under the page: who works in the tab, the step, Take over and Stop.
+- **The agent bar.** Above the page, select the thread name to return to the conversation. The page title, current step when space allows, Take over and Stop sit beside it. Outside agents have a separate label and no conversation link.
   - It sits outside the page, so it never covers a control the agent or the user needs. A floating pill did, and one that moves out of the way also moves Stop away from where the user reaches for it.
   - The page gets 44 px shorter while the bar shows. The bar stays through a question and a takeover, so the page doesn't resize between actions.
 - **Questions.** An approval or a sign-in opens in the thread, under the step that stopped, and over the tab it is about (decided 2026-12-11). It never takes the prompt box's place. Words typed in the prompt box while it waits mean no, and tell the agent what to do instead. [Mockup](design/2026-12-11/asks.html?state=a-submit).
-- **In the tab.** GPUI draws the bar in the strip under the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
+- **In the tab.** GPUI draws the bar in the strip above the page. The engine draws the glow, cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
   - A 2 px accent edge around the page while an agent holds the lease.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
@@ -322,7 +322,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event, a user-edit event during a pause, and calls to style the overlay, list the person's changes and resume the lease. The [A4c spec](design/2026-12-08/a4c-live-view.md) names them. They take the first free ABI minor on main when the work starts.
+- **Engine addition.** ABI 1.27 adds action and user-edit events, the agent overlay, the paused change list and lease resume. Action events carry the tab, lease epoch, action kind, phase and viewport rectangle. Resume gives the tab a new lease epoch.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets
@@ -523,10 +523,10 @@ Non-UI work merges as small PRs, each with tests that fail without it. UI waits 
 
 | Path | Works | What happens |
 |---|---|---|
-| Fill with the 1Password extension | today | When jaal has no account for the site, the picker offers "Fill with 1Password". jaal opens the extension's own menu, the user picks and unlocks there, and the agent stays paused with the tab sealed. When the form submits, the thread resumes with `signed_in`. No secret passes through jaal. This works for any password manager extension. |
-| 1Password app through its CLI | today, with the 1Password desktop app and CLI integration on | jaal's browser process lists items with `op`, shows them in the picker beside jaal's own, and after approval reads the one login and its one-time code and fills them. 1Password's app asks for Windows Hello itself. The value passes through the browser process and never reaches the agent. |
-| Import | today | Settings › Passwords › Import takes 1Password's export, including one-time-code seeds when the export has them. It is a separate, explicit action. |
-| Partner Agentic Autofill API | dormant until 1Password enables jaal | 1Password 8.12.48's extension has `api.agenticMode.v1` and `api.agenticAutofill.v1` behind its own flags. jaal's side is one engine call, `vault_onepassword(tab, epoch, method, json, reply)`, that runs only those five methods on the extension's service worker and returns status JSON, and a Rust `OnePassword` source in the picker that answers `unavailable` until the engine reports the API. The Rust source is built. It reads `onepassword: true` from the engine's `vault_list_accounts` and, when it's there, hands a site without a saved login to the user instead of answering `no_account`. The engine call isn't built, so no engine reports it, and the five methods wait with it. The `appLink` it returns opens the 1Password app for approval, as Codex does. |
+| Fill with the 1Password extension | Manual | Take over and use the extension yourself if installed. Automatic handoff and resume have not been verified. |
+| 1Password app through its CLI | Planned | The account picker does not query the 1Password CLI. |
+| Import | CSV | The browser check imports a compatible password CSV. A 1Password export and one-time-code seeds still need separate verification. |
+| Partner Agentic Autofill API | Unavailable | The Rust picker checks for `onepassword: true` in `vault_list_accounts` and can hand a site to the user when there is no saved login. The engine does not report support or call the partner API. |
 
 jaal never stores the 1Password account password, never types it, never automates the extension's unlock screen, and never reads 1Password's local database. Aside does all but the last. jaal also never returns a password from Apple Passwords or the OS store to code, as Aside's `applePasswords.getPasswords()` does. Its own teardown advises against copying the unlock automation.
 

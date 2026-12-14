@@ -1,0 +1,481 @@
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 618a67dabc0fdd7cab4aa745b3309fadfea1d4c9..436137021e0d1ab19b5807eb47bb48817508817e 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -485,6 +485,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+   (*s_allowlist)[::prefs::kEnableDoNotTrack] = settings_api::PrefType::kBoolean;
+   (*s_allowlist)[universal_optout::prefs::kUniversalOptOutEnabled] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kHeliumGlobalPrivacyControl] =
++      settings_api::PrefType::kBoolean;
+ 
+   // Sync and personalization page.
+   (*s_allowlist)[::prefs::kSearchSuggestEnabled] =
+diff --git a/chrome/browser/renderer_preferences_util.cc b/chrome/browser/renderer_preferences_util.cc
+index 680a3df2d51cd0e748c2ca2549ad8196afd14dac..f9a21552e94de8afeee03b7a4c78c9f11656e6a6 100644
+--- a/chrome/browser/renderer_preferences_util.cc
++++ b/chrome/browser/renderer_preferences_util.cc
+@@ -155,15 +155,8 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
+   prefs->enable_referrers = pref_service->GetBoolean(prefs::kEnableReferrers);
+   prefs->enable_do_not_track =
+       pref_service->GetBoolean(prefs::kEnableDoNotTrack);
+-  // TODO(crbug.com/40745270): Clean up kGlobalPrivacyControlForce &
+-  // kGlobalPrivacyControlDevToolsOverridest.
+-  if (base::FeatureList::IsEnabled(
+-          universal_optout::features::kUniversalOptOut) &&
+-      base::FeatureList::IsEnabled(
+-          universal_optout::features::kUniversalOptOutSettings)) {
+-    prefs->is_global_privacy_control_setting_enabled = pref_service->GetBoolean(
+-        universal_optout::prefs::kUniversalOptOutEnabled);
+-  }
++  prefs->enable_global_privacy_control =
++      pref_service->GetBoolean(prefs::kHeliumGlobalPrivacyControl);
+   prefs->enable_encrypted_media =
+       pref_service->GetBoolean(prefs::kEnableEncryptedMedia);
+ 
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index 7dd2d386153831639db912c80275278f2fc76b58..b1b35d7d602b2c668dc5bdbcb995cdb0f7468273 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -153,6 +153,7 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(
+       prefs::kEnableDoNotTrack, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
++  registry->RegisterBooleanPref(prefs::kHeliumGlobalPrivacyControl, false);
+ #if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)
+   registry->RegisterBooleanPref(prefs::kPrintPreviewUseSystemDefaultPrinter,
+                                 false);
+diff --git a/chrome/browser/ui/prefs/pref_watcher.cc b/chrome/browser/ui/prefs/pref_watcher.cc
+index 1974afa754a818883e53ea1887a421085ca61723..f97282493bce479a995b4ad9536f630957cb3f00 100644
+--- a/chrome/browser/ui/prefs/pref_watcher.cc
++++ b/chrome/browser/ui/prefs/pref_watcher.cc
+@@ -171,6 +171,8 @@ PrefWatcher::PrefWatcher(Profile* profile) : profile_(profile) {
+ 
+   profile_pref_change_registrar_.Add(prefs::kViewSourceLineWrappingEnabled,
+                                      renderer_callback);
++  profile_pref_change_registrar_.Add(prefs::kHeliumGlobalPrivacyControl,
++                                     renderer_callback);
+ 
+   PrefChangeRegistrar::NamedChangeCallback webkit_callback =
+       base::BindRepeating(&PrefWatcher::OnWebPrefChanged,
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+index e8d473139dba100057050a4296bf93f717148567..36877939fc78bb52bf8026b545c32cbc055cf567 100644
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -897,6 +897,10 @@ inline constexpr char kEnableReferrers[] = "enable_referrers";
+ // Whether to send the DNT header.
+ inline constexpr char kEnableDoNotTrack[] = "enable_do_not_track";
+ 
++// Whether to send the Global Privacy Control signal.
++inline constexpr char kHeliumGlobalPrivacyControl[] =
++    "helium.global_privacy_control";
++
+ // Whether to allow the use of Encrypted Media Extensions (EME), except for the
+ // use of Clear Key key sytems, which is always allowed as required by the spec.
+ // TODO(crbug.com/40549758): This pref was used as a WebPreference which is why
+diff --git a/content/browser/loader/browser_initiated_resource_request.cc b/content/browser/loader/browser_initiated_resource_request.cc
+index 5615000e36d933c318f3fc9e0671df09302742b9..40d75b8e18731d6f6f0931b91e30b2f24708b6d1 100644
+--- a/content/browser/loader/browser_initiated_resource_request.cc
++++ b/content/browser/loader/browser_initiated_resource_request.cc
+@@ -34,8 +34,8 @@ void UpdateAdditionalHeadersForBrowserInitiatedRequest(
+ 
+   // Set the GlobalPrivacyControl header if appropriate.
+   // https://w3c.github.io/gpc/#expression-format
+-  if (blink::IsGlobalPrivacyControlFeatureAndSettingEnabled(
+-          renderer_preferences)) {
++  if (blink::IsGlobalPrivacyControlEnabled(
++          renderer_preferences.enable_global_privacy_control)) {
+     if (should_update_existing_headers) {
+       headers->RemoveHeader(blink::kGlobalPrivacyControlHeader);
+     }
+diff --git a/content/renderer/render_frame_impl.cc b/content/renderer/render_frame_impl.cc
+index 74c20ecf70a1d77100205427db02a9b42637771b..7a342910f0d598fa3e5dadd71946f622adb3dc73 100644
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -4688,8 +4688,10 @@ void RenderFrameImpl::FinalizeRequestInternal(
+     request.SetHttpHeaderField(
+         blink::WebString::FromUtf8(blink::kDoNotTrackHeader), "1");
+   }
+-  if (blink::IsGlobalPrivacyControlFeatureAndSettingEnabled(
+-          GetWebView()->GetRendererPreferences())) {
++  if (blink::IsGlobalPrivacyControlEnabled(
++          GetWebView()
++              ->GetRendererPreferences()
++              .enable_global_privacy_control)) {
+     request.SetHttpHeaderField(
+         blink::WebString::FromUtf8(blink::kGlobalPrivacyControlHeader), "1");
+     blink::MaybeRecordGlobalPrivacyControlSourceMetric(
+@@ -4947,6 +4949,14 @@ void RenderFrameImpl::DidCreateScriptContext(v8::Local<v8::Context> context,
+   v8::MicrotasksScope microtasks(GetAgentGroupScheduler().Isolate(),
+                                  context->GetMicrotaskQueue(),
+                                  v8::MicrotasksScope::kDoNotRunMicrotasks);
++  if (world_id == ISOLATED_WORLD_ID_GLOBAL) {
++    blink::WebV8Features::EnableGlobalPrivacyControl(
++        context, blink::IsGlobalPrivacyControlEnabled(
++                     GetWebView()
++                         ->GetRendererPreferences()
++                         .enable_global_privacy_control));
++  }
++
+   if ((enable_mojo_js_bindings_ ||
+        (enabled_bindings_.Has(BindingsPolicyValue::kMojoWebUi) &&
+         IsMainFrame())) &&
+diff --git a/third_party/blink/common/global_privacy_control/global_privacy_control_util.cc b/third_party/blink/common/global_privacy_control/global_privacy_control_util.cc
+index 01007b64935dff7125daab643fc44379040512a3..186dacc2529f69b58dd43a3c6648eb5a832cee1f 100644
+--- a/third_party/blink/common/global_privacy_control/global_privacy_control_util.cc
++++ b/third_party/blink/common/global_privacy_control/global_privacy_control_util.cc
+@@ -50,4 +50,9 @@ void MaybeRecordGlobalPrivacyControlSourceMetric(
+   }
+ }
+ 
++bool IsGlobalPrivacyControlEnabled(bool profile_preference) {
++  return profile_preference ||
++         base::FeatureList::IsEnabled(features::kGlobalPrivacyControlForce);
++}
++
+ }  // namespace blink
+diff --git a/third_party/blink/common/renderer_preferences/renderer_preferences_mojom_traits.cc b/third_party/blink/common/renderer_preferences/renderer_preferences_mojom_traits.cc
+index 2855559ce5567e3d697ece490b3dc3de0cf18292..ff60f6718910fc138b78dc57eb081d89ab5b2f27 100644
+--- a/third_party/blink/common/renderer_preferences/renderer_preferences_mojom_traits.cc
++++ b/third_party/blink/common/renderer_preferences/renderer_preferences_mojom_traits.cc
+@@ -55,6 +55,7 @@ bool StructTraits<blink::mojom::RendererPreferencesDataView,
+   out->enable_referrers = data.enable_referrers();
+   out->allow_cross_origin_auth_prompt = data.allow_cross_origin_auth_prompt();
+   out->enable_do_not_track = data.enable_do_not_track();
++  out->enable_global_privacy_control = data.enable_global_privacy_control();
+   out->enable_encrypted_media = data.enable_encrypted_media();
+ 
+   if (!data.ReadWebrtcIpHandlingPolicy(&out->webrtc_ip_handling_policy))
+diff --git a/third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h b/third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h
+index add43b921241001e2de4f79af47651f064997b32..1adb5d5d0b2cf1677477546762f9cf3d3c5731d7 100644
+--- a/third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h
++++ b/third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h
+@@ -26,6 +26,11 @@ enum class GPCSignalSourceType {
+ };
+ // LINT.ThenChange(//tools/metrics/histograms/metadata/network/enums.xml:GPCSignalSourceType)
+ 
++// Returns the effective Global Privacy Control state. The profile preference
++// enables GPC for that profile, while the feature remains a process-wide force
++// override used by chrome://flags, command-line configuration, and tests.
++BLINK_COMMON_EXPORT bool IsGlobalPrivacyControlEnabled(bool profile_preference);
++
+ // Returns true if the feature is enabled, but does not depend on the profile
+ // setting (or DevTools setting override). Use this to detect if the API is
+ // available, but not whether to include headers.
+diff --git a/third_party/blink/public/common/renderer_preferences/renderer_preferences.h b/third_party/blink/public/common/renderer_preferences/renderer_preferences.h
+index 1d2053b4ca19df213184f6000e88fd63df5df3a9..86611f789a7a77650e9cf6fb4a5e45d80af29df5 100644
+--- a/third_party/blink/public/common/renderer_preferences/renderer_preferences.h
++++ b/third_party/blink/public/common/renderer_preferences/renderer_preferences.h
+@@ -53,6 +53,7 @@ struct BLINK_COMMON_EXPORT RendererPreferences {
+   bool enable_referrers{true};
+   bool allow_cross_origin_auth_prompt{false};
+   bool enable_do_not_track{false};
++  bool enable_global_privacy_control{false};
+   bool enable_encrypted_media{true};
+ #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || \
+     BUILDFLAG(IS_WIN)
+diff --git a/third_party/blink/public/common/renderer_preferences/renderer_preferences_mojom_traits.h b/third_party/blink/public/common/renderer_preferences/renderer_preferences_mojom_traits.h
+index 34defa989dfe2be7bd35b29aa45744361e0213e9..ba6e923caba5b7b0d1022824f236efdb87452d44 100644
+--- a/third_party/blink/public/common/renderer_preferences/renderer_preferences_mojom_traits.h
++++ b/third_party/blink/public/common/renderer_preferences/renderer_preferences_mojom_traits.h
+@@ -125,6 +125,11 @@ struct BLINK_COMMON_EXPORT
+     return data.enable_do_not_track;
+   }
+ 
++  static const bool& enable_global_privacy_control(
++      const ::blink::RendererPreferences& data) {
++    return data.enable_global_privacy_control;
++  }
++
+   static const bool& enable_encrypted_media(
+       const ::blink::RendererPreferences& data) {
+     return data.enable_encrypted_media;
+diff --git a/third_party/blink/public/mojom/renderer_preferences.mojom b/third_party/blink/public/mojom/renderer_preferences.mojom
+index c147ff6f38d3bd2e5c39d8879f0288e98f47b688..247f21e58b7cdf9d18dca622ee35419208f99448 100644
+--- a/third_party/blink/public/mojom/renderer_preferences.mojom
++++ b/third_party/blink/public/mojom/renderer_preferences.mojom
+@@ -89,6 +89,9 @@ struct RendererPreferences {
+   // Set to true to indicate that the preference to set DNT to 1 is enabled.
+   bool enable_do_not_track = false;
+ 
++  // Set to true to enable the Global Privacy Control signal.
++  bool enable_global_privacy_control = false;
++
+   // Whether to allow the use of Encrypted Media Extensions (EME), except for
+   // the use of Clear Key key system which is always allowed as required by the
+   // spec.
+diff --git a/third_party/blink/public/platform/web_worker_fetch_context.h b/third_party/blink/public/platform/web_worker_fetch_context.h
+index 237899e63e140c5a7d0079b66a2418490b611062..3fa1c3f2342db4c03b85c6dde733319b7056e832 100644
+--- a/third_party/blink/public/platform/web_worker_fetch_context.h
++++ b/third_party/blink/public/platform/web_worker_fetch_context.h
+@@ -146,6 +146,8 @@ class WebWorkerFetchContext : public base::RefCounted<WebWorkerFetchContext> {
+   // Returns the current list of user preferred languages.
+   virtual blink::WebString GetAcceptLanguages() const = 0;
+ 
++  virtual bool GlobalPrivacyControlEnabled() const { return false; }
++
+   // Creates a notifier used to notify loading stats for workers.
+   virtual std::unique_ptr<blink::ResourceLoadInfoNotifierWrapper>
+   CreateResourceLoadInfoNotifierWrapper() {
+diff --git a/third_party/blink/public/web/web_v8_features.h b/third_party/blink/public/web/web_v8_features.h
+index e5993d541af75e30a3250f9db254ed9bd55ffd62..8ead5cf63bb8c36c46990b9d7d9651a0538b3c17 100644
+--- a/third_party/blink/public/web/web_v8_features.h
++++ b/third_party/blink/public/web/web_v8_features.h
+@@ -40,6 +40,8 @@ class BLINK_EXPORT WebV8Features {
+   static void EnableUnboundedElement(v8::Local<v8::Context>,
+                                      bool is_privileged = false);
+ 
++  static void EnableGlobalPrivacyControl(v8::Local<v8::Context>, bool);
++
+   // A static protected memory bool is used to track if MojoJS has been properly
+   // enabled for a render frame in the current process. This method is used to
+   // update that bool, indicating that MojoJS is allowed to be enabled for any
+diff --git a/third_party/blink/renderer/bindings/core/v8/worker_or_worklet_script_controller.cc b/third_party/blink/renderer/bindings/core/v8/worker_or_worklet_script_controller.cc
+index e4cbe33f771c8afe5157388fffc7aaeeb2431f9e..36222905253d82ec76cb870270760c3de89cc1f1 100644
+--- a/third_party/blink/renderer/bindings/core/v8/worker_or_worklet_script_controller.cc
++++ b/third_party/blink/renderer/bindings/core/v8/worker_or_worklet_script_controller.cc
+@@ -35,9 +35,11 @@
+ 
+ #include "base/debug/crash_logging.h"
+ #include "base/notreached.h"
++#include "third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h"
+ #include "third_party/blink/public/mojom/origin_trials/origin_trial_feature.mojom-blink.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_state_impl.h"
++#include "third_party/blink/renderer/core/context_features/context_feature_settings.h"
+ #include "third_party/blink/renderer/core/execution_context/agent.h"
+ #include "third_party/blink/renderer/core/inspector/worker_thread_debugger.h"
+ #include "third_party/blink/renderer/core/origin_trials/origin_trial_context.h"
+@@ -287,6 +289,12 @@ void WorkerOrWorkletScriptController::PrepareForEvaluation() {
+ 
+   v8::HandleScope handle_scope(isolate_);
+ 
++  ContextFeatureSettings::From(
++      global_scope_.Get(),
++      ContextFeatureSettings::CreationMode::kCreateIfNotExists)
++      ->EnableGlobalPrivacyControl(IsGlobalPrivacyControlEnabled(
++          global_scope_->GlobalPrivacyControlEnabled()));
++
+   V8PerContextData* per_context_data = script_state_->PerContextData();
+   std::ignore =
+       per_context_data->ConstructorForType(global_scope_->GetWrapperTypeInfo());
+diff --git a/third_party/blink/renderer/core/context_features/context_feature_settings.h b/third_party/blink/renderer/core/context_features/context_feature_settings.h
+index 731742399ebe81af2969d87aba5300399fbc46b5..22e8a9325592df065f06cf3d015e0368dc308ff1 100644
+--- a/third_party/blink/renderer/core/context_features/context_feature_settings.h
++++ b/third_party/blink/renderer/core/context_features/context_feature_settings.h
+@@ -72,6 +72,14 @@ class CORE_EXPORT ContextFeatureSettings final
+   }
+   bool isUnboundedElementEnabled() const;
+ 
++  // ContextEnabled=GlobalPrivacyControl
++  void EnableGlobalPrivacyControl(bool enable) {
++    enable_global_privacy_control_ = enable;
++  }
++  bool isGlobalPrivacyControlEnabled() const {
++    return enable_global_privacy_control_;
++  }
++
+   void Trace(Visitor*) const override;
+ 
+  private:
+@@ -80,6 +88,7 @@ class CORE_EXPORT ContextFeatureSettings final
+   bool enable_private_aggregation_in_shared_storage_ = false;
+   bool enable_unbounded_element_ = false;
+   bool enable_unbounded_element_privileged_ = false;
++  bool enable_global_privacy_control_ = false;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/exported/web_v8_features.cc b/third_party/blink/renderer/core/exported/web_v8_features.cc
+index b41c870161a06a4c336ff5e34be6b5863324d897..080bb58ee14d1cf360c43fcc81eafa67643d2375 100644
+--- a/third_party/blink/renderer/core/exported/web_v8_features.cc
++++ b/third_party/blink/renderer/core/exported/web_v8_features.cc
+@@ -106,6 +106,18 @@ void WebV8Features::EnableUnboundedElement(v8::Local<v8::Context> context,
+       ->EnableUnboundedElement(is_privileged);
+ }
+ 
++// static
++void WebV8Features::EnableGlobalPrivacyControl(v8::Local<v8::Context> context,
++                                               bool enable) {
++  v8::Isolate* isolate = v8::Isolate::GetCurrent();
++  ScriptState* script_state = ScriptState::From(isolate, context);
++  DCHECK(script_state->World().IsMainWorld());
++  ContextFeatureSettings::From(
++      ExecutionContext::From(script_state),
++      ContextFeatureSettings::CreationMode::kCreateIfNotExists)
++      ->EnableGlobalPrivacyControl(enable);
++}
++
+ // static
+ void WebV8Features::AllowMojoJSPerContextForProcess() {
+   blink::AllowMojoJSPerContextForProcess();
+diff --git a/third_party/blink/renderer/core/frame/local_frame_client.h b/third_party/blink/renderer/core/frame/local_frame_client.h
+index 3634dd06b9ba1ebc3d621597f84063eed3775473..a5d5c099b4b7ea1567a56698a1ac7c3952e6cc4d 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_client.h
++++ b/third_party/blink/renderer/core/frame/local_frame_client.h
+@@ -285,6 +285,7 @@ class CORE_EXPORT LocalFrameClient : public FrameClient {
+   virtual std::optional<blink::UserAgentMetadata> UserAgentMetadata() = 0;
+ 
+   virtual String DoNotTrackValue() = 0;
++  virtual bool GlobalPrivacyControlEnabled() { return false; }
+ 
+   virtual void TransitionToCommittedForNewPage() = 0;
+ 
+diff --git a/third_party/blink/renderer/core/frame/local_frame_client_impl.cc b/third_party/blink/renderer/core/frame/local_frame_client_impl.cc
+index 92e0ad7d40bbb43df320ddb48344817760d281ca..823bafe773f425251cc3f643397943b8cbcc1d44 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_client_impl.cc
++++ b/third_party/blink/renderer/core/frame/local_frame_client_impl.cc
+@@ -992,6 +992,11 @@ String LocalFrameClientImpl::DoNotTrackValue() {
+   return String();
+ }
+ 
++bool LocalFrameClientImpl::GlobalPrivacyControlEnabled() {
++  const auto& prefs = web_frame_->View()->GetRendererPreferences();
++  return prefs.enable_global_privacy_control;
++}
++
+ // Called when the FrameLoader goes into a state in which a new page load
+ // will occur.
+ void LocalFrameClientImpl::TransitionToCommittedForNewPage() {
+diff --git a/third_party/blink/renderer/core/frame/local_frame_client_impl.h b/third_party/blink/renderer/core/frame/local_frame_client_impl.h
+index b28ff834acef940fd64f6b45d819dc25f61bc86d..6631e15ff52f3b6a9b0b297fe41a1a75e9fba441 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_client_impl.h
++++ b/third_party/blink/renderer/core/frame/local_frame_client_impl.h
+@@ -196,6 +196,7 @@ class CORE_EXPORT LocalFrameClientImpl final : public LocalFrameClient {
+   String UserAgent() override;
+   std::optional<blink::UserAgentMetadata> UserAgentMetadata() override;
+   String DoNotTrackValue() override;
++  bool GlobalPrivacyControlEnabled() override;
+   void TransitionToCommittedForNewPage() override;
+   LocalFrame* CreateFrame(const AtomicString& name,
+                           HTMLFrameOwnerElement*) override;
+diff --git a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
+index 7958f89608d287013be6de2d719701a3f05cf21c..db815955f6570d90f27eb9517c6d5c2d1fe8ca79 100644
+--- a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
+@@ -385,6 +385,11 @@ void WorkerOrWorkletGlobalScope::InitializeWebFetchContextIfNeeded() {
+   }
+ }
+ 
++bool WorkerOrWorkletGlobalScope::GlobalPrivacyControlEnabled() const {
++  return web_worker_fetch_context_ &&
++         web_worker_fetch_context_->GlobalPrivacyControlEnabled();
++}
++
+ ResourceFetcher* WorkerOrWorkletGlobalScope::Fetcher() {
+   DCHECK(IsContextThread());
+   // Worklets don't support subresource fetch.
+diff --git a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
+index c8f9b13292a4c6c590f32906b64c201f50324d5f..9a09164cb57431f7fe43fe0f85ba262924af7409 100644
+--- a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
++++ b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
+@@ -130,6 +130,8 @@ class CORE_EXPORT WorkerOrWorkletGlobalScope
+   // Returns nullptr if this global scope is a WorkletGlobalScope
+   virtual WorkerNavigator* navigator() const { return nullptr; }
+ 
++  bool GlobalPrivacyControlEnabled() const;
++
+   // Returns the resource fetcher for subresources (a.k.a. inside settings
+   // resource fetcher). See core/workers/README.md for details.
+   ResourceFetcher* Fetcher() override;
+diff --git a/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.cc b/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.cc
+index a6d1fb8ca95c1dd0e28837bea56b49a8b4897e2b..e64ae2c3f10da7c8d54dbd3391c53519a509514b 100644
+--- a/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.cc
++++ b/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.cc
+@@ -16,16 +16,16 @@ namespace blink {
+ namespace NavigatorGlobalPrivacyControl {
+ 
+ bool globalPrivacyControl(NavigatorBase& navigator) {
+-  if (navigator.DomWindow()) {
+-    return IsGlobalPrivacyControlFeatureAndSettingEnabled(
+-        navigator.DomWindow()->GetFrame()->GetPage()->GetRendererPreferences());
+-  } else if (WorkerOrWorkletGlobalScope* worker_scope =
+-                 DynamicTo<WorkerOrWorkletGlobalScope>(
+-                     navigator.GetExecutionContext())) {
+-    return IsGlobalPrivacyControlFeatureAndSettingEnabled(
+-        worker_scope->GetRendererPreferences());
++  ExecutionContext* context = navigator.GetExecutionContext();
++  if (auto* window = DynamicTo<LocalDOMWindow>(context)) {
++    LocalFrame* frame = window->GetFrame();
++    return IsGlobalPrivacyControlEnabled(
++        frame && frame->Client()->GlobalPrivacyControlEnabled());
+   }
+-  return false;
++
++  auto* worker_scope = DynamicTo<WorkerOrWorkletGlobalScope>(context);
++  return IsGlobalPrivacyControlEnabled(
++      worker_scope && worker_scope->GlobalPrivacyControlEnabled());
+ }
+ 
+ }  // namespace NavigatorGlobalPrivacyControl
+diff --git a/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.idl b/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.idl
+index 48094caac0c53d0771da26fb8252b1234d42aad2..18826be54db7d6f7f2e2041fa12fcdbebf0559f1 100644
+--- a/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.idl
++++ b/third_party/blink/renderer/modules/global_privacy_control/navigator_global_privacy_control.idl
+@@ -3,8 +3,8 @@
+ // found in the LICENSE file.
+ 
+ [
+-    ImplementedAs=NavigatorGlobalPrivacyControl,
+-    RuntimeEnabled=GlobalPrivacyControl
++    ContextEnabled=GlobalPrivacyControl,
++    ImplementedAs=NavigatorGlobalPrivacyControl
+ ] interface mixin NavigatorGlobalPrivacyControl {
+     [Measure] readonly attribute boolean globalPrivacyControl;
+ };
+diff --git a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
+index 3bf5b57f3977cc996984589ffe42185b6875e068..5423a60eca861cfb3c8a6c77bb5e3290579e9a2d 100644
+--- a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
++++ b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.cc
+@@ -153,7 +153,8 @@ void WebServiceWorkerFetchContextImpl::FinalizeRequest(WebURLRequest& request) {
+   if (renderer_preferences_.enable_do_not_track) {
+     request.SetHttpHeaderField(WebString::FromUtf8(kDoNotTrackHeader), "1");
+   }
+-  if (IsGlobalPrivacyControlFeatureAndSettingEnabled(renderer_preferences_)) {
++  if (IsGlobalPrivacyControlEnabled(
++          renderer_preferences_.enable_global_privacy_control)) {
+     request.SetHttpHeaderField(WebString::FromUtf8(kGlobalPrivacyControlHeader),
+                                "1");
+     blink::MaybeRecordGlobalPrivacyControlSourceMetric(
+diff --git a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.h b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.h
+index a1f768085e744cc5dcad3eedd9f33f8a51221a33..45c36239601e56622f95f409b3ef45936b398825 100644
+--- a/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.h
++++ b/third_party/blink/renderer/modules/service_worker/web_service_worker_fetch_context_impl.h
+@@ -77,6 +77,9 @@ class BLINK_EXPORT WebServiceWorkerFetchContextImpl final
+   std::unique_ptr<WebSocketHandshakeThrottle> CreateWebSocketHandshakeThrottle(
+       scoped_refptr<base::SingleThreadTaskRunner> task_runner) override;
+   WebString GetAcceptLanguages() const override;
++  bool GlobalPrivacyControlEnabled() const override {
++    return renderer_preferences_.enable_global_privacy_control;
++  }
+ 
+   // mojom::blink::SubresourceLoaderUpdater implementation:
+   void UpdateSubresourceLoaderFactories(
+diff --git a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
+index 8b4b06f1ebe71528f3b224e7ef5d96150091b6d3..427334f639418af593224edea1c28b18d3ab147e 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.cc
+@@ -380,7 +380,8 @@ void DedicatedOrSharedWorkerGlobalScopeContextImpl::FinalizeRequest(
+   if (renderer_preferences_.enable_do_not_track) {
+     request.SetHttpHeaderField(WebString::FromUtf8(kDoNotTrackHeader), "1");
+   }
+-  if (IsGlobalPrivacyControlFeatureAndSettingEnabled(renderer_preferences_)) {
++  if (IsGlobalPrivacyControlEnabled(
++          renderer_preferences_.enable_global_privacy_control)) {
+     request.SetHttpHeaderField(WebString::FromUtf8(kGlobalPrivacyControlHeader),
+                                "1");
+     blink::MaybeRecordGlobalPrivacyControlSourceMetric(
+diff --git a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.h b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.h
+index 008b896b618c926c2ef89d56460cc3a8ace49494..500d07e125cf453f6674e1a52b98eb05e11da76d 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.h
++++ b/third_party/blink/renderer/platform/loader/fetch/url_loader/dedicated_or_shared_worker_global_scope_context_impl.h
+@@ -156,6 +156,9 @@ class BLINK_PLATFORM_EXPORT DedicatedOrSharedWorkerGlobalScopeContextImpl final
+   void set_container_is_shared_worker(bool is_sharedworker) override;
+ 
+   WebString GetAcceptLanguages() const override;
++  bool GlobalPrivacyControlEnabled() const override {
++    return renderer_preferences_.enable_global_privacy_control;
++  }
+ 
+   std::unique_ptr<ResourceLoadInfoNotifierWrapper>
+   CreateResourceLoadInfoNotifierWrapper() override;

@@ -1,8 +1,12 @@
 #include "jaal/vault.h"
 
+#include <algorithm>
+#include <initializer_list>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/barrier_closure.h"
 #include "base/json/json_writer.h"
@@ -18,6 +22,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/autofill/core/common/form_field_data.h"
+#include "components/back_forward_cache/back_forward_cache_disable.h"
 #include "components/device_reauth/device_authenticator.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/password_manager/content/browser/content_password_manager_driver.h"
@@ -32,6 +37,7 @@
 #include "components/password_manager/core/browser/password_store/password_store_consumer.h"
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/password_manager/core/browser/password_store/stored_credential.h"
+#include "content/public/browser/back_forward_cache.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/sha2.h"
@@ -458,6 +464,15 @@ void VaultTab::Seal(bool sealed) {
     return;
   }
   sealed_ = sealed;
+  if (sealed) {
+    // Back would restore the filled page from the back/forward cache, and
+    // PrimaryPageChanged unseals on the way back. Without the cache, Back
+    // loads the form again, empty.
+    content::BackForwardCache::DisableForRenderFrameHost(
+        web_contents()->GetPrimaryMainFrame(),
+        back_forward_cache::DisabledReason(
+            back_forward_cache::DisabledReasonId::kUnknown, "jaal vault fill"));
+  }
   if (seal_event_) {
     seal_event_.Run(sealed);
   }
@@ -481,9 +496,76 @@ void VaultTab::WebContentsDestroyed() {
   Answer("needs_user");
 }
 
+namespace {
+
+// A name's lowercase ASCII words, so "pin" doesn't match "Shipping". A
+// capital after a lowercase letter starts a word ("otpCode"), and trailing
+// digits go ("Password2").
+std::vector<std::string> NameWords(std::string_view name) {
+  std::vector<std::string> words;
+  std::string word;
+  char previous = 0;
+  const auto end_word = [&] {
+    const size_t letters = word.find_last_not_of("0123456789");
+    if (letters != std::string::npos && base::IsAsciiAlpha(word[letters])) {
+      word.resize(letters + 1);
+    }
+    words.push_back(std::move(word));
+    word.clear();
+  };
+  for (size_t i = 0; i < name.size(); ++i) {
+    const char c = name[i];
+    const char next = i + 1 < name.size() ? name[i + 1] : 0;
+    // "otpCode", and "OTPCode" before the "C" that starts a lowercase run.
+    if (!word.empty() && base::IsAsciiUpper(c) &&
+        (base::IsAsciiLower(previous) ||
+         (base::IsAsciiUpper(previous) && base::IsAsciiLower(next)))) {
+      end_word();
+    }
+    previous = c;
+    if (base::IsAsciiAlpha(c) || base::IsAsciiDigit(c)) {
+      word += base::ToLowerASCII(c);
+    } else if (!word.empty()) {
+      end_word();
+    }
+  }
+  if (!word.empty()) {
+    end_word();
+  }
+  return words;
+}
+
+// 13 to 19 digits, spaces or dashes between, passing the Luhn check, as a
+// card number does.
+bool LooksLikeCardNumber(std::string_view value) {
+  int sum = 0;
+  int digits = 0;
+  for (auto it = value.rbegin(); it != value.rend(); ++it) {
+    if (*it == ' ' || *it == '-') {
+      continue;
+    }
+    if (!base::IsAsciiDigit(*it)) {
+      return false;
+    }
+    int digit = *it - '0';
+    if (digits++ % 2 == 1) {
+      digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    }
+    sum += digit;
+  }
+  return digits >= 13 && digits <= 19 && sum % 10 == 0;
+}
+
+}  // namespace
+
+bool IsTextFieldRole(std::string_view role) {
+  return role == "textbox" || role == "searchbox" || role == "spinbutton" ||
+         role == "combobox";
+}
+
 bool IsSecretField(const base::DictValue& node) {
   const std::string* role = node.FindString("role");
-  if (!role || (*role != "textbox" && *role != "searchbox")) {
+  if (!role || !IsTextFieldRole(*role)) {
     return false;
   }
   const std::string* value = node.FindString("value");
@@ -492,14 +574,33 @@ bool IsSecretField(const base::DictValue& node) {
     return true;
   }
   const std::string* name = node.FindString("name");
-  const std::string lower = name ? base::ToLowerASCII(*name) : std::string();
-  for (const char* word : {"password", "passcode", "one-time", "otp",
-                           "verification code", "security code", "pin"}) {
-    if (lower.find(word) != std::string::npos) {
+  const std::vector<std::string> words =
+      NameWords(name ? *name : std::string_view());
+  const auto has = [&words](std::initializer_list<std::string_view> phrase) {
+    return std::ranges::search(words, phrase).begin() != words.end();
+  };
+  for (const std::string_view word :
+       {"password", "passwords", "passcode", "otp", "pin", "2fa", "mfa", "cvc",
+        "cvv", "csc"}) {
+    if (has({word})) {
       return true;
     }
   }
-  return false;
+  // "One-time login code" yes, "One-time donation" no.
+  if ((has({"one", "time"}) &&
+       (has({"code"}) || has({"password"}) || has({"passcode"}))) ||
+      has({"verification", "code"}) ||
+      has({"security", "code"}) || has({"card", "number"})) {
+    return true;
+  }
+  // Usernames, emails and phone numbers stay readable.
+  for (const std::string_view word :
+       {"user", "username", "email", "phone", "mobile", "tel"}) {
+    if (has({word})) {
+      return false;
+    }
+  }
+  return value && LooksLikeCardNumber(*value);
 }
 
 bool VaultLocked(Profile* profile) {

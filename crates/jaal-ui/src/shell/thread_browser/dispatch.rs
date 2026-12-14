@@ -1,6 +1,29 @@
 use super::*;
 
 impl Shell {
+    fn list_browser_tabs(&self, run: &str, space: u64) -> Value {
+        let tabs: Vec<_> = self
+            .tabs()
+            .iter()
+            .filter(|row| {
+                self.places
+                    .get(&row.tab)
+                    .and_then(|place| self.space_of(*place))
+                    == Some(space)
+            })
+            .map(|row| {
+                let owned = self
+                    .thread_browser
+                    .tabs
+                    .get(&row.tab)
+                    .filter(|tab| tab.run == run);
+                json!({"spaceTab": space_tab_id(row.tab), "tab": owned.map(|tab| &tab.id),
+                "title": row.title.to_string(), "url": row.url})
+            })
+            .collect();
+        json!(tabs)
+    }
+
     pub(in crate::shell) fn browser_tool(
         &mut self,
         run_id: &str,
@@ -40,14 +63,8 @@ impl Shell {
         }
         match method {
             Some("tabs") => {
-                if outside.is_some() {
-                    self.browser_reply(&frame, self.outside_tab_list(run_id, call));
-                } else if let Some(attach) = call["attach"].as_str() {
-                    let result = self.attach_browser_tab(run_id, &thread, space, attach);
-                    self.browser_reply(&frame, result);
-                } else {
-                    self.browser_reply(&frame, Ok(self.list_browser_tabs(run_id, space)));
-                }
+                let result = self.manage_tabs(run_id, call);
+                self.browser_reply(&frame, result);
             }
             Some("open") => match self.open_browser_tab(run_id, &thread, space, outside, call) {
                 Ok(tab) => {
@@ -59,8 +76,8 @@ impl Shell {
                 Err(error) => self.browser_reply(&frame, Err(error)),
             },
             Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in" | "list_accounts"
-                | "request_takeover",
+                "snapshot" | "act" | "navigate" | "screenshot" | "read" | "find" | "sign_in"
+                | "list_accounts" | "request_takeover",
             ) => {
                 let tab_id = call["tab"].as_str();
                 if let Some((&tab, owned)) = self
@@ -106,8 +123,53 @@ impl Shell {
         cx.notify();
     }
 
+    fn manage_tabs(&mut self, id: &str, call: &Value) -> Result<Value, String> {
+        let run = self.thread_browser.runs.get(id).ok_or(BLOCKED)?;
+        if run.outside.is_some() {
+            return self.outside_tab_list(id, call);
+        }
+        if let Some(tab) = call["close"].as_str() {
+            return self.close_finished_tab(id, tab);
+        }
+        if let Some(attach) = call["attach"].as_str() {
+            let thread = run.thread.clone();
+            return self.attach_browser_tab(id, &thread, run.space, attach);
+        }
+        Ok(self.list_browser_tabs(id, run.space))
+    }
+
+    pub(super) fn close_finished_tab(&mut self, run: &str, id: &str) -> Result<Value, String> {
+        let (&tab, owned) = self
+            .thread_browser
+            .tabs
+            .iter()
+            .find(|(_, item)| item.run == run && item.id == id)
+            .ok_or(BLOCKED)?;
+        // The first tool call can beat the sidebar's refresh of new threads.
+        let session = self.thread_browser.runs.get(run).ok_or(BLOCKED)?;
+        let place = popups::thread_place(&session.thread, session.space).ok_or(BLOCKED)?;
+        if !owned.disposable
+            || self.active == Some(tab)
+            || self.places.get(&tab) != Some(&place)
+            || !owned.ready()
+            || owned.result.is_some()
+            || !owned.queue.is_empty()
+        {
+            return Err(BLOCKED.into());
+        }
+        self.engine
+            .close_tab(tab)
+            .map_err(|error| error.to_string())?;
+        // Chromium can defer or cancel the close for beforeunload. Keep the
+        // guard in place until TabRemoved and never retry a cancelled close.
+        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
+            owned.disposable = false;
+        }
+        Ok(json!({"closeRequested": true}))
+    }
+
     fn outside_tab_list(&self, run: &str, call: &Value) -> Result<Value, String> {
-        if call["attach"].is_string() {
+        if call["attach"].is_string() || call["close"].is_string() {
             return Err(BLOCKED.into());
         }
         let tabs: Vec<_> = self

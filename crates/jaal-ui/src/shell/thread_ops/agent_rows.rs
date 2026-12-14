@@ -261,6 +261,12 @@ impl Shell {
             .as_ref()
             .is_some_and(|selected| selected.id == id);
         let status = self.status_mark(&id);
+        let close = id.clone();
+        let hint = if status.is_some() {
+            "Stop and close thread"
+        } else {
+            "Close thread"
+        };
         let (raised, shadow, hover) = (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
         div()
             .id(SharedString::from(format!("ai-thread-row-{id}")))
@@ -268,10 +274,11 @@ impl Shell {
             .relative()
             .h(px(ROW))
             .flex_none()
-            .px(px(9.))
+            .pl(px(space::S2))
+            .pr(px(space::S1))
             .flex()
             .items_center()
-            .gap(px(9.))
+            .gap(px(space::S1))
             .rounded(px(10.))
             .body()
             .text_color(theme.ink)
@@ -279,7 +286,11 @@ impl Shell {
             .when(!selected, |row| row.hover(move |row| row.bg(hover)))
             .children(fixture_target("thread"))
             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-            .child(crate::agent_bar::mark(&thread.provider, theme))
+            .child(
+                div()
+                    .mr(px(space::S1))
+                    .child(crate::agent_bar::mark(&thread.provider, theme)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -292,6 +303,25 @@ impl Shell {
             .when(tabs > 0, |row| {
                 row.child(self.thread_tabs_toggle(&id, tabs, collapsed, cx))
             })
+            .child(
+                div()
+                    .flex_none()
+                    .when(!selected, |slot| {
+                        slot.opacity(0.)
+                            .group_hover(THREAD_ROW, |slot| slot.opacity(1.))
+                    })
+                    .child(
+                        ui::IconButton::new(
+                            SharedString::from(format!("close-thread-{close}")),
+                            icons::CLOSE,
+                            hint,
+                            theme,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.shelve_thread(&close, cx)),
+                        ),
+                    ),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
     }
 
@@ -368,7 +398,8 @@ impl Shell {
 
 impl Shell {
     pub(in crate::shell) fn browser_thread_tabs(&self, thread: &str) -> Vec<TabWork> {
-        self.thread_browser
+        let mut tabs: Vec<_> = self
+            .thread_browser
             .tabs
             .iter()
             .filter_map(|(&tab, owned)| {
@@ -400,6 +431,7 @@ impl Shell {
                     icon: row
                         .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()))
                         .or_else(|| page.and_then(|(url, _)| self.favicons.image(url))),
+                    acting: owned.active.is_some(),
                     paused: owned.paused,
                     picture: owned
                         .approvals
@@ -409,7 +441,13 @@ impl Shell {
                     sign_in: owned.sign_in.clone(),
                 })
             })
-            .collect()
+            .collect();
+        // Keep the thread page, the sidebar and the approval queue in lockstep.
+        tabs.sort_by_key(|work| {
+            let place = self.strip.iter().position(|tab| *tab == work.tab);
+            (place.unwrap_or(usize::MAX), tab_element_id(work.tab))
+        });
+        tabs
     }
 
     /// The sites open in a thread's tabs, which decide the skills limited to
@@ -440,20 +478,15 @@ impl Shell {
         hosts
     }
 
-    /// The agent's tabs in the sidebar's tab order.
     fn agent_tab_rows(&self, thread: &Thread, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut tabs = self.browser_thread_tabs(&thread.id);
-        tabs.sort_by_key(|work| {
-            let place = self.strip.iter().position(|tab| *tab == work.tab);
-            (place.unwrap_or(usize::MAX), tab_element_id(work.tab))
-        });
+        let tabs = self.browser_thread_tabs(&thread.id);
         let here = self.agent_here(&thread.id, &tabs);
         let railed = thread.provider != "outside";
         let who: SharedString = self.model_short_name(thread).into();
         tabs.into_iter()
             .map(|work| {
                 // An outside session's plate already says whose tabs they are.
-                let who = (railed && here == Some(work.tab)).then(|| who.clone());
+                let who = (railed && (work.acting || here == Some(work.tab))).then(|| who.clone());
                 self.agent_tab_row(&thread.id, work, who, railed, cx)
             })
             .collect()
@@ -464,12 +497,7 @@ impl Shell {
     fn agent_here(&self, thread: &str, tabs: &[TabWork]) -> Option<Tab> {
         let acting = tabs
             .iter()
-            .find(|work| {
-                self.thread_browser
-                    .tabs
-                    .get(&work.tab)
-                    .is_some_and(|owned| owned.active.is_some())
-            })
+            .find(|work| work.acting && !work.paused)
             .map(|work| work.tab);
         let mut here = self.drag.thread_groups.here.borrow_mut();
         if let Some(tab) = acting {

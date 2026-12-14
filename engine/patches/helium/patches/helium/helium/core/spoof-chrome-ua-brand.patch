@@ -1,0 +1,23 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index f4b34544532cca70a727465b0447987fceca8571..bcfd3ff36cfa71a48775d430d4eec44fba359049 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -162,17 +162,12 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+   int major_version_number;
+   bool parse_result = base::StringToInt(major_version, &major_version_number);
+   DCHECK(parse_result);
+-  std::optional<std::string> brand;
+-#if !BUILDFLAG(CHROMIUM_BRANDING)
+-  brand = version_info::GetProductName();
+-#endif
+-
+   std::string brand_version =
+       output_version_type == blink::UserAgentBrandVersionType::kFullVersion
+           ? full_version
+           : major_version;
+ 
+-  return GenerateBrandVersionList(major_version_number, brand, brand_version,
++  return GenerateBrandVersionList(major_version_number, "Google Chrome", brand_version,
+                                   output_version_type,
+                                   additional_brand_version);
+ }

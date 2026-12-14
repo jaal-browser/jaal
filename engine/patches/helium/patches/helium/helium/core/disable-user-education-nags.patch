@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/user_education/user_education_service_factory.cc b/chrome/browser/user_education/user_education_service_factory.cc
+index 41d1ff9404ff663a932bea4a658ec76a43e69941..45b4ebe1f59ec32397aa5c1e8500c298481c8dc3 100644
+--- a/chrome/browser/user_education/user_education_service_factory.cc
++++ b/chrome/browser/user_education/user_education_service_factory.cc
+@@ -122,9 +122,7 @@ bool UserEducationServiceFactory::ProfileAllowsUserEducation(Profile* profile) {
+   // In order to do user education, the browser must have a UI and not be an
+   // "off-the-record" or in a demo or guest mode.
+ 
+-  if (profile->IsPrimaryOTRProfileWithRegularParent() ||
+-      profile->IsGuestSession() || profiles::IsDemoSession() ||
+-      profiles::IsChromeAppKioskSession()) {
++  if ((true)) {
+     return false;
+   }
+ 
+diff --git a/components/user_education/common/tutorial/tutorial_registry.cc b/components/user_education/common/tutorial/tutorial_registry.cc
+index 1748836e0a8199754650a8efde5c0bcfce171d92..b9ac7eb0c42dce20b9cd1b47e36f35ac2c72eb8a 100644
+--- a/components/user_education/common/tutorial/tutorial_registry.cc
++++ b/components/user_education/common/tutorial/tutorial_registry.cc
+@@ -25,7 +25,6 @@ bool TutorialRegistry::IsTutorialRegistered(TutorialIdentifier id) const {
+ 
+ const TutorialDescription* TutorialRegistry::GetTutorialDescription(
+     TutorialIdentifier id) const {
+-  DCHECK(tutorial_registry_.size() > 0);
+   auto pair = tutorial_registry_.find(id);
+   if (pair == tutorial_registry_.end()) {
+     return nullptr;

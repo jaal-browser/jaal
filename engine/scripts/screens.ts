@@ -45,6 +45,7 @@ import {
   waitFor,
   barFit,
   barWindowWidth,
+  typeAsk,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -56,8 +57,6 @@ const OUT = resolve(arg("--out") ?? join(REPO, "target", "screens"));
 const SECTIONS = process.argv.includes("--sections");
 const COMPOSER = process.argv.includes("--composer");
 const THREAD = process.argv.includes("--thread");
-// The thread's question. The composer lists Ask second for it, after the
-// search, as check-ai-thread.ts relies on.
 const QUESTION = "Compare Vercel and Cloudflare pricing for a small app";
 const SIDECAR = process.env.JAAL_AI_EXECUTABLE ?? join(REPO, "target", "screens-ai", "jaal-ai.exe");
 
@@ -407,16 +406,7 @@ async function thread(
   await waitFor("the composer", 5_000, () => since().includes("ui: command bar opened"));
   const bar = await waitFor("the composer's window", 5_000, () =>
     views().find((v) => Math.abs(v.rect.right - v.rect.left - px(barWindowWidth(log, 1))) < 4));
-  ps("postchars", bar.hwnd, QUESTION);
-  // A question ranks Ask first and stays local; anything else waits for
-  // Chrome's rows, with Ask second.
-  const askFirst = `ui: composer local Ask "${QUESTION}"`;
-  await waitFor("results for the question", 15_000, () =>
-    since().includes(askFirst) || since().includes(`ui: suggestions for "${QUESTION}"`));
-  if (!since().includes(askFirst)) {
-    ps("postkey", bar.hwnd, "down");
-    await sleep(300);
-  }
+  await typeAsk(bar.hwnd, log, QUESTION);
   ps("postkey", bar.hwnd, "enter");
   await waitFor("the thread page", 8_000, () => since().includes("ui: AI thread page opened"));
   await waitFor("a step running", 20_000, () => /ui: AI thread steps [2-9]/.test(since()));

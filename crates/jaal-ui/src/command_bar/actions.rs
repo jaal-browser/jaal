@@ -40,6 +40,14 @@ impl CommandBar {
         cx: &mut Context<Self>,
     ) -> bool {
         match key.code {
+            9 if !key.ctrl && !key.alt && !key.meta => {
+                if key.shift {
+                    self.accept_completion(cx);
+                } else {
+                    self.on_tab(cx);
+                }
+                false
+            }
             13 => {
                 let disposition = if key.ctrl {
                     Disposition::Ask
@@ -92,7 +100,7 @@ impl CommandBar {
     pub(super) fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
-        let typed = (!self.commands_mode && !self.original_address_selected)
+        let typed = (!self.asking && !self.commands_mode && !self.original_address_selected)
             .then(|| self.typed.trim().to_owned())
             .filter(|typed| !typed.is_empty());
         let mode = self.context.mode;

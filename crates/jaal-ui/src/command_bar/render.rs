@@ -8,9 +8,9 @@ use gpui::{AnimationExt, AnyElement, Context, Window, div, prelude::*, px, svg};
 use jaal_engine::Tab;
 
 use super::{
-    AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, CommandBar, Disposition,
-    FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, OpenInBackground, OpenInNewTab, SearchLibrary,
-    SelectNext, SelectPrevious, bar_height, glass_shadow,
+    AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, CommandBar, ComposerTab,
+    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, OpenInBackground, OpenInNewTab,
+    SearchLibrary, SelectNext, SelectPrevious, bar_height, glass_shadow,
 };
 use crate::bar_model::{self, Block, Chip, Lead, Pick, Row};
 use crate::theme::{self, TypeScale, radius, size, space};
@@ -96,7 +96,14 @@ impl CommandBar {
                 .into_any_element();
         }
         end.when(!kind.is_empty() && !self.fit.compact(), |end| {
-            end.child(kind.to_owned())
+            end.child(
+                match pick {
+                    Pick::SwitchTo(_) => "Switch to tab",
+                    Pick::Reopen(_) => "Reopen",
+                    _ => kind,
+                }
+                .to_owned(),
+            )
         })
         .when(!keys.is_empty(), |end| end.child(ui::keycap(keys, theme)))
         .into_any_element()
@@ -115,8 +122,12 @@ impl CommandBar {
 
     fn render_row(&self, row: &Row, top: bool, selected: bool) -> gpui::Div {
         let theme = &self.theme;
+        let plain_search =
+            self.can_switch() && matches!(&row.pick, Pick::Search(query) if query == &row.title);
         let detail_text = row.detail.clone();
-        let text = if top {
+        let text = if plain_search {
+            div().flex_1().truncate().body().child("Search the web")
+        } else if top {
             div()
                 .flex_1()
                 .min_w_0()
@@ -214,7 +225,9 @@ impl CommandBar {
                 .body()
                 .text_color(theme.ink)
         };
-        if self.commands_mode {
+        if self.asking {
+            ui::icon(icons::SPOOL, theme.accent_ink).into_any_element()
+        } else if self.commands_mode {
             mode_chip()
                 .child(
                     svg()
@@ -248,10 +261,84 @@ impl CommandBar {
         }
     }
 
+    fn mode_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let (icon, target) = if self.asking {
+            (icons::SEARCH, "Browser")
+        } else {
+            (icons::SPOOL, "Ask")
+        };
+        div()
+            .id("composer-switch")
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(px(size::CONTROL))
+            .px(px(space::S2))
+            .gap(px(space::S2))
+            .rounded(px(radius::MEDIUM))
+            .bg(theme.fill)
+            .hover(|s| s.bg(theme.fill_hover))
+            .active(|s| s.bg(theme.fill_press))
+            .cursor_pointer()
+            .text_color(theme.ink_2)
+            .child(ui::icon(icon, theme.ink_2))
+            .child(target)
+            .child(ui::keycap("Tab", theme))
+            .on_click(cx.listener(|this, _, _, cx| this.on_tab(cx)))
+    }
+
+    fn submit_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .id("composer-submit")
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(size::CONTROL))
+            .rounded_full()
+            .bg(theme.accent)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.9))
+            .active(|s| s.opacity(0.8))
+            .child(ui::icon(
+                if self.asking {
+                    icons::SEND
+                } else {
+                    icons::ARROW
+                },
+                theme.on_accent,
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.accept(Disposition::Current, cx)))
+    }
+
     /// Under the list: the keys that do something other than Enter, which
     /// the selected row names.
     fn footer(&self) -> gpui::Div {
         let theme = &self.theme;
+        if self.asking {
+            let label = if self.context.mode == BarMode::Ask && self.context.ask_tab.is_some() {
+                "This tab attached"
+            } else {
+                "New thread"
+            };
+            return div()
+                .h(px(FOOTER_HEIGHT as f32))
+                .px(px(space::S3))
+                .flex()
+                .items_center()
+                .gap(px(space::S2))
+                .caption()
+                .text_color(theme.ink_2)
+                .child(label)
+                .child(ui::keycap("Enter", theme))
+                .child("Send")
+                .when(!self.fit.compact(), |row| {
+                    row.child(ui::keycap("Ctrl Enter", theme))
+                        .child("Review draft")
+                });
+        }
         let hint = |keys: &'static str, word: &'static str| {
             div()
                 .flex()
@@ -276,8 +363,8 @@ impl CommandBar {
         } else if self.typed.is_empty() && !self.original_address_selected {
             vec![(">", "Commands"), ("Ctrl H", "Library")]
         } else if !self.completion.is_empty() {
-            vec![("Tab", "Complete")]
-        } else if opens_page && self.context.mode != BarMode::NewTab {
+            vec![(if self.can_switch() { "→" } else { "Tab" }, "Complete")]
+        } else if opens_page && !matches!(self.context.mode, BarMode::NewTab | BarMode::Ask) {
             vec![("Alt \u{21b5}", "Open in a new tab")]
         } else {
             Vec::new()
@@ -353,7 +440,9 @@ fn action_word(pick: &Pick, kind: &str, mode: BarMode) -> String {
         Pick::Ask(_) => "Ask",
         Pick::Search(_) => "Search",
         Pick::Go(_) if kind == "Search" => "Search",
-        Pick::Go(_) | Pick::OpenSite(..) if mode != BarMode::NewTab => "Open here",
+        Pick::Go(_) | Pick::OpenSite(..) if !matches!(mode, BarMode::NewTab | BarMode::Ask) => {
+            "Open here"
+        }
         Pick::Go(_) | Pick::OpenSite(..) => "Open",
         Pick::Reopen(_) => "Reopen",
         Pick::Run(_) => "Run",
@@ -544,7 +633,10 @@ impl Render for CommandBar {
                     .on_action(
                         cx.listener(|this, _: &SearchLibrary, _, cx| this.search_library(cx)),
                     )
-                    .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
+                    .on_action(cx.listener(|this, _: &ComposerTab, _, cx| this.on_tab(cx)))
+                    .on_action(
+                        cx.listener(|this, _: &AcceptCompletion, _, cx| this.accept_completion(cx)),
+                    )
                     .on_action(
                         cx.listener(|this, _: &crate::shell::ToggleCommandBar, _, cx| {
                             this.close(true, cx)
@@ -607,7 +699,13 @@ impl Render for CommandBar {
                                     .title()
                                     .regular()
                                     .child(self.input.clone()),
-                            ),
+                            )
+                            .when(self.can_switch(), |row| {
+                                row.child(self.mode_switch(cx))
+                                    .when(!self.typed.trim().is_empty(), |row| {
+                                        row.child(self.submit_button(cx))
+                                    })
+                            }),
                     )
                     .when(!list.is_empty(), |bar| {
                         bar.child(

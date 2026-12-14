@@ -4,7 +4,7 @@ use super::*;
 
 impl CommandBar {
     pub fn set_suggestions(&mut self, suggestions: Suggestions, cx: &mut Context<Self>) {
-        if suggestions.text != self.typed {
+        if self.asking || self.filtering_tabs() || suggestions.text != self.typed {
             return;
         }
         if suggestions.done {

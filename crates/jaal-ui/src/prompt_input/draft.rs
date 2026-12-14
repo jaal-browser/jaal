@@ -33,6 +33,49 @@ pub(crate) struct Attachment {
     pub icon: Option<Arc<RenderImage>>,
 }
 
+/// Chromium supplies an address in place of the title on untitled pages.
+pub(crate) fn page_label<'a>(title: &'a str, url: &str) -> &'a str {
+    let title = title.trim();
+    let Ok(parsed) = url::Url::parse(url) else {
+        return title;
+    };
+    let origin = parsed.origin().ascii_serialization();
+    fn bare(s: &str) -> &str {
+        s.trim_end_matches('/')
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+    }
+    if !title.is_empty() && bare(title) != bare(url) && bare(title) != bare(&origin) {
+        return title;
+    }
+    match parsed.host() {
+        Some(url::Host::Domain("localhost")) => "Local page",
+        Some(url::Host::Ipv4(ip)) if ip.is_loopback() => "Local page",
+        Some(url::Host::Ipv6(ip)) if ip.is_loopback() => "Local page",
+        _ if !title.is_empty() && bare(title) == bare(&origin) => title,
+        _ => "Untitled page",
+    }
+}
+
+pub(crate) fn page_tip(title: &str, url: &str) -> String {
+    let name = page_label(title, url).chars().take(50).collect::<String>();
+    match url::Url::parse(url) {
+        Ok(page) if page.has_host() => format!("{name} · {}", page.origin().ascii_serialization()),
+        _ => name,
+    }
+}
+
+impl Attachment {
+    // Keep the words we send consistent with the draft. The attachment still
+    // carries its original URL and title separately.
+    fn label(&self) -> &str {
+        match &self.source {
+            Source::File { .. } => &self.title,
+            _ => page_label(&self.title, &self.url),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Chip {
     pub range: Range<usize>,
@@ -58,7 +101,7 @@ impl Draft {
                 continue;
             }
             text.push_str(&self.content[at..chip.range.start.max(at)]);
-            text.push_str(&chip.attachment.title);
+            text.push_str(chip.attachment.label());
             at = chip.range.end.min(range.end);
         }
         text.push_str(&self.content[at.min(range.end)..range.end]);
@@ -111,7 +154,7 @@ impl Draft {
         let start = self
             .mention_query()
             .map_or(caret, |query| caret - query.len() - 1);
-        let title: String = attachment.title.chars().take(CHIP_TITLE_CHARS).collect();
+        let title: String = attachment.label().chars().take(CHIP_TITLE_CHARS).collect();
         let shown = format!("{CHIP_LEAD}{title}{CHIP_TAIL}");
         let needs_space = start > 0 && !self.content[..start].ends_with(char::is_whitespace);
         let text = format!("{}{shown} ", if needs_space { " " } else { "" });

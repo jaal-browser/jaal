@@ -21,6 +21,7 @@ use crate::text_input::{
 };
 use draft::Draft;
 pub(crate) use draft::{Attachment, Source};
+pub(crate) use draft::{page_label, page_tip};
 use element::{Layout, PromptElement};
 
 actions!(prompt_input, [Newline, Up, Down, SelectUp, SelectDown]);

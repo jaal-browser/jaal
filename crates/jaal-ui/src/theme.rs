@@ -408,6 +408,13 @@ fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
 }
 
 impl Theme {
+    pub(crate) fn thread_prompt_shadow(&self) -> Vec<BoxShadow> {
+        vec![
+            shadow(oklch(0., 0., 0., 0.08), 10., 28., 0.),
+            shadow(self.accent_fill, -10., 46., -15.),
+        ]
+    }
+
     /// Resolve the space palette against the current system appearance.
     pub fn from_look(look: &Look, system_dark: bool) -> Self {
         let h = look.hue();

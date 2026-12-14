@@ -257,7 +257,7 @@ impl ThreadView {
             .items_center()
             .gap(px(space::S2))
             .children(self.render_queue(cx))
-            .child(self.render_prompt_box(false, cx))
+            .child(self.render_prompt_box(None, cx))
             .into_any_element()
     }
 

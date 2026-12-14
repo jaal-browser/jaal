@@ -5,7 +5,7 @@ use super::{
     *,
 };
 
-const TRAIL_LINE: f32 = 32.;
+const TRAIL_LINE: f32 = 28.;
 const TRAIL_MARK: f32 = 20.;
 /// Where a line's words start, which what hangs under a line keeps to.
 pub(super) const TRAIL_WORDS: f32 = TRAIL_MARK + space::S3;
@@ -55,6 +55,8 @@ impl ThreadView {
                         .flex_wrap()
                         .gap(px(space::S1))
                         .children(pages.iter().enumerate().map(|(index, (title, url))| {
+                            let tip = ui::TipColors::of(theme);
+                            let source = prompt_input::page_tip(title, url);
                             div()
                                 .id(SharedString::from(format!("{id}-page-{index}")))
                                 .h(px(size::CHIP + space::S1))
@@ -67,13 +69,13 @@ impl ThreadView {
                                 .caption()
                                 .text_color(theme.ink_2)
                                 .child(self.favicon(url, size::ICON_SMALL))
-                                .child(div().max_w(px(220.)).truncate().child(
-                                    if title.is_empty() {
-                                        url.clone()
-                                    } else {
-                                        title.clone()
-                                    },
-                                ))
+                                .child(
+                                    div()
+                                        .max_w(px(220.))
+                                        .truncate()
+                                        .child(prompt_input::page_label(title, url).to_owned()),
+                                )
+                                .tooltip(move |_, cx| tip.view(source.clone().into(), cx))
                         })),
                 )
             })
@@ -139,12 +141,9 @@ impl ThreadView {
         let mark = match (status, url) {
             ("running", _) => ui::spinner(SharedString::from(format!("{id}-spin")), theme.ink_2),
             ("waiting", _) => ui::needs_you(theme).into_any_element(),
-            ("failed", _) => ui::icon(icons::CLOSE, theme.ink_3).into_any_element(),
+            ("failed", _) => ui::icon(icons::CLOSE, theme.danger).into_any_element(),
             (_, Some(url)) => self.favicon(url, size::ICON),
-            _ if title.starts_with("Search") => {
-                ui::icon(icons::SEARCH, theme.ink_3).into_any_element()
-            }
-            _ => ui::icon(icons::CHECK, theme.ink_3).into_any_element(),
+            _ => ui::icon(step_icon(title), theme.ink_3).into_any_element(),
         };
         let link = url.map(str::to_owned);
         let probe = (title == "Thinking").then(thinking_probe).flatten();
@@ -155,7 +154,7 @@ impl ThreadView {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(space::S3))
+            .gap(px(space::S2))
             .body()
             .text_color(if now { theme.ink } else { theme.ink_2 })
             .when(now, |line| line.strong())
@@ -185,7 +184,7 @@ impl ThreadView {
                     div()
                         .flex_none()
                         .caption()
-                        .text_color(theme.ink_3)
+                        .text_color(theme.danger)
                         .child("Didn\u{2019}t work"),
                 )
             })
@@ -314,21 +313,42 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let run = turn.run.clone();
-        let label = format!("{} completed steps", turn.steps.len());
-        div().flex().child(
-            Button::ghost(("thread-steps", index), label, &self.theme)
-                .icon(if expanded {
-                    icons::CHEVRON_DOWN
-                } else {
-                    icons::CHEVRON
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.expanded_steps.remove(&run) {
-                        this.expanded_steps.insert(run.clone());
-                    }
-                    cx.notify();
-                })),
-        )
+        let count = turn.steps.len();
+        let label = if count == 1 {
+            "1 step".to_owned()
+        } else {
+            format!("{count} steps")
+        };
+        let theme = &self.theme;
+        let hover = theme.ink;
+        let toggle = div()
+            .id(("thread-steps", index))
+            .h(px(TRAIL_LINE))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .cursor_pointer()
+            .text_color(theme.ink_2)
+            .hover(move |row| row.text_color(hover))
+            .active(|row| row.opacity(0.8))
+            .child(ui::icon(icons::ACTIVITY, theme.ink_3))
+            .child(label)
+            .child(
+                ui::icon(
+                    if expanded {
+                        icons::CHEVRON_DOWN
+                    } else {
+                        icons::CHEVRON
+                    },
+                    theme.ink_3,
+                )
+                .size(px(size::ICON_SMALL)),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.step_visibility.insert(run.clone(), !expanded);
+                cx.notify();
+            }));
+        div().flex().child(toggle)
     }
 
     pub(super) fn turn(
@@ -380,16 +400,22 @@ impl ThreadView {
             (activity, None)
         };
         let lines = turn.steps.len() + usize::from(activity.is_some());
-        let fold = can_fold_steps(turn);
-        let expanded = self.expanded_steps.contains(&turn.run);
-        if fold {
-            column = column.child(self.steps_toggle(index, turn, expanded, cx));
-        }
-        if lines > 0 && (!fold || expanded) {
-            column = column.child(
-                div()
+        let toggle = has_step_summary(turn);
+        let expanded = !toggle
+            || self
+                .step_visibility
+                .get(&turn.run)
+                .copied()
+                .unwrap_or_else(|| !can_fold_steps(turn));
+        if lines > 0 {
+            let trail = div().flex().flex_col().when(toggle, |trail| {
+                trail.child(self.steps_toggle(index, turn, expanded, cx))
+            });
+            let trail = trail.when(expanded, |trail| {
+                let steps = div()
                     .flex()
                     .flex_col()
+                    .when(toggle, |steps| steps.pl(px(space::S6)))
                     .children(turn.steps.iter().enumerate().map(|(step, line)| {
                         self.step_line(
                             format!("{id}-step-{step}"),
@@ -405,8 +431,10 @@ impl ThreadView {
                             cx,
                         )
                     }))
-                    .children(activity),
-            );
+                    .children(activity);
+                trail.child(steps)
+            });
+            column = column.child(trail);
         }
         column = column.children(
             turn.receipts
@@ -521,17 +549,58 @@ impl ThreadView {
     }
 }
 
-// Keep unsuccessful steps visible, even when the model recovered and replied.
-fn can_fold_steps(turn: &Turn) -> bool {
+// Provider events carry a human label and optional site, without a tool type.
+// Unknown labels use a neutral activity mark.
+fn step_icon(title: &str) -> &'static str {
+    let verb = title
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match verb.as_str() {
+        "search" | "searched" | "searching" | "found" | "looked"
+            if !title.contains("screenshot") =>
+        {
+            icons::SEARCH
+        }
+        "read" | "reading" | "summarized" => icons::DOCUMENT,
+        "ran" | "running" | "executed" => icons::CODE,
+        "changed" | "changing" | "edited" | "wrote" | "filled" | "typed" => icons::EDIT,
+        "clicked" | "pressed" => icons::STEER,
+        "downloaded" => icons::DOWNLOAD,
+        "opened" | "visited" | "navigated" => icons::TAB_PAGE,
+        _ if title.contains("screenshot") => icons::IMAGE,
+        _ if title.contains("tabs") || verb == "compared" => icons::SPACES,
+        _ if title.contains(": ") => icons::PLUG,
+        _ => icons::ACTIVITY,
+    }
+}
+
+// A failure or a pending action must never disappear behind the disclosure.
+fn has_step_summary(turn: &Turn) -> bool {
     turn.status == "completed"
         && !turn.reply.is_empty()
-        && turn.steps.len() >= 3
+        && !turn.steps.is_empty()
         && turn.steps.iter().all(|step| step.status == "completed")
+}
+
+fn can_fold_steps(turn: &Turn) -> bool {
+    turn.steps.len() >= 3 && has_step_summary(turn)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn step_symbols_distinguish_actions() {
+        assert_eq!(step_icon("Searched for settings"), icons::SEARCH);
+        assert_eq!(step_icon("Read the page"), icons::DOCUMENT);
+        assert_eq!(step_icon("Ran git status"), icons::CODE);
+        assert_eq!(step_icon("Listed tabs"), icons::SPACES);
+        assert_eq!(step_icon("Took a screenshot"), icons::IMAGE);
+        assert_eq!(step_icon("Unknown event"), icons::ACTIVITY);
+    }
 
     #[test]
     fn only_finished_work_with_a_reply_can_fold() {
@@ -552,7 +621,9 @@ mod tests {
         assert!(can_fold_steps(&turn));
         turn.steps[0].status = "failed".into();
         assert!(!can_fold_steps(&turn));
+        assert!(!has_step_summary(&turn));
         turn.steps.remove(0);
+        assert!(has_step_summary(&turn));
         assert!(!can_fold_steps(&turn));
     }
 }

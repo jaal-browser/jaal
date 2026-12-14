@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>jaal · New thread</title>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 var(--sys);color:var(--foreground,#eee)}
+nav{display:flex;gap:8px;align-items:center;padding-bottom:10px}button,input{color:inherit;font:inherit;border:none;background:none}button{cursor:pointer;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 10px;font-size:13px}
+nav button{background:var(--secondary,#282828)}nav button:last-child{margin-left:auto}nav [aria-pressed=true]{background:var(--foreground,#eee);color:var(--background,#111)}
+section{--bg:#fff;--panel:#faf9f8;border-radius:14px;background:var(--bg);padding:24px;display:flex;flex-direction:column;justify-content:center;align-items:center;height:372px;color:var(--ink)}
+.dark{--bg:#0d0f11;--panel:#16181c;--line:#ffffff17;--fill:#ffffff12;--ink:#f3f5f8;--ink-2:#b9bdc7;--ink-3:#979da9;--accent:#8ac1ff;--accent-fill:#80baff20}
+form,article{width:100%;max-width:648px}
+header{margin:0 auto 26px;text-align:center;color:var(--accent)}svg{display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;width:16px;height:16px}header svg{width:112px;height:48px;margin:auto}
+.field{background:var(--panel);box-shadow:0 10px 28px #00000012,0 -10px 46px -15px var(--accent-fill);border:1px solid var(--line);border-radius:20px;padding:17px 10px 9px}
+.source{display:inline-flex;vertical-align:middle;background:var(--accent-fill);color:var(--ink);margin-left:6px}.source:not([hidden])+input{width:48%}input{outline:0;width:100%;font-size:15px;padding:0 8px;caret-color:var(--accent)}input::placeholder{color:var(--ink-3)}
+footer{display:flex;align-items:center;gap:4px;color:var(--ink-2);margin-top:28px}footer button{padding:5px 8px;height:32px;white-space:nowrap}button:hover{background:var(--fill)}button:active{opacity:.8}.add{font-size:21px;width:32px}.offer{font-size:12px}.offer svg{color:var(--accent)}
+.model{margin-left:auto;font-size:12px;color:var(--ink)}.model span{color:var(--ink-3)}.send{width:32px;border-radius:100%;background:var(--fill);font-size:18px}
+.b header{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:600;margin:0 0 18px;color:var(--ink)}.b header:after{content:'New thread'}.b header svg{width:55px;margin:0;color:var(--accent);height:26px}.b .field{box-shadow:none;border-radius:14px}
+[hidden]{display:none!important}summary,li{display:flex;align-items:center;gap:9px;color:var(--ink-2);font-size:13px;min-height:29px}summary{cursor:pointer;list-style:none;width:fit-content}summary:after{content:'›';font-size:17px}details[open] summary:after{transform:rotate(90deg)}ul{margin:4px 0;padding:0 0 0 25px}summary svg,li svg{color:var(--ink-3)}
+@media(max-width:470px){nav{gap:4px}nav button{font-size:12px;padding:7px 9px}section{padding:12px;height:303px}.model span{display:none}footer button{padding:4px} .field{padding:14px 6px 7px}.offer{font-size:11px}.model{font-size:11px}}
+</style></head><body>
+<nav><button>Curve</button><button>Title</button><button>Steps</button><button id="theme">Light</button></nav>
+<section class="dark"><form onsubmit="return false">
+<header><svg viewBox="0 0 112 48"><path d="M2 32C21 32 27 8 43 8S63 40 78 40S94 18 110 18"/><path opacity=".8" d="M2 32C24 32 26 11 43 11S62 37 78 37S96 18 110 18"/><path opacity=".6" d="M2 32C27 32 28 14 43 14S60 34 78 34S98 18 110 18"/><path opacity=".42" d="M2 32C32 32 31 17 43 17S59 31 78 31S99 18 110 18"/></svg></header>
+<div class="field"><button class="source" hidden>Lisbon guide ×</button><input placeholder="Ask anything" autofocus>
+<footer><button class="add" title="Add tabs, Library pages or files">＋</button><button class="offer" title="Lisbon guide · https://example.org"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2.5"/><path d="M2 6h12"/></svg>Add current tab</button><button class="model">GPT-6.2-Sol <span>Medium</span> ﹀</button><button class="send">↑</button></footer></div>
+</form>
+<article hidden><details open><summary><svg viewBox="0 0 16 16"><path d="M1 8h3l2-6 4 12 2-6h3"/></svg>3 steps</summary>
+<ul><li><svg viewBox="0 0 16 16"><circle cx="6" cy="6" r="4.5"/><path d="M10 10l4 4"/></svg>Searched for keyboard shortcuts</li>
+<li><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3zM6 7h4M6 10h4"/></svg>Read the reference page</li>
+<li><svg viewBox="0 0 16 16"><path d="M2 2h9v9H2zM5 14h9V5"/></svg>Checked the open tabs</li></ul></details>
+<p>Use <b>Ctrl+Tab</b> to switch to the next tab. Hold Shift to go back.</p></article></section>
+<script>
+const q=s=>document.querySelector(s),buttons=[...document.querySelectorAll('nav button')];
+q('.offer').onclick=()=>{q('.source').hidden=false;q('.offer').hidden=true;q('input').focus()};
+q('.source').onclick=()=>{q('.source').hidden=true;q('input').focus()};
+function select(i){buttons.slice(0,3).forEach((b,j)=>b.setAttribute('aria-pressed',i===j));q('section').classList.toggle('b',i===1);q('form').hidden=i===2;q('article').hidden=i!==2}
+buttons.slice(0,3).forEach((b,i)=>b.onclick=()=>select(i));q('#theme').onclick=()=>q('#theme').textContent=q('section').classList.toggle('dark')?'Light':'Dark';select(0)
+</script></body></html>

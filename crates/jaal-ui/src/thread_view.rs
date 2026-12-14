@@ -98,7 +98,7 @@ pub(crate) struct ThreadView {
     who: String,
     request_error: Option<String>,
     can_reply: bool,
-    expanded_steps: HashSet<String>,
+    step_visibility: HashMap<String, bool>,
     expanded_rewind: HashSet<usize>,
     favicons: Favicons,
     queued: Option<Queued>,
@@ -215,7 +215,7 @@ impl ThreadView {
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
-            expanded_steps: HashSet::new(),
+            step_visibility: HashMap::new(),
             expanded_rewind: HashSet::new(),
             favicons,
             queued: None,
@@ -403,7 +403,7 @@ fn trace(target: String) -> Option<AnyElement> {
 
 fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
     match (started, running, provider) {
-        (false, _, _) => "Ask anything. @ tabs and pages, / commands",
+        (false, _, _) => "Ask anything",
         (true, true, "claude") => "Add a follow-up to the queue",
         (true, true, _) => "Steer the agent, or ask a follow-up",
         (true, false, _) => "Ask a follow-up",
@@ -451,40 +451,7 @@ impl ThreadView {
             .child(ui::icon(icons::SPOOL, self.theme.accent_ink).size(px(size::FAVORITE_ICON)))
     }
 
-    fn thread_sources(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        div()
-            .mt(px(space::S4))
-            .flex()
-            .flex_wrap()
-            .justify_center()
-            .gap(px(space::S2))
-            .children(
-                [
-                    ("thread-tabs", "Add tabs", icons::AT, false),
-                    ("thread-library", "Library", icons::LIBRARY, true),
-                ]
-                .into_iter()
-                .map(|(id, label, icon, library)| {
-                    Button::secondary(id, label, theme)
-                        .icon(icon)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.close_menu(window, cx);
-                            this.start_mention(library, cx);
-                        }))
-                }),
-            )
-            .child(
-                Button::secondary("thread-files", "Attach files", theme)
-                    .icon(icons::FILE)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.close_menu(window, cx);
-                        this.add_files(cx);
-                    })),
-            )
-    }
-
-    fn render_hero(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_hero(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         div()
             .flex_1()
@@ -495,32 +462,20 @@ impl ThreadView {
             .flex_col()
             .items_center()
             .justify_center()
-            .child(self.thread_mark(space::S8 + space::S2).mb(px(space::S4)))
             .child(
-                div()
-                    .text_center()
-                    .heading()
-                    .text_color(theme.ink)
-                    .child("What would you like to do?"),
-            )
-            .child(
-                div()
-                    .mt(px(space::S2))
-                    .mb(px(space::S6))
-                    .text_center()
-                    .body()
-                    .text_color(theme.ink_2)
-                    .child("Choose a tab, a saved page or a file to work with."),
+                ui::icon(icons::THREAD_CURVE, theme.accent)
+                    .w(px(112.))
+                    .h(px(space::S12))
+                    .mb(px(space::S6)),
             )
             .child(if self.can_reply {
-                self.render_prompt_box(true, cx)
+                self.render_prompt_box(Some(window.viewport_size().width), cx)
             } else {
                 div()
                     .text_color(theme.ink_3)
                     .child("AI is off")
                     .into_any_element()
             })
-            .when(self.can_reply, |hero| hero.child(self.thread_sources(cx)))
             .children(
                 self.request_error
                     .clone()
@@ -531,7 +486,7 @@ impl ThreadView {
 }
 
 impl Render for ThreadView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
             .size_full()
             .relative()
@@ -554,7 +509,7 @@ impl Render for ThreadView {
         let page = if self.started {
             page.child(self.render_conversation(cx))
         } else {
-            page.child(self.render_hero(cx))
+            page.child(self.render_hero(window, cx))
         };
         page.child(self.render_close(cx))
     }

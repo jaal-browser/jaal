@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { ENGINE_ABI_FILE, REPO, hashFile, readEngineAbi, run } from "./lib";
 import { copyWindowsEngine } from "./package";
@@ -13,7 +13,22 @@ type EngineManifest = {
 
 const repo = "jaal-browser/jaal";
 const target = join(REPO, "target");
-const usage = "bun engine/scripts/dev-install.ts (--engine <dir> | --run <Depot run ID>)";
+const usage = "bun engine/scripts/dev-install.ts (--engine <dir> | --run <Depot run ID>) [--profile dev|jaal]";
+const profileFile = "dev-profile.txt";
+
+// The preference travels with the staged application, so a failed install
+// rolls it back as well. Never accept an arbitrary path from a previous build.
+export function devProfile(app: string, args: string[]): "dev" | "jaal" {
+  if (args.length === 0) {
+    const saved = join(app, profileFile);
+    return existsSync(saved) && readFileSync(saved, "utf8").trim() === "jaal" ? "jaal" : "dev";
+  }
+  const [flag, name] = args;
+  if (args.length !== 2 || flag !== "--profile" || (name !== "dev" && name !== "jaal")) {
+    throw new Error(usage);
+  }
+  return name;
+}
 
 function powershell(script: string, app: string, profile?: string): string {
   const command = Buffer.from(`
@@ -117,15 +132,20 @@ async function main() {
   const [flag, value, ...extra] = process.argv.slice(2);
   if (flag === "--help" && !value) return console.log(usage);
   if (process.platform !== "win32") throw new Error("jaal Dev installs on Windows.");
-  if (!value || extra.length || (flag !== "--engine" && !(flag === "--run" && /^\d+$/.test(value)))) {
+  if (!value || (flag !== "--engine" && !(flag === "--run" && /^\d+$/.test(value)))) {
     throw new Error(usage);
   }
   const localAppData = process.env.LOCALAPPDATA;
   if (!localAppData || !isAbsolute(localAppData)) throw new Error("LOCALAPPDATA must be an absolute path.");
   const root = join(localAppData, "jaal-dev");
   const app = join(root, "Application");
-  const profile = join(root, "User Data");
-  for (const path of [root, app, profile]) {
+  for (const path of [root, app]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a link.`);
+  }
+  const choice = devProfile(app, extra);
+  const profileRoot = choice === "jaal" ? join(localAppData, "jaal") : root;
+  const profile = join(profileRoot, "User Data");
+  for (const path of [profileRoot, profile]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${path} is a link.`);
   }
   assertClosed(app);
@@ -148,8 +168,8 @@ async function main() {
     console.log(`Engine ABI ${abi.major}.${abi.minor}${manifest.jaal ? ` (${manifest.jaal.commit})` : ""}`);
 
     // In the heavy-job queue, at Idle priority (scripts/heavy.ts).
-    await build([process.execPath, join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "--release", "-p", "jaal-ui", "--target-dir", target]);
-    mkdirSync(profile, { recursive: true });
+    await build([process.execPath, join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "--release", "-p", "jaal-ui", "-p", "jaal-cli", "--target-dir", target]);
+    if (choice === "dev") mkdirSync(profile, { recursive: true });
     const work = mkdtempSync(join(root, "install-"));
     const stage = join(work, "Application");
     const previous = join(work, "previous");
@@ -160,12 +180,16 @@ async function main() {
       // A local Chromium build can change during the UI build or file copy.
       if (await hashFile(join(stage, "chrome.dll")) !== sha256) throw new Error("The engine changed during staging.");
       cpSync(join(target, "release", "jaal_ui.dll"), join(stage, "jaal_ui.dll"));
+      cpSync(join(target, "release", "jaal.exe"), join(stage, "jaal.exe"));
+      writeFileSync(join(stage, profileFile), choice + "\n");
       await build([process.execPath, "run", "build:ai", join(stage, "jaal-ai.exe")]);
       grantSandboxAccess(stage);
       requireSandboxAccess(stage);
       install(app, stage, previous, profile);
       installed = true;
       console.log(`Installed jaal Dev in ${app}`);
+      console.log(`Shortcut profile: ${profile}`);
+      if (choice === "jaal") console.log("Close jaal before opening Dev and vice versa. Both use the same data.");
     } finally {
       if (installed || !existsSync(previous)) rmSync(work, { recursive: true, force: true });
       else console.error(`Previous jaal Dev files are available in ${previous}.`);

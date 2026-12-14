@@ -109,6 +109,14 @@ python3 v8/tools/builtins-pgo/download_profiles.py download --depot-tools C:\src
 
 For a local install, build `cargo build -p jaal-ui --release` and run `bun engine/scripts/install.ts`. Use the normal browser profile only for personal use.
 
+### jaal Dev on Windows
+
+Close Dev, then run `bun engine/scripts/dev-install.ts --engine <saved-engine-folder>`. The installer builds the UI, AI process and CLI. The Dev command lives at `%LOCALAPPDATA%\jaal-dev\Application\jaal.exe`. Installing Dev leaves PATH alone.
+
+Dev starts with its own profile. To share normal jaal's profile, close both browsers, back up `%LOCALAPPDATA%\jaal\User Data` and append `--profile jaal` to the install command. The Desktop and Start menu shortcuts then open the same data as normal jaal. Both builds can change that data. Close one before starting the other, since Chromium can send a second launch to the running browser.
+
+Updates remember the choice. Use `--profile dev` to switch the shortcuts back to `%LOCALAPPDATA%\jaal-dev\User Data`. Switching leaves both profile folders in place. Browser checks always use disposable profiles.
+
 ## Running the browser checks
 
 A PR's browser checks run on a Depot Windows runner, not on the laptop. From the PR's worktree, after pushing:

@@ -671,7 +671,9 @@ impl Render for LibraryPeek {
                             )
                             .child(crate::overlay::body("library-peek", RADIUS, BLUR))
                     })
-                    .bg(theme.glass)
+                    // The peek straddles the sidebar and the page. Use the
+                    // menu tint so their boundary doesn't split the panel.
+                    .bg(theme.menu)
                     .border_1()
                     .border_color(theme.glass_edge)
                     .child(self.render_rail(cx))

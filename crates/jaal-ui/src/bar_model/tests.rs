@@ -170,9 +170,19 @@ fn chromes_default_is_the_top_hit_and_the_rest_rank_by_relevance() {
                 "Bookmark".into(),
                 Pick::Go("https://gardenia.org/".into())
             ),
+            (
+                "gard".into(),
+                "Search".into(),
+                Pick::Go("https://www.google.com/search?q=gard".into())
+            ),
+            (
+                "gardening tips".into(),
+                "Search".into(),
+                Pick::Go("https://www.google.com/search?q=gardening+tips".into())
+            ),
         ]
     );
-    assert_eq!(chips(&results), vec!["gard", "gardening tips"]);
+    assert!(chips(&results).is_empty());
     assert_eq!(
         results.top_hit().map(|row| row.detail.as_str()),
         // The address is the title, so the line under it is the page's.
@@ -212,7 +222,7 @@ fn an_open_tab_takes_its_history_rows_place_a_little_higher() {
     );
     let results = for_typed("speed", &tabs(), &suggestions, false, false);
     // Chrome's best is a search, but a tab starts with the text: the tab
-    // is the top hit and the search becomes the first chip.
+    // is the top hit and the search follows the page results.
     assert_eq!(
         rows(&results),
         vec![
@@ -226,9 +236,14 @@ fn an_open_tab_takes_its_history_rows_place_a_little_higher() {
                 "History".into(),
                 Pick::Go("https://speed.cloudflare.com/".into())
             ),
+            (
+                "speed".into(),
+                "Search".into(),
+                Pick::Go("https://www.google.com/search?q=speed".into())
+            ),
         ]
     );
-    assert_eq!(chips(&results), vec!["speed"]);
+    assert!(chips(&results).is_empty());
     assert_eq!(
         results.top_hit().map(|row| row.detail.as_str()),
         Some("Pinned tab \u{b7} browserbench.org")
@@ -314,7 +329,38 @@ fn until_chrome_answers_for_this_text_the_text_and_the_tabs_show() {
 }
 
 #[test]
-fn rows_stop_at_five_and_chips_at_four_without_repeats() {
+fn long_searches_have_their_own_keyboard_targets_and_preserve_provider_fill() {
+    let query = "get my final grades";
+    let mut matches = vec![found("search", query, "", "https://g/?q=grades", 2000)];
+    for n in 1..=6 {
+        let mut suggestion = found(
+            "search",
+            &format!("find my final grade calculator for course {n}"),
+            "",
+            &format!("https://g/?q=course{n}"),
+            1000 - n,
+        );
+        suggestion.fill = format!("course {n}");
+        matches.push(suggestion);
+    }
+    let results = for_typed(query, &[], &answer(query, matches), false, false);
+    assert_eq!(results.height(), TOP_HIT_HEIGHT + 4 * ROW_HEIGHT);
+    assert_eq!(results.picks().len(), 5);
+    for index in 1..=4 {
+        assert_eq!(results.block_of(index), Some(index));
+        assert_eq!(
+            results.fill(index),
+            Some(format!("course {index}").as_str())
+        );
+        assert_eq!(
+            results.picks()[index],
+            &Pick::Go(format!("https://g/?q=course{index}"))
+        );
+    }
+}
+
+#[test]
+fn page_and_search_rows_have_separate_limits_without_repeats() {
     let mut matches = vec![found("search", "a", "", "https://g/?q=a", 2000)];
     for n in 0..8 {
         matches.push(found(
@@ -333,8 +379,16 @@ fn rows_stop_at_five_and_chips_at_four_without_repeats() {
         ));
     }
     let results = for_typed("a", &[], &answer("a", matches), false, false);
-    assert_eq!(rows(&results).len(), 1 + MAX_ROWS);
-    assert_eq!(chips(&results), vec!["a 0", "a 1", "a 2"]);
+    let listed = rows(&results);
+    assert_eq!(listed.len(), 1 + MAX_ROWS + 3);
+    assert_eq!(
+        listed[1 + MAX_ROWS..]
+            .iter()
+            .map(|row| row.0.as_str())
+            .collect::<Vec<_>>(),
+        ["a 0", "a 1", "a 2"]
+    );
+    assert!(chips(&results).is_empty());
 }
 
 #[test]

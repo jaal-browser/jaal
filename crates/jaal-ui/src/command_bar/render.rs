@@ -95,16 +95,19 @@ impl CommandBar {
                 .child(ui::keycap("\u{21b5}", theme))
                 .into_any_element();
         }
-        end.when(!kind.is_empty() && !self.fit.compact(), |end| {
-            end.child(
-                match pick {
-                    Pick::SwitchTo(_) => "Switch to tab",
-                    Pick::Reopen(_) => "Reopen",
-                    _ => kind,
-                }
-                .to_owned(),
-            )
-        })
+        end.when(
+            !matches!(kind, "" | "Search") && !self.fit.compact(),
+            |end| {
+                end.child(
+                    match pick {
+                        Pick::SwitchTo(_) => "Switch to tab",
+                        Pick::Reopen(_) => "Reopen",
+                        _ => kind,
+                    }
+                    .to_owned(),
+                )
+            },
+        )
         .when(!keys.is_empty(), |end| end.child(ui::keycap(keys, theme)))
         .into_any_element()
     }

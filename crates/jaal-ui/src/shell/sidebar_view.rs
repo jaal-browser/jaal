@@ -311,7 +311,7 @@ impl Shell {
             };
             let from = self.theme_hues();
             self.layout.active_space = space;
-            self.apply_space_theme();
+            self.refresh_space(cx);
             self.start_color_change(from);
             self.save_layout();
             self.schedule_tab_strip_sync(cx);
@@ -374,7 +374,7 @@ impl Shell {
         if id == self.layout.active_space {
             // Whatever the space was changing to is now this.
             self.color_change = None;
-            self.apply_space_theme();
+            self.refresh_space(cx);
         }
         if save {
             self.save_layout();
@@ -410,7 +410,7 @@ impl Shell {
             let _ = self.engine.close_tab(tab);
         }
         if was_active {
-            self.apply_space_theme();
+            self.refresh_space(cx);
             let space = self.layout.active_space;
             self.set_active_space(space, true, cx);
         }

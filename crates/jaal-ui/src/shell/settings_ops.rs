@@ -50,6 +50,22 @@ impl Shell {
         self.settings.opaque
     }
 
+    // A color drag can run every frame. Leave the Library's history and
+    // the Settings snapshot in place, including any edit in progress.
+    pub(super) fn refresh_space(&mut self, cx: &mut Context<Self>) {
+        self.apply_space_theme();
+        if let Some(view) = &self.library_view {
+            let entity = view.entity.clone();
+            let theme = self.theme.clone();
+            cx.defer(move |cx| entity.update(cx, |view, cx| view.set_theme(theme, cx)));
+        }
+        if let Some(view) = &self.settings_view {
+            let entity = view.entity.clone();
+            let theme = self.theme.clone();
+            cx.defer(move |cx| entity.update(cx, |view, cx| view.set_theme(theme, cx)));
+        }
+    }
+
     pub(super) fn settings_theme(&self, look: &Look) -> Theme {
         Self::theme_with_settings(look, self.dark, &self.settings)
     }

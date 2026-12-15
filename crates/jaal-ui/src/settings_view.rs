@@ -155,10 +155,23 @@ impl SettingsView {
         }
     }
 
+    fn recolor_fields(&self, theme: &Theme, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |input, cx| input.set_colors(theme, cx));
+        if let Some((_, input, _)) = &self.editing {
+            input.update(cx, |input, cx| input.set_colors(theme, cx));
+        }
+    }
+
+    pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.recolor_fields(&theme, cx);
+        self.data.theme = theme;
+        cx.notify();
+    }
+
     pub fn update_data(&mut self, data: Snapshot, cx: &mut Context<Self>) {
-        if self.data.theme.dark != data.theme.dark {
-            self.search
-                .update(cx, |input, cx| input.set_colors(&data.theme, cx));
+        if self.data.theme != data.theme {
+            self.recolor_fields(&data.theme, cx);
         }
         self.data = data;
         cx.notify();

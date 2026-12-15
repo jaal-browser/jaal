@@ -253,6 +253,8 @@ pub struct Theme {
     pub dark: bool,
     /// The chrome's hue, which greys lean toward.
     pub hue: f32,
+    /// Cap the strength of the space color on surfaces that carry text.
+    tint: f32,
     /// What the engine paints behind the page and the sidebar, at the
     /// space's opacity over the blurred desktop.
     pub paint: WindowPaint,
@@ -415,9 +417,17 @@ impl Theme {
         ]
     }
 
+    fn light_overlay_shadow(hue: f32, near: f32, far: f32, y: f32, blur: f32) -> Vec<BoxShadow> {
+        vec![
+            shadow(oklch(0.25, 0.03, hue, near), 2., 6., 0.),
+            shadow(oklch(0.25, 0.03, hue, far), y, blur, 0.),
+        ]
+    }
+
     /// Resolve the space palette against the current system appearance.
     pub fn from_look(look: &Look, system_dark: bool) -> Self {
         let h = look.hue();
+        let tint = look.chroma().min(0.11);
         let ha = look.accent_hue();
         let dark = look.is_dark(system_dark);
         let (chrome_top, chrome_bottom) = look.solid(system_dark);
@@ -428,6 +438,7 @@ impl Theme {
             Self {
                 dark,
                 hue: h,
+                tint,
                 paint,
                 chrome_top,
                 chrome_bottom,
@@ -438,8 +449,8 @@ impl Theme {
                 fill: white(0.075),
                 fill_hover: white(0.05),
                 fill_press: white(0.11),
-                surface: oklch(0.17, 0.006, h, 1.),
-                surface_2: oklch(0.2, 0.008, h, 1.),
+                surface: oklch(0.178, 0.25 * tint, h, 1.),
+                surface_2: oklch(0.22, 0.38 * tint, h, 1.),
                 selected: white(0.09),
                 icon_plate: oklch(0.9, 0.006, h, 1.),
                 line: white(0.085),
@@ -458,9 +469,9 @@ impl Theme {
                     shadow(white(0.06), 0., 0., 0.5),
                     shadow(black(0.3), 1., 3., 0.),
                 ],
-                lifted: oklch(0.32, 0.012, h, 1.),
-                glass: oklch(0.25, 0.012, h, 0.76),
-                menu: oklch(0.27, 0.012, h, 0.98),
+                lifted: oklch(0.32, 0.46 * tint, h, 1.),
+                glass: oklch(0.25, 0.5 * tint, h, 0.76),
+                menu: oklch(0.27, 0.5 * tint, h, 0.98),
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.5), 18., 44., 0.)],
                 pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
@@ -471,6 +482,7 @@ impl Theme {
             Self {
                 dark,
                 hue: h,
+                tint,
                 paint,
                 chrome_top,
                 chrome_bottom,
@@ -481,8 +493,8 @@ impl Theme {
                 fill: oklch(0.3, 0.03, h, 0.075),
                 fill_hover: oklch(0.3, 0.03, h, 0.05),
                 fill_press: oklch(0.3, 0.03, h, 0.11),
-                surface: white(1.),
-                surface_2: oklch(0.975, 0.004, h, 1.),
+                surface: oklch(0.985, 0.12 * tint, h, 1.),
+                surface_2: oklch(0.955, 0.3 * tint, h, 1.),
                 selected: oklch(0.3, 0.03, h, 0.085),
                 icon_plate: oklch(0.3, 0.012, h, 1.),
                 line: oklch(0.3, 0.03, h, 0.1),
@@ -501,18 +513,12 @@ impl Theme {
                     shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.03, h, 0.12), 1., 3., 0.),
                 ],
-                lifted: white(1.),
-                glass: oklch(0.985, 0.006, h, 0.74),
-                menu: oklch(0.985, 0.006, h, 0.98),
+                lifted: oklch(0.98, 0.2 * tint, h, 1.),
+                glass: oklch(0.966, 0.35 * tint, h, 0.74),
+                menu: oklch(0.966, 0.35 * tint, h, 0.98),
                 glass_edge: oklch(0.25, 0.03, h, 0.2),
-                glass_shadow: vec![
-                    shadow(oklch(0.25, 0.03, h, 0.06), 2., 6., 0.),
-                    shadow(oklch(0.25, 0.03, h, 0.22), 18., 44., 0.),
-                ],
-                pop_shadow: vec![
-                    shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
-                    shadow(oklch(0.25, 0.03, h, 0.2), 4., 12., 0.),
-                ],
+                glass_shadow: Self::light_overlay_shadow(h, 0.06, 0.22, 18., 44.),
+                pop_shadow: Self::light_overlay_shadow(h, 0.08, 0.2, 4., 12.),
                 card_shadow: oklch(0.3, 0.03, h, 0.08),
                 card_outline: oklch(0.3, 0.03, h, 0.14),
             }
@@ -529,7 +535,7 @@ impl Theme {
     pub(crate) fn for_composer(mut self) -> Self {
         self.glass_edge = self.line;
         if self.dark {
-            self.glass = oklch(0.135, 0.008, self.hue, 0.80);
+            self.glass = oklch(0.15, 0.3 * self.tint, self.hue, 0.80);
             self.ink_3 = oklch(0.76, 0.012, self.hue, 1.);
         } else {
             self.glass.a = 0.72;
@@ -614,6 +620,61 @@ mod tests {
         assert_eq!(hex(light.accent), hex(oklch(0.57, 0.15, 252., 1.)));
         assert_eq!(light.paint.opacity, 0.5);
         assert!(light.paint.blur_behind);
+    }
+
+    #[test]
+    fn panels_follow_the_space_and_grey_stays_neutral() {
+        for dark in [false, true] {
+            let colors = |dot| {
+                let theme = Theme::from_look(&Look::new(dot), dark);
+                [
+                    theme.surface,
+                    theme.surface_2,
+                    theme.lifted,
+                    theme.menu,
+                    theme.glass,
+                    theme.for_composer().glass,
+                ]
+            };
+            for color in colors(Dot(0.7, 1.)) {
+                assert!((color.r - color.b).abs() < 0.001);
+                assert!((color.r - color.g).abs() < 0.001);
+            }
+            let blue = colors(Dot(0.7, 0.55));
+            let warm = colors(Dot(0.1, 0.55));
+            let muted = colors(Dot(0.7, 0.9));
+            for ((blue, warm), muted) in blue.into_iter().zip(warm).zip(muted) {
+                assert!(blue.b > blue.r && warm.r > warm.b);
+                assert!(blue.b - blue.r > muted.b - muted.r);
+            }
+        }
+    }
+
+    #[test]
+    fn labels_keep_contrast_on_saturated_spaces() {
+        let luminance = |color: Rgba| {
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        };
+        for dark in [false, true] {
+            for step in 0..12 {
+                let theme = Theme::from_look(&Look::new(Dot(step as f32 / 12., 0.)), dark);
+                for label in [theme.ink, theme.ink_2] {
+                    let text = luminance(label);
+                    for panel in [theme.surface, theme.surface_2, theme.lifted, theme.menu] {
+                        let background = luminance(panel);
+                        let ratio = (text.max(background) + 0.05) / (text.min(background) + 0.05);
+                        assert!(ratio >= 4.5, "contrast {ratio} on {panel:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

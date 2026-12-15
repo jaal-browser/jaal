@@ -170,10 +170,6 @@ impl Results {
             let unique = |pick: &Pick| !self.picks().into_iter().any(|old| old == pick);
             let append = match block {
                 Block::Row(row) | Block::Answer(row) if unique(&row.pick) => Some(Block::Row(row)),
-                Block::Chips(mut chips) => {
-                    chips.retain(|chip| unique(&chip.pick));
-                    (!chips.is_empty()).then_some(Block::Chips(chips))
-                }
                 _ => None,
             };
             if let Some(block) = append {

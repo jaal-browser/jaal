@@ -173,8 +173,12 @@ impl Look {
         self.first().hue()
     }
 
+    pub fn chroma(&self) -> f32 {
+        self.first().chroma()
+    }
+
     pub fn accent_hue(&self) -> f32 {
-        if self.first().chroma() < 0.03 {
+        if self.chroma() < 0.03 {
             GREY_ACCENT_HUE
         } else {
             self.hue()

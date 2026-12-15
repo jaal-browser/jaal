@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Space colors in Library and search</title>
+<!-- Choose a tab action. Use #peek to find a recent item, #search to pick a suggestion, and ?dark for dusk. -->
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+:root {
+  --page: oklch(.985 .01 var(--h));
+  --menu: oklch(.966 .028 var(--h));
+  --field: oklch(.955 .024 var(--h));
+  --bar: var(--menu);
+}
+.dark {
+  --h: 252;
+  --chrome-top: oklch(.22 .045 var(--h));
+  --chrome-bottom: oklch(.16 .03 var(--h));
+  --page: oklch(.178 .02 var(--h));
+  --menu: oklch(.27 .04 var(--h));
+  --field: oklch(.22 .03 var(--h));
+  --bar: oklch(.15 .025 var(--h));
+  --ink: oklch(.95 .006 var(--h));
+  --ink-2: oklch(.80 .012 var(--h));
+  --ink-3: oklch(.70 .016 var(--h));
+  --line: #ffffff1a;
+  --fill: #ffffff17;
+  --accent: oklch(.74 .13 var(--h));
+  --pop-shadow: 0 12px 36px #0007;
+}
+* { box-sizing:border-box }
+body { margin:0; display:grid; zoom:2; grid-template-columns:236px 1fr; height:50vh;
+  font:13px var(--sys); background:var(--grain),linear-gradient(var(--chrome-top),var(--chrome-bottom)); color:var(--ink) }
+aside { padding:16px 10px }
+main { margin:8px 8px 8px 0; border-radius:12px; background:var(--page); box-shadow:var(--card-shadow) }
+article { margin:16px }
+h1 { font:600 16px var(--sys-display); margin:6px }
+div,header,footer { display:flex; align-items:center; gap:12px; height:36px; padding:0 10px; border-radius:8px }
+header { gap:12px; padding:0; color:var(--ink-2) }
+section { background:var(--field); border-radius:8px; padding:8px 12px; min-width:220px }
+small,span,footer { color:var(--ink-2); font-size:12px }
+span { margin-left:auto }
+section { margin-top:6px; border:1px solid var(--accent); color:var(--ink-2) }
+strong { font-weight:600; color:var(--ink) }
+.active,div:hover { background:var(--fill) }
+h2 { font:600 12px var(--sys); margin:24px 10px 8px; color:var(--ink-2) }
+menu,form { background:var(--menu); border:1px solid var(--line); border-radius:12px;
+  box-shadow:var(--pop-shadow); position:absolute; padding:4px; margin:0 }
+menu { bottom:9px; left:14px; width:220px }
+menu div { height:28px }
+hr { border:none; border-top:1px solid var(--line); margin:4px 6px }
+.empty { text-align:center; padding:54px 0; border:none; background:transparent }
+#peek { display:none; width:600px; height:332px; position:fixed; left:14px; bottom:12px; z-index:2;
+  margin:0; background:var(--menu); border-radius:12px; box-shadow:var(--pop-shadow); grid-template-columns:164px 1fr }
+#peek:target { display:grid }
+#peek nav { padding:8px; border-right:1px solid var(--line) }
+#peek article { margin:8px }
+#peek h2 { margin-top:12px }
+body:has(:target) main { background:light-dark(white,#101010) }
+.dark main { color-scheme:dark }
+body:has(:target) main article, body:has(:target) menu {display:none}
+form { width:min(620px,46vw); background:var(--bar); left:50%; transform:translateX(-50%); top:min(13vh, calc(50vh - 320px)) }
+form div::before { content:""; width:9px; height:9px; border:1.5px solid var(--ink-2);
+  border-radius:50%; box-shadow:6px 6px 0 -4px var(--ink-2); margin:2px }
+form div { height:40px }
+form div:first-child { height:52px; font-size:16px }
+form .active { height:56px }
+b { background:var(--accent); color:var(--page); border-radius:50%; width:32px; text-align:center; line-height:32px }
+footer { gap:18px; height:32px }
+#search { display:none; position:fixed; z-index:1; inset:0; background:#0004; backdrop-filter:blur(12px) }
+#search:target { display:block }
+#search:target ~ main menu { display:none }
+</style>
+<script>document.documentElement.classList.toggle("dark",location.search === "?dark")</script>
+<aside>
+  <div>←　 →　 ↻</div><div class="active">▥　 Library</div>
+  <h2>Personal</h2><div>＋　 New Tab<span>Ctrl+T</span></div><div>◎　 about:blank</div>
+</aside>
+<figure id="search" style="margin:0">
+  <form>
+    <div>get my final grades<span>Ask　 Tab</span><b>→</b></div>
+    <div class="active">Search the web<span>Search　 ↵</span></div>
+    <div>find my final grades</div><div>find my final grade calculator</div>
+    <div>find your final grades on Canvas</div><div>how to get my final transcript</div>
+    <footer>↑↓　Move　　 Esc　Clear</footer>
+  </form>
+</figure>
+<figure id="peek">
+  <nav>
+    <div class="active">☰　Recent</div><hr><div>◷　History</div><div>◇　Archive<span>9</span></div>
+    <div>↺　Rewind<span>Off</span></div><div>□　Later<span>1 today</span></div><div>⇩　Downloads</div>
+  </nav>
+  <article>
+    <section>⚲　Search the Library</section>
+    <h2>Later</h2>
+    <div class="active">◎　Invoice from Vercel<span>Wake now</span></div><div>◎　Weekend reading list</div>
+    <h2>Just closed</h2>
+    <div>◎　GitHub pull requests<span>8 min</span></div><div>◎　Arc’s Library and Spaces<span>2 h</span></div>
+    <hr><footer>Drag a file into a page or a folder</footer>
+  </article>
+</figure>
+<main><article>
+  <header><div class="active">History</div> Archive　 Rewind　 Later　 Downloads</header>
+  <section>⚲　Search the Library</section>
+  <section class="empty">◷<h1>No history yet</h1><small>Every page you visit shows up here by day.</small></section>
+</article></main>
+<menu>
+  <div>↗　Copy link</div><div>⚐　Pin in Personal</div><div>☆　Add to favorites</div><hr>
+  <div>◷　Later<span>›</span></div><hr><div>◁　Mute tab</div><div class="active">×　Close tab<span>Ctrl+W</span></div>
+</menu>

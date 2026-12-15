@@ -307,7 +307,24 @@ impl LibraryView {
         library
     }
 
+    fn recolor_fields(&self, theme: &Theme, cx: &mut Context<Self>) {
+        self.query
+            .update(cx, |input, cx| input.set_colors(theme, cx));
+        if let Some((_, input)) = &self.renaming {
+            input.update(cx, |input, cx| input.set_colors(theme, cx));
+        }
+    }
+
+    pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.recolor_fields(&theme, cx);
+        self.data.theme = theme;
+        cx.notify();
+    }
+
     pub fn update_data(&mut self, data: Snapshot, cx: &mut Context<Self>) {
+        if self.data.theme != data.theme {
+            self.recolor_fields(&data.theme, cx);
+        }
         let old = std::mem::replace(&mut self.data, data);
         self.rewind_changed(&old, cx);
         cx.notify();

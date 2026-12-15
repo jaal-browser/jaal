@@ -15,7 +15,7 @@ use crate::sidebar::{Id, Place};
 use jaal_engine::Tab;
 
 pub const MAX_ROWS: usize = 5;
-pub const MAX_CHIPS: usize = 4;
+pub const MAX_SEARCHES: usize = 4;
 pub const MAX_CONTINUE: usize = 3;
 /// The empty bar's Recent rows: running threads first, then open tabs.
 pub const MAX_RECENT: usize = 5;
@@ -187,7 +187,7 @@ pub enum Block {
     TopHit(Row),
     Answer(Row),
     Row(Row),
-    /// Chrome's search suggestions, one line.
+    /// Quick actions for the current tab.
     Chips(Vec<Chip>),
     Thread(ThreadRow),
     Section(&'static str),

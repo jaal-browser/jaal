@@ -1,5 +1,5 @@
 use super::{
-    Block, Chip, Lead, MAX_CHIPS, MAX_ROWS, OpenTab, Pick, Results, Row, host, plain_address,
+    Block, Lead, MAX_ROWS, MAX_SEARCHES, OpenTab, Pick, Results, Row, host, plain_address,
 };
 use crate::icons;
 use jaal_engine::{Suggestion, Suggestions};
@@ -210,7 +210,7 @@ pub fn for_typed(
     // Every page Chrome suggests, as a row; an open tab takes its page's
     // place, a little higher.
     let mut ranked: Vec<(i32, Row)> = Vec::new();
-    let mut chips: Vec<Chip> = Vec::new();
+    let mut searches = Vec::new();
     let mut top: Option<Row> = None;
     let mut card = None;
     for (index, found) in suggestions.matches.iter().enumerate() {
@@ -246,12 +246,8 @@ pub fn for_typed(
         };
         if Some(index) == default {
             top = Some(row);
-        } else if found.kind == "search" {
-            chips.push(Chip {
-                pick: Pick::Go(found.url.clone()),
-                text: found.contents.clone(),
-                fill: found.fill.clone(),
-            });
+        } else if row.kind == "Search" {
+            searches.push(row);
         } else {
             ranked.push((relevance, row));
         }
@@ -273,20 +269,12 @@ pub fn for_typed(
     }
     let mut top = top.unwrap_or_else(|| typed_row(query));
     // When Chrome's best is a search, a tab whose title or address starts
-    // with the text is the better guess, as in the design: the search moves
-    // to the chips.
+    // with the text is the better guess. Keep the search below the pages.
     if top.kind == "Search"
         && let Some((tab, _)) = tab_hits.iter().find(|(_, kind)| *kind == TabMatch::Prefix)
     {
-        if let Pick::Go(url) = &top.pick {
-            chips.insert(
-                0,
-                Chip {
-                    pick: Pick::Go(url.clone()),
-                    text: top.title.clone(),
-                    fill: top.fill.clone(),
-                },
-            );
+        if matches!(top.pick, Pick::Go(_)) {
+            searches.insert(0, top);
         }
         ranked.retain(|(_, row)| row.pick != Pick::SwitchTo(tab.tab));
         top = tab_row(tab);
@@ -306,35 +294,22 @@ pub fn for_typed(
     let mut blocks = Vec::new();
     if let Some(answer) = card {
         blocks.push(Block::Answer(answer));
-        if top.kind == "Search"
-            && let Pick::Go(url) = &top.pick
-        {
-            chips.insert(
-                0,
-                Chip {
-                    pick: Pick::Go(url.clone()),
-                    text: top.title,
-                    fill: top.fill,
-                },
-            );
+        if top.kind == "Search" && matches!(top.pick, Pick::Go(_)) {
+            searches.insert(0, top);
         } else {
             blocks.push(Block::Row(top));
         }
     } else {
         blocks.push(Block::TopHit(top_hit(top, completed, this_tab)));
     }
-    let mut seen = Vec::new();
-    chips.retain(|chip| {
-        let text = chip.text.to_lowercase();
-        let keep = !seen.contains(&text);
-        seen.push(text);
-        keep
-    });
-    chips.truncate(MAX_CHIPS);
-
     blocks.extend(rows.into_iter().map(Block::Row));
-    if !chips.is_empty() {
-        blocks.push(Block::Chips(chips));
-    }
+    let mut seen = std::collections::HashSet::new();
+    blocks.extend(
+        searches
+            .into_iter()
+            .filter(|row| seen.insert(row.title.to_lowercase()))
+            .take(MAX_SEARCHES)
+            .map(Block::Row),
+    );
     Results { blocks }
 }

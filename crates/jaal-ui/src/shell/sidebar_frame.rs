@@ -49,7 +49,7 @@ impl Shell {
             return div()
                 .id("sidebar-edge")
                 .size_full()
-                .when(self.shared_overlay, |edge| {
+                .when(self.sidebar_overlay, |edge| {
                     edge.w(px(EDGE as f32))
                         .relative()
                         .child(overlay::body("sidebar-edge", 0., 0.))
@@ -69,6 +69,9 @@ impl Shell {
             window.request_animation_frame();
         }
 
+        let extended = self.applied_reach > 0
+            || self.shared_overlay
+            || (self.sidebar_overlay && self.layout.sidebar_right);
         let sidebar = div()
             .id("sidebar")
             .when(out, |sidebar| {
@@ -85,16 +88,12 @@ impl Shell {
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
             })
-            .when(
-                !out && self.applied_reach == 0 && !self.shared_overlay,
-                |sidebar| sidebar.size_full(),
-            )
-            .when(
-                !out && (self.applied_reach > 0 || self.shared_overlay),
-                |sidebar| sidebar.w(px(self.sidebar_width() as f32)).h_full(),
-            )
+            .when(!out && !extended, |sidebar| sidebar.size_full())
+            .when(!out && extended, |sidebar| {
+                sidebar.w(px(self.sidebar_width() as f32)).h_full()
+            })
             .relative()
-            .when(self.shared_overlay, |sidebar| {
+            .when(self.sidebar_overlay, |sidebar| {
                 sidebar.child(overlay::body("sidebar", 0., 0.))
             })
             .flex()
@@ -385,7 +384,7 @@ impl Shell {
                     .size_full(),
                 )
                 .into_any_element()
-        } else if self.applied_reach > 0 || self.shared_overlay {
+        } else if extended {
             // Clear over the page, where the site panel reaches. With the
             // sidebar on the right the window reaches left of it.
             div()

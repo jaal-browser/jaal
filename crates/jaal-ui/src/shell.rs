@@ -61,7 +61,7 @@ use gpui::{
 use jaal_engine::NativeView;
 use jaal_engine::{
     Crash, Engine, Event, ImageId, NavAction, Placement, Rect, Tab, TabCommand, TabState,
-    ViewOptions, WindowInfo, WindowState, WindowStyle,
+    WindowInfo, WindowState, WindowStyle,
 };
 use jaal_shared::bench::mark;
 use jaal_shared::bench_modes::{self as bench, BenchConfig};
@@ -303,6 +303,7 @@ pub struct Shell {
     /// This sidebar's GPUI window, for work after the command bar closes.
     window_handle: gpui::AnyWindowHandle,
     shared_overlay: bool,
+    sidebar_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
@@ -501,9 +502,9 @@ impl Shell {
         } else {
             crate::native_view(window)
         };
-        let shared_overlay = !engine.is_mock()
-            && config.shared_overlay
-            && overlay::attach(engine, engine_window, window);
+        let sidebar_overlay = !engine.is_mock()
+            && overlay::attach(engine, engine_window, window, config.shared_overlay);
+        let shared_overlay = config.shared_overlay && sidebar_overlay;
         mark(if shared_overlay {
             "overlay_shared"
         } else {
@@ -575,6 +576,7 @@ impl Shell {
             last_logged_scroll: 0,
             window_handle: window.window_handle(),
             shared_overlay,
+            sidebar_overlay,
             native_modal: false,
             command_bar: None,
             composer_catalog: Rc::default(),
@@ -696,20 +698,8 @@ impl Shell {
         if engine.is_mock() {
             #[cfg(feature = "mock")]
             this.prepare_mock_window(window, cx);
-        } else if !shared_overlay {
-            this.engine
-                .attach_view(
-                    engine_window,
-                    view,
-                    ViewOptions::opaque(Placement {
-                        left: Some(0),
-                        top: Some(0),
-                        bottom: Some(0),
-                        width: Some(SIDEBAR_WIDTH),
-                        ..Placement::default()
-                    }),
-                )
-                .expect("attach the sidebar");
+        } else if !sidebar_overlay {
+            overlay::attach_sidebar_child(engine, engine_window, view);
         }
         if !engine.is_mock() {
             let _ = this

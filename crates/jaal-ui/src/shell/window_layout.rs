@@ -9,6 +9,19 @@ use crate::theme::{
 };
 use crate::{find_bar, log, motion};
 
+// Windows can present the previous swap-chain frame at a child window's
+// new origin before GPUI redraws it. Keep the right edge and the origin
+// fixed across popovers. The native region exposes only the current reach.
+fn sidebar_host_width(fixed: bool, width: i32, reach: i32) -> i32 {
+    if fixed {
+        let menu = SIDEBAR_MAX_WIDTH + crate::menu::SUBMENU_ROOM;
+        menu.max(crate::space_editor::reach(true))
+            .max(site_panel::reach())
+    } else {
+        width.max(reach)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SlideDirection {
     Show,
@@ -112,9 +125,10 @@ impl Shell {
             width: Some(width),
             ..Placement::default()
         };
+        let fixed = right && self.sidebar_overlay;
         let (view, page) = match mode {
             LayoutMode::SidebarAndPage => (
-                ViewOptions::opaque(sidebar(width.max(reach))),
+                ViewOptions::opaque(sidebar(sidebar_host_width(fixed, width, reach))),
                 if right {
                     Placement::inset(PAGE_FRAME, top, width, PAGE_FRAME)
                 } else {
@@ -135,7 +149,11 @@ impl Shell {
             // Over the page, with room for its shadow: the view's clear
             // pixels show the page through.
             LayoutMode::SidebarOut => (
-                ViewOptions::opaque(sidebar((width + SLIDE_SHADOW).max(reach))),
+                ViewOptions::opaque(sidebar(sidebar_host_width(
+                    fixed,
+                    width + SLIDE_SHADOW,
+                    reach,
+                ))),
                 Placement::inset(PAGE_FRAME, top, PAGE_FRAME, PAGE_FRAME),
             ),
         };
@@ -242,7 +260,8 @@ impl Shell {
         let Some((start_x, start_width)) = self.resizing else {
             return;
         };
-        let width = if self.layout.sidebar_right && (self.shared_overlay || self.engine.is_mock()) {
+        let width = if self.layout.sidebar_right && (self.sidebar_overlay || self.engine.is_mock())
+        {
             (start_width as f32 - (x - start_x)).round() as i32
         } else if self.layout.sidebar_right {
             // The sidebar's window grows to the left, so its own
@@ -439,6 +458,29 @@ impl Shell {
             let length = motion::duration(motion::GO);
             let t = (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.);
             (motion::mix(0., -width, motion::leave(t)), elapsed < length)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_right_sidebar_keeps_its_origin_across_popup_and_shadow_changes() {
+        for width in [SIDEBAR_MIN_WIDTH, 336, SIDEBAR_MAX_WIDTH] {
+            let idle = sidebar_host_width(true, width, 0);
+            for reach in [
+                width + crate::menu::SUBMENU_ROOM,
+                crate::space_editor::reach(false),
+                crate::space_editor::reach(true),
+                site_panel::reach(),
+            ] {
+                assert!(idle >= reach);
+                assert_eq!(sidebar_host_width(true, width, reach), idle);
+                assert_eq!(sidebar_host_width(true, width + SLIDE_SHADOW, reach), idle);
+                assert_eq!(sidebar_host_width(false, width, reach), width.max(reach));
+            }
         }
     }
 }

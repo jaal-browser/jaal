@@ -22,7 +22,9 @@ import {
   profileDir,
   ps,
   readLog,
+  rectOf,
   record,
+  sameRect,
   sleep,
   stopTree,
   topLevel,
@@ -52,10 +54,14 @@ async function windows(pid: number) {
   const main = await waitFor("the browser window", 10_000, () => topLevel(pid).find((w) => w.owner === "0"));
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
   await sleep(1500);
-  const find = () => sharedOverlayRequested()
-    ? sharedRegion(main.hwnd, log, "sidebar") : children(main.hwnd)
+  const find = () => {
+    if (sharedOverlayRequested()) return sharedRegion(main.hwnd, log, "sidebar");
+    const child = children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+    if (!child) return undefined;
+    return sharedRegion(main.hwnd, log, "sidebar", child) ?? { ...child, x: 0 };
+  };
   await waitFor("the sidebar", 5_000, find);
   const sidebar = () => find()!;
   const px = (v: number) => Math.round(v * scale);
@@ -126,7 +132,52 @@ try {
     `sidebar ${after.rect.left}..${after.rect.right}, ${width()} DIPs`,
   );
 
-  const sidebarX = sharedOverlayRequested() ? sharedRegion(main.hwnd, log, "sidebar")!.x : 0;
+  if (!sharedOverlayRequested()) {
+    // A moving HWND can present the previous frame at the new origin. A
+    // screenshot after the redraw misses the jump on every open and close.
+    const host = () => rectOf(ps("rect", after.hwnd));
+    const before = host();
+    const [left, top] = ps("client", main.hwnd).split(/\s+/).map(Number);
+    const inside = (x: number, y: number) =>
+      ps("childat", main.hwnd, x - left, y - top).split(/\s+/)[0] === after.hwnd;
+    const hit = () => inside(after.rect.left - px(50), after.rect.top + px(320));
+    const clear = !hit();
+    ps("postright", after.hwnd, after.x + px(100), px(192));
+    await sleep(500);
+    // Stay at the same screen x even on a build that moves the host.
+    const hover = (y: number) => ps("postmove", after.hwnd, after.rect.left + px(190) - host().left, px(y));
+    for (let i = 0; i < 3; i++) {
+      hover(192 + 5 + 3 * 28 + 9 + 14);
+      const open = await waitFor("Later over the page", 4_000, hit).catch(() => false);
+      const during = host();
+      if (i === 0) {
+        await sleep(250);
+        ps("print", main.hwnd, join(profile, "..", "right-later.png"));
+      }
+      const pageAbove = !inside(after.rect.left - px(50), after.rect.top + px(80));
+      hover(192 + 5 + 2 * 28 + 14);
+      const closed = await waitFor("page input after Later", 4_000, () => !hit()).catch(() => false);
+      record(`sidebar side: Later hover ${i + 1} takes and releases input without moving the right sidebar`,
+        clear && open && closed && pageAbove && sameRect(before, during, 0) && sameRect(before, host(), 0),
+        `host left ${before.left} -> ${during.left} -> ${host().left}, hit ${!clear} -> ${open} -> ${!closed}`);
+      if (!open || !closed) break;
+    }
+    ps("postclick", after.hwnd, after.x + px(60), px(400));
+    await sleep(250);
+
+    const editorHit = () => inside(after.rect.left - px(10), after.rect.bottom - px(170));
+    ps("postdoubleclick", after.hwnd, after.x + px(100), px(101));
+    const editor = await waitFor("Edit Space over the page", 4_000, editorHit).catch(() => false);
+    await sleep(300);
+    const editing = host();
+    ps("print", main.hwnd, join(profile, "..", "right-editor.png"));
+    ps("postkey", after.hwnd, "esc");
+    const dismissed = await waitFor("page input after Edit Space", 4_000, () => !editorHit()).catch(() => false);
+    record("sidebar side: Edit Space crosses the page edge without shifting the right sidebar window",
+      editor && dismissed && sameRect(before, editing, 0) && sameRect(before, host(), 0),
+      `host left ${before.left} -> ${editing.left} -> ${host().left}, editor hit ${editor}, closed ${dismissed}`);
+  }
+  const sidebarX = sidebar().x;
   ps("postright", after.hwnd, sidebarX + px(10 + 13), px(21));
   await sleep(700);
   ps("postclick", sidebar().hwnd, sidebarX + px(100), px(21 + 5 + 14));

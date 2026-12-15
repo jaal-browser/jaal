@@ -63,7 +63,27 @@ pub(crate) fn enabled(args: &[String]) -> bool {
         }) || std::env::var("JAAL_UI_OVERLAYS").as_deref() == Ok("gpui"))
 }
 
-pub(crate) fn attach(engine: Engine, browser: jaal_engine::Window, window: &mut Window) -> bool {
+pub(crate) fn attach_sidebar_child(engine: Engine, browser: jaal_engine::Window, view: NativeView) {
+    let placement = Placement {
+        left: Some(0),
+        top: Some(0),
+        bottom: Some(0),
+        width: Some(crate::theme::SIDEBAR_WIDTH),
+        ..Placement::default()
+    };
+    engine
+        .attach_view(browser, view, jaal_engine::ViewOptions::opaque(placement))
+        .expect("attach the sidebar");
+}
+
+/// Chromium consults GPUI hit regions for both clicks and wheel input on
+/// overlay children. A dedicated sidebar still gets its own placement.
+pub(crate) fn attach(
+    engine: Engine,
+    browser: jaal_engine::Window,
+    window: &mut Window,
+    shared: bool,
+) -> bool {
     if !engine.supports_overlay() {
         crate::log("ui: shared overlay unavailable in this engine");
         return false;
@@ -83,6 +103,10 @@ pub(crate) fn attach(engine: Engine, browser: jaal_engine::Window, window: &mut 
                 "ui: overlay geometry {}",
                 serde_json::to_string(&layout).unwrap_or_default()
             ));
+        }
+        // Only the full-client overlay supplies Chromium backdrop coordinates.
+        if !shared {
+            return;
         }
         let filters: Vec<_> = regions
             .iter()
@@ -126,7 +150,9 @@ pub(crate) fn attach(engine: Engine, browser: jaal_engine::Window, window: &mut 
         crate::log(&format!("ui: could not attach shared overlay: {error}"));
         return false;
     }
-    crate::log("ui: shared overlay attached");
+    if shared {
+        crate::log("ui: shared overlay attached");
+    }
     true
 }
 

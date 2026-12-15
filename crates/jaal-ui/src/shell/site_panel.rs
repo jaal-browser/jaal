@@ -605,7 +605,7 @@ impl Shell {
             .flex_col()
             .occlude()
             .rounded(px(13.))
-            .when(self.shared_overlay, |panel| {
+            .when(self.sidebar_overlay, |panel| {
                 panel
                     .relative()
                     .child(crate::overlay::body("site-panel", 13., 0.))

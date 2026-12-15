@@ -86,7 +86,9 @@ Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\
 
 ## Windows overlays
 
-The default uses a GPUI child for the sidebar and dedicated windows where needed. Set `JAAL_UI_OVERLAYS=gpui` or pass `--jaal-overlays=gpui` to use the shared overlay on Windows. It requires ABI 1.15 and DirectComposition. If attachment fails, the window uses the default path.
+The default uses a GPUI child for the sidebar and dedicated windows where needed. With overlay hit testing, the right sidebar reserves room for its widest popover. Opening a submenu keeps the child window stationary so Windows never presents the previous sidebar frame at a new origin. Only the visible controls take clicks and scrolls.
+
+Set `JAAL_UI_OVERLAYS=gpui` or pass `--jaal-overlays=gpui` to put the other controls in the same full-window overlay on Windows. Both modes use ABI 1.15 and DirectComposition for hit testing. If overlay attachment fails, the sidebar falls back to resizing a regular child window for popovers.
 
 - Chromium's Views HWND contains a `views::WebView` that hosts the active Aura page. Chromium keeps its native prompts, file pickers, tab-modal dialogs and extension popups.
 - In shared mode, one transparent GPUI child HWND covers the client area. It draws the sidebar, command bar, find bar and in-window menus and popovers. The page stays in Views. GPUI leaves page pixels clear.

@@ -45,7 +45,7 @@ thread_local! {
 
 impl Shell {
     pub(super) fn sidebar_popover_over_page(&self) -> bool {
-        self.space_editor.is_some() || self.menu_reach != 0
+        self.space_editor.is_some() || self.site_panel_open || self.menu_reach != 0
     }
 
     /// WS_CLIPSIBLINGS cuts the sidebar's entire rectangular window out of

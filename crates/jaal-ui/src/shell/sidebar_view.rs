@@ -1820,7 +1820,7 @@ impl Shell {
     }
 
     fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
-        menu::surface(id, &self.theme, self.shared_overlay)
+        menu::surface(id, &self.theme, self.sidebar_overlay)
             .w(px(menu::WIDTH))
             .children(rows)
     }

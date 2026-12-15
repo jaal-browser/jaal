@@ -370,14 +370,14 @@ export function sharedOverlay(hwnd: string): ChildWindow | undefined {
 
 /// A named body from GPUI's last completed layout. Points posted to the
 /// shared HWND are relative to its client area instead of to this body.
-export function sharedRegion(hwnd: string, logPath: string, name: string) {
+export function sharedRegion(hwnd: string, logPath: string, name: string, host?: ChildWindow) {
   const layouts = readLog(logPath).match(/^ui: overlay geometry (\[.*\])\r?$/gm);
   const last = layouts?.at(-1)?.slice("ui: overlay geometry ".length);
   if (!last) return undefined;
   const layout = JSON.parse(last) as [string, [number, number, number, number]][];
   const region = layout.find(([id]) => id === name)?.[1];
   if (!region) return undefined;
-  const overlay = sharedOverlay(hwnd);
+  const overlay = host ?? sharedOverlay(hwnd);
   if (!overlay) return undefined;
   const [left, top, right, bottom] = region;
   return {

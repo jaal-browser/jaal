@@ -6,7 +6,7 @@
 //! in a window of its own over the page like the site controls. Windows
 //! clips a child window wherever a sibling covers it, even where the sibling
 //! is see-through, so a menu window would blank the sidebar rows around it.
-//! Submenus open toward the page, with the sidebar window widened to fit them.
+//! Submenus open toward the page, inside the sidebar window.
 
 use crate::sidebar::Id;
 use gpui::{Div, ElementId, SharedString, Stateful, div, prelude::*, px};
@@ -14,6 +14,8 @@ use jaal_engine::Tab;
 
 /// The design's menus are 220 DIPs wide; the sidebar is 236.
 pub const WIDTH: f32 = 220.;
+const SHADOW_ROOM: f32 = 24.;
+pub const SUBMENU_ROOM: i32 = (WIDTH + SHADOW_ROOM) as i32;
 pub const PADDING: f32 = 5.;
 pub const ITEM_HEIGHT: f32 = 28.;
 pub const SEPARATOR_HEIGHT: f32 = 9.;
@@ -219,11 +221,10 @@ impl Submenu<'_> {
 
     pub fn sidebar_reach(&self, sidebar_width: i32, sidebar_right: bool) -> i32 {
         let x = self.origin.0;
-        let shadow_room = 24.;
         if sidebar_right {
-            sidebar_width + (shadow_room - x).max(0.).ceil() as i32
+            sidebar_width + (SHADOW_ROOM - x).max(0.).ceil() as i32
         } else {
-            (x + WIDTH + shadow_room).ceil() as i32
+            (x + WIDTH + SHADOW_ROOM).ceil() as i32
         }
     }
 }

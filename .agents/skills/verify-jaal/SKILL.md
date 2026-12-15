@@ -7,6 +7,8 @@ description: Verify jaal browser changes in GPUI's mock or a real Chromium windo
 
 Run commands from this checkout. Use `bun run check:changed` while editing and `bun run check` for the full code checks.
 
+For Apple Silicon preparation run `bun test scripts/mac-doctor.test.ts engine/scripts/build-settings.test.ts engine/scripts/compile-check.test.ts`. On a Mac, run `bun run mac:doctor` and follow the [standalone UI and native browser checks](../../../docs/engine-mac.md) separately. Record which ran and which still need a Mac.
+
 ## Pick the browser
 
 - **Mock.** Use for sidebar layout and GPUI interactions. Run `cargo run -p jaal-ui --features mock --bin jaal-mock -- --jaal-background`. The mock uses in-memory state by default. Set `JAAL_UI_MOCK_PROFILE` to a folder under `target/profiles/` to load and save its `jaal-sidebar.json`, for example to seed favorites or a sidebar width before a screenshot. Use the real engine for storage, navigation, native windows, and release evidence.

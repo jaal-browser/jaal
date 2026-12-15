@@ -1,21 +1,71 @@
-# Mac port for the alpha
+# Start the Mac port
 
-Target Apple Silicon. Keep Chromium's launcher, Views window, AppKit loop and tab model. Load `libjaal_ui.dylib` in the Chromium browser process and start GPUI on the main thread after the ABI check. The Mac engine path still needs implementation and a native build.
+**Target an Apple Silicon Mac first.** Windows has a working browser. The first Mac milestone is to open the standalone UI with sample tabs. The full Mac browser still needs native work and testing. You can do the first milestone without Chromium, Depot, a signing account or a real profile.
+
+## First contribution
+
+Use native arm64 Bun, Git, stable Rust with Cargo, and Xcode with a selected macOS SDK. The preparation branch includes the current Windows Dev changes. Start here while those changes are under review.
+
+```sh
+git clone --branch mac/port-prep https://github.com/jaal-browser/jaal.git
+cd jaal
+git switch -c mac/ui-smoke
+bun run mac:doctor
+```
+
+Resolve any reported problems, then run the mock in a logged-in Mac desktop session. This compiles Rust dependencies on the first run.
+
+```sh
+bun install --frozen-lockfile
+bun run setup
+mkdir -p target/profiles
+profile="$(mktemp -d "$PWD/target/profiles/mac-ui.XXXXXX")" &&
+  JAAL_UI_MOCK_PROFILE="$profile" JAAL_UI_SOUND=off \
+  bun scripts/heavy.ts cargo run --locked -p jaal-ui --features mock --bin jaal-mock
+```
+
+Open the new tab composer, type a query, switch between Browser and Ask with Tab, then resize the window and quit. Check that the query survives each switch and that the sidebar stays usable. The mock uses sample data. It cannot verify page rendering, real sign-in or agent control.
+
+**Report back** with `git rev-parse HEAD`, `sw_vers -productVersion`, `uname -m`, `xcrun --sdk macosx --show-sdk-version`, the doctor result and either a screenshot of the sample UI or the first compiler error. Remove personal paths and account details. If you hit a build error, keep the first PR focused on making this command work. Use a fork if you lack write access and target the preparation branch while it is open.
+
+## Native browser work
+
+Keep Chromium's launcher, Views window, AppKit loop and tab model. Reuse the Windows UI and engine interfaces. Split work at these boundaries so fixes to the composer, threads and browser services reach both systems.
+
+| Already in the tree | Next proof on a Mac |
+|---|---|
+| [Chromium loader](../engine/src/jaal/main_delegate.cc) and [hello library](../crates/jaal-ui-hello/src/lib.rs) | Load the hello library in the browser process, check the ABI and exit cleanly. |
+| [GPUI embedded startup](../third_party/gpui/src/platform/mac/platform.rs) and [Rust UI](../crates/jaal-ui/src/lib.rs) | Enable the Windows-only `jaal_ui_abi_major` and `jaal_ui_main` exports and their dependencies on Mac. Verify both symbols with `nm -gU target/release/libjaal_ui.dylib` after `bun run ui`. |
+| [NSWindow handle](../engine/src/jaal/browser_window_mac.mm) and Rust's AppKit view handle | Attach one sidebar to a real Chromium window. Check input, resize, detach and close before tackling overlays. |
+| [Mac package staging](../engine/scripts/package.ts) | Verify the app bundle on a fresh Mac. Check CLI, MCP, agent and password support separately before promising parity. |
 
 ## Port the engine and GPUI
 
-- Move Aura, HWND and DWM code behind Windows guards in [the jaal engine layer](../engine/src/jaal). In the Mac GN target, add an Objective-C++ window adapter and AppKit/Remote Cocoa dependencies. Fix the main delegate patch so the jaal include is visible on Mac.
+- Check the [jaal engine layer](../engine/src/jaal) for remaining Aura, HWND and DWM dependencies. Add AppKit or Remote Cocoa dependencies to the Mac target as the adapter grows.
 - Keep `views::WebView` and its native page view under Chromium. Attach GPUI's `NSView` to the browser's `NSWindow`. Start with a sidebar beside the page, then reuse the [shared overlay](engine.md#windows-overlays) views in a transparent GPUI host. Use AppKit points and the window's backing scale. Return `nil` from overlay hit testing over bare page pixels. Keep focus in the responder chain. Verify page blur and use an owned `NSPanel` where UI crosses the window edge. [Ardia's host view][window-host] and [Remote Cocoa patch][host-patch] show the embedding points.
-- Keep Chromium in charge of `NSApp` and its delegate. Port GPUI's attached-mode startup and bridge activation, URL opens, Dock reopen and quit through Chromium's controller. Defer focus and geometry work that would re-enter GPUI. Use [Ardia's attached mode][gpui-mac] and [lifetime hooks][lifetime] as references.
+- Keep Chromium in charge of `NSApp` and its delegate. Run embedded GPUI on the main thread and bridge activation, URL opens, Dock reopen and quit through Chromium's controller. Defer focus and geometry work that would re-enter GPUI. Use [Ardia's attached mode][gpui-mac] and [lifetime hooks][lifetime] as references.
 - Keep the existing C function table and borrowed handle lifetimes. Implement Mac native handles, attach/update/detach, focus and window drag in the platform adapter. Recheck ABI sizes and the Rust wrapper on arm64.
 - Reuse Chromium's tab, download, autocomplete, extension and prompt services. Verify AppKit popup anchors, modal sheets and default-browser registration. Add Mac import discovery under `~/Library/Application Support` with bundle IDs and Launch Services. Use fixture profiles and CSV for locked passwords.
 - Review individual Ardia hunks for provenance before copying. Attribute Apache-2.0 excerpts and their exact source SHAs in [third_party/ardia/NOTICE](../third_party/ardia/NOTICE), with the required license and notices. Helium's patches and uBlock Origin are part of jaal under GPL-3.0; the [Helium plan](engine-helium.md) says which patches and how uBO loads on the Mac. [Ardia's NOTICE][notice]
 
-## Build and package
+## Prepare Chromium later
 
-Use the Mac mini for a persistent Chromium checkout if it has space for Xcode, sources and build outputs. Set `JAAL_CHROMIUM_SRC` to a checkout outside this repo and put `depot_tools` on PATH. Use Xcode with the pinned Chromium SDK and Metal compiler. Start with stock Chromium at [the lock](../engine/chromium.lock). For a release candidate, use [macos-arm64-release.gn](../engine/args/macos-arm64-release.gn), which uses PGO without ThinLTO. Any paid [Depot build](depot.md) needs the developer's go.
+The [Mac workflow](../.github/workflows/engine-macos.yml) currently checks for macOS SDK 26.5, the Metal compiler and 120 GiB free for a new checkout and build. Chromium's [depot_tools](https://chromium.googlesource.com/chromium/tools/depot_tools.git) supplies `gclient` locally. It needs no paid Depot account. Set the paths for this shell, adjusting the tools path if needed.
 
-Once the port builds, use `cargo build --locked --release -p jaal-ui --target aarch64-apple-darwin` for the UI. Stage it as `jaal.app/Contents/Frameworks/libjaal_ui.dylib` beside Chromium's framework and helpers. Resolve it from the bundle's absolute Frameworks directory. Update [package.ts](../engine/scripts/package.ts) to record the dylib slot and stage an installable Mac app. Preserve permissions and symlinks and verify the archive after extraction.
+```sh
+export DEPOT_TOOLS="$HOME/depot_tools"
+export PATH="$DEPOT_TOOLS:$PATH"
+export JAAL_CHROMIUM_SRC="$HOME/jaal-chromium/src"
+bun run mac:doctor --engine
+```
+
+The check reads local state only. Use a dedicated directory outside the repo. [Sync](../engine/scripts/sync.ts) writes `.gclient` next to `src` and downloads the [pinned Chromium revision](../engine/chromium.lock) and dependencies. Never point it at another project's checkout.
+
+When ready for that download, run `bun engine/scripts/sync.ts` and repeat the engine check. For the first native compile, run `bun engine/scripts/build.ts --compile-check`. It applies the patches and checks the selected objects without linking Chrome. The [development configuration](../engine/args/macos-arm64-dev.gn) uses `out/macos-arm64-dev`. A full local build uses the same command without `--compile-check`. Record the first failing source and compiler diagnostic, or the resulting commit and output path.
+
+## Package after native checks
+
+For a release candidate use [macos-arm64-release.gn](../engine/args/macos-arm64-release.gn), which uses PGO without ThinLTO. Any paid [Depot build](depot.md) needs the developer's go. [package.ts](../engine/scripts/package.ts) stages `jaal.app/Contents/Frameworks/libjaal_ui.dylib` and checks its architecture and exports. Verify permissions, symlinks and library loading after extracting the archive.
 
 Choose the bundle ID and Safe Storage service and account before storing tester data. Distribute an ad-hoc-signed tester ZIP with the Chromium sandbox enabled. Sign nested code before the outer bundle, keep helper entitlements, and verify the final app with `codesign --verify --deep --strict`. Check Gatekeeper on a fresh download. For Velopack, use a separate arm64 Mac channel in the same GitHub Releases feed and verify the app and helper signatures after packaging.
 

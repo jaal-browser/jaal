@@ -10,8 +10,8 @@ export function cleanHead(): string | undefined {
   return run(["git", "rev-parse", "HEAD"], REPO).out.trim();
 }
 
-export function generateHeaderChecks(src: string): number {
-  const headers = ownFiles(src).filter(({ to }) => to.endsWith(".h"));
+export function generateHeaderChecks(src: string, platform: NodeJS.Platform = process.platform): number {
+  const headers = ownFiles(src).filter(({ to }) => to.endsWith(".h") && onPlatform(relative(src, to), platform));
   for (const { to } of headers) {
     const header = relative(join(src, "jaal"), to).replaceAll("\\", "/");
     const path = join(src, "jaal", "compile_check", `${header}.cc`);
@@ -23,7 +23,7 @@ export function generateHeaderChecks(src: string): number {
   return headers.length;
 }
 
-export function jaalObjects(src: string, out: string, headerCount: number): string[] {
+export function jaalObjects(src: string, out: string, headerCount: number, platform: NodeJS.Platform = process.platform): string[] {
   // A source set's phony target also builds dependent libraries. Request its
   // individual objects so Ninja only follows prerequisites for compilation.
   const objects = (target: string) =>
@@ -33,7 +33,7 @@ export function jaalObjects(src: string, out: string, headerCount: number): stri
   const headers = objects("compile_check_headers");
   const inputs = new Set(production.map((match) => match[2]));
   const missing = ownFiles(src)
-    .filter(({ to }) => to.endsWith(".cc") || (process.platform === "darwin" && to.endsWith(".mm")))
+    .filter(({ to }) => nativeSource.test(to) && onPlatform(relative(src, to), platform))
     .map(({ to }) => relative(out, to).replaceAll("\\", "/"))
     .filter((path) => !inputs.has(path));
   if (!production.length || missing.length || headers.length !== headerCount) {
@@ -54,6 +54,12 @@ const platformOnly: [RegExp, NodeJS.Platform[]][] = [
   [/_posix\.[^.]+$/, ["darwin", "linux"]],
   [/(?:\/(?:android|chromeos|ios|fuchsia)\/|_(?:android|chromeos|ios|fuchsia)\.[^.]+$)/, []],
 ];
+
+function onPlatform(path: string, platform: NodeJS.Platform) {
+  if (platform !== "darwin" && /\.mm?$/.test(path)) return false;
+  const normalized = path.replaceAll("\\", "/");
+  return !platformOnly.some(([name, platforms]) => name.test(normalized) && !platforms.includes(platform));
+}
 
 // A reused output folder keeps the .ninja files of targets a patch has dropped,
 // and Ninja rejects an object named only there. toolchain.ninja lists the live
@@ -100,8 +106,7 @@ export function patchedChromiumObjects(
   const sources = new Map<string, string>();
   for (const path of paths) {
     if (!nativeSource.test(path) || !existsSync(join(src, path))) continue;
-    if (platform !== "darwin" && /\.mm?$/.test(path)) continue;
-    if (platformOnly.some(([name, platforms]) => name.test(path) && !platforms.includes(platform))) continue;
+    if (!onPlatform(path, platform)) continue;
     sources.set(relative(out, join(src, path)).replaceAll("\\", "/"), path);
   }
   if (!sources.size) return [];

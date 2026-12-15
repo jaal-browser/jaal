@@ -1,0 +1,11 @@
+# Local Apple Silicon builds can compile the port without a release PGO profile.
+target_cpu = "arm64"
+is_debug = false
+is_component_build = false
+use_thin_lto = false
+chrome_pgo_phase = 0
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

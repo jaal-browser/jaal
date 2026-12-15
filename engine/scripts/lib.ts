@@ -29,6 +29,14 @@ export function chromiumSrc(): string {
   return process.platform === "win32" ? "C:\\src\\chromium\\src" : join(homedir(), "chromium", "src");
 }
 
+export function engineBuildSettings(platform: "darwin" | "win32", release: boolean, args?: string, out?: string) {
+  const target = platform === "darwin" ? "macos-arm64" : "windows-x64";
+  const argsName = args ?? `${target}-${release ? "release" : "dev"}`;
+  // Windows mirrors and status checks rely on the existing Release and Daily directories.
+  const windowsOut = release ? "Daily" : args ?? "Release";
+  return { argsName, outName: out ?? (platform === "darwin" ? argsName : windowsOut) };
+}
+
 export function lock(): { version: string; commit: string } {
   const text = readFileSync(join(ENGINE, "chromium.lock"), "utf8");
   const value = (key: string) => {

@@ -9,6 +9,8 @@ Every task runs in its own worktree of this repo. The laptop has one Chromium ch
 
 ## Start
 
+On Apple Silicon, start with `bun run mac:doctor` and the [Mac contributor guide](../../../docs/engine-mac.md). Use `bun run mac:doctor --engine` before preparing the dedicated Chromium checkout. Local Mac builds use `out/macos-arm64-dev`. Windows mirrors and the setup steps below apply to the laptop.
+
 1. `bun run setup`. It reports whether this worktree shares the machine's sccache (the queued cargo commands turn it on), the engine, the build slot and free RAM. Done when every line starts with `ok`, or the `fix` lines are only RAM.
 2. Decide which loop you're in.
    - **UI-only** (nothing under `engine/` changes): never build Chromium. `bun run ui`, then `bun engine/scripts/mirror-engine.ts`. It uses the saved engine built from your engine sources, or the newest one whose ABI covers your header.

@@ -1,5 +1,6 @@
 // `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
-// build the engine in the Chromium checkout: out/Release with
+// On Apple Silicon use macos-arm64-dev or, with --release, macos-arm64-release
+// in the matching out/ directory. On Windows build in out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
 // build takes most of a day; it needs Chrome's PGO profile, see
@@ -12,7 +13,7 @@
 // their checkout and run apply.ts and check.ts as their own steps.
 //
 // Keeps going past failures (-k 0) so one run shows every compile error.
-// Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
+// Runs on Windows and macOS. Output and timing
 // go to <checkout>/../build-<out>.log as well as the terminal.
 // --compile-check builds the jaal objects without linking Chrome.
 
@@ -22,7 +23,7 @@ import { delimiter, dirname, join } from "node:path";
 import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects, targetBatches } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { installUblock } from "./ublock";
-import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
+import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, engineBuildSettings, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
 
 // Unknown arguments stop the script. They used to fall through to a full
@@ -63,6 +64,11 @@ if (process.argv.includes("--status")) {
   for (const busy of outside) console.log(`building outside the queue: ${busy}`);
   const heavy = tickets(HEAVY_QUEUE);
   if (heavy.length) console.log(`heavy jobs, two run at once: ${heavy.map((t) => `${t.branch} (${t.task})`).join(", ")}`);
+  if (!windows) {
+    const { outName } = engineBuildSettings("darwin", process.argv.includes("--release"), flag("--args"), flag("--out"));
+    console.log(`Mac output directory: ${join(src, "out", outName)}`);
+    process.exit(0);
+  }
   const log = join(dirname(src), "build.log");
   if ((queue.length || outside.length) && existsSync(log)) {
     console.log(`out/Release: ${readFileSync(log, "utf8").trimEnd().split("\n").at(-1)}`);
@@ -73,8 +79,7 @@ if (process.argv.includes("--status")) {
 }
 
 const release = process.argv.includes("--release");
-const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x64-dev");
-const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
+const { argsName, outName } = engineBuildSettings(windows ? "win32" : "darwin", release, flag("--args"), flag("--out"));
 const out = join(src, "out", outName);
 const local = process.env.GITHUB_ACTIONS !== "true";
 const compileOnly = process.argv.includes("--compile-check");

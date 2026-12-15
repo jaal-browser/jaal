@@ -1,8 +1,35 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { patchedChromiumObjects, targetBatches } from "./compile-check";
+import { dirname, join, relative } from "node:path";
+import { generateHeaderChecks, jaalObjects, patchedChromiumObjects, targetBatches } from "./compile-check";
+import { ownFiles } from "./lib";
+
+test("Mac checks require the Cocoa adapter and exclude Windows glass sources and headers", () => {
+  const src = mkdtempSync(join(tmpdir(), "jaal-mac-objects-"));
+  try {
+    const out = join(src, "out", "Mac");
+    const folder = join(out, "obj", "jaal");
+    mkdirSync(folder, { recursive: true });
+    const headers = generateHeaderChecks(src, "darwin");
+    const glass = join(src, "jaal", "compile_check", "glass_accent_win.h.cc");
+    expect(existsSync(glass)).toBe(false);
+    writeFileSync(join(folder, "compile_check_headers.ninja"), Array.from({ length: headers },
+      (_, i) => `build header${i}.o: cxx header${i}.cc`).join("\n"));
+    const ninja = join(folder, "jaal.ninja");
+    const shared = ownFiles(src).filter(({ to }) => to.endsWith(".cc") && !to.endsWith("_win.cc"));
+    const edges = shared.map(({ to }, i) => `build source${i}.o: cxx ${relative(out, to).replaceAll("\\", "/")}`);
+    writeFileSync(ninja, edges.join("\n"));
+    expect(() => jaalObjects(src, out, headers, "darwin")).toThrow("browser_window_mac.mm");
+    edges.push("build window.o: objcxx ../../jaal/browser_window_mac.mm");
+    writeFileSync(ninja, edges.join("\n"));
+    expect(jaalObjects(src, out, headers, "darwin")).toContain("window.o");
+    generateHeaderChecks(src, "win32");
+    expect(existsSync(glass)).toBe(true);
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+  }
+});
 
 // The two files GN writes beside build.ninja: the targets it generated and the
 // build files it read.

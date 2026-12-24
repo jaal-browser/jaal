@@ -550,7 +550,7 @@ impl Shell {
         (!folders.is_empty())
             .then(|| Entry::submenu(Some(icons::FOLDER), "Move to folder", folders))
     }
-    fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
+    pub(super) fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
         let row = self.row_for(tab);
         let url = row.map(|row| row.url.clone()).unwrap_or_default();
         let muted = row.is_some_and(|row| row.muted);
@@ -625,7 +625,7 @@ impl Shell {
         ]
     }
 
-    fn node_menu(&self, node: &Node) -> Vec<Entry> {
+    pub(super) fn node_menu(&self, node: &Node) -> Vec<Entry> {
         let id = node.id();
         let from = self.layout.space_of_node(id);
         let mut entries = match node {
@@ -1114,12 +1114,10 @@ impl Shell {
     // Rendering -----------------------------------------------------------
 
     /// Press (which may become a drag) and right-click for one sidebar row.
-    /// A right-click on a row of a selection opens the selection's menu.
     fn interactive(
         &self,
         element: gpui::Stateful<gpui::Div>,
         row: Dragged,
-        menu: Vec<Entry>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         element
@@ -1132,11 +1130,7 @@ impl Shell {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    let entries = if this.selection.len() > 1 && this.selection.contains(row) {
-                        this.selection_menu()
-                    } else {
-                        menu.clone()
-                    };
+                    let entries = this.row_menu(row);
                     this.open_menu(entries, event, window, cx)
                 }),
             )
@@ -1326,7 +1320,7 @@ impl Shell {
                     ))
             }
         };
-        let row = self.interactive(element, dragged, self.node_menu(node), cx);
+        let row = self.interactive(element, dragged, cx);
         self.slide(Mark::Row(dragged), self.arrive(row, index, dragged))
     }
 
@@ -1495,7 +1489,7 @@ impl Shell {
                 move |this, _| this.close_tab_in_place(tab),
                 cx,
             ));
-        let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
+        let element = self.interactive(element, dragged, cx);
         let element = self.arrive(element, index, dragged);
         match slot {
             Some(_) => self.slide(Mark::Row(dragged), element),

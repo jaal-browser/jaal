@@ -79,8 +79,27 @@ impl Shell {
         })
     }
 
+    /// The menu for a right-click on `row`, or on the selection it is in.
+    /// Made on the click: the sidebar draws 30 times a second while an agent
+    /// works, and a menu for every row each time adds up.
+    pub(in crate::shell) fn row_menu(&self, row: Dragged) -> Vec<Entry> {
+        if self.selection.len() > 1 && self.selection.contains(row) {
+            return self.selection_menu();
+        }
+        let menu = match row {
+            Dragged::Tab(tab) => Some(self.tab_menu(tab)),
+            Dragged::Node(id) => self.layout.node(id).map(|node| self.node_menu(node)),
+            Dragged::Favorite(id) => {
+                let mut favorites = self.layout.favorites.iter();
+                let saved = favorites.find(|saved| saved.id == id);
+                saved.map(|saved| self.favorite_menu(saved))
+            }
+        };
+        menu.unwrap_or_default()
+    }
+
     /// The menu for a right-click on a row that is part of a selection.
-    pub(in crate::shell) fn selection_menu(&self) -> Vec<Entry> {
+    fn selection_menu(&self) -> Vec<Entry> {
         let rows = self.selected_rows();
         let count = rows.len();
         let today = rows.iter().any(|row| matches!(row, Dragged::Tab(_)));

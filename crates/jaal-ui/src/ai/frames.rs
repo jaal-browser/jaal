@@ -3,7 +3,9 @@
 use serde_json::Value;
 use std::io;
 
-const LIMIT: usize = 1024 * 1024;
+/// A frame can carry a whole screenshot, up to 4 MiB of base64 from the
+/// engine. The CLI's own reply limit is the same.
+const LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Frames {

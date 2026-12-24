@@ -86,14 +86,16 @@ impl Shell {
         if self.selection.len() > 1 && self.selection.contains(row) {
             return self.selection_menu();
         }
-        match row {
-            Dragged::Tab(tab) => self.tab_menu(tab),
-            Dragged::Node(id) => match self.layout.node(id) {
-                Some(node) => self.node_menu(node),
-                None => Vec::new(),
-            },
-            Dragged::Favorite(_) => Vec::new(),
-        }
+        let menu = match row {
+            Dragged::Tab(tab) => Some(self.tab_menu(tab)),
+            Dragged::Node(id) => self.layout.node(id).map(|node| self.node_menu(node)),
+            Dragged::Favorite(id) => {
+                let mut favorites = self.layout.favorites.iter();
+                let saved = favorites.find(|saved| saved.id == id);
+                saved.map(|saved| self.favorite_menu(saved))
+            }
+        };
+        menu.unwrap_or_default()
     }
 
     /// The menu for a right-click on a row that is part of a selection.

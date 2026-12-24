@@ -12,7 +12,7 @@ use gpui::{AnimationExt, AnyElement, Context, div, prelude::*, px};
 use std::collections::HashSet;
 
 impl Shell {
-    fn favorite_menu(&self, saved: &Saved) -> Vec<Entry> {
+    pub(in crate::shell) fn favorite_menu(&self, saved: &Saved) -> Vec<Entry> {
         let mut entries = vec![
             Entry::item(
                 Some(icons::LINK),
@@ -150,20 +150,18 @@ impl Shell {
             let mark = Mark::Row(row);
             (motion.landing(mark), motion.in_card(mark))
         };
-        let tile = self
-            .interactive(tile, row, self.favorite_menu(saved), cx)
-            .with_animation(
-                ("favorite-in", id as usize),
-                motion::pop_in(),
-                move |tile, t| {
-                    let t = if landing { 1. } else { motion::pop(t) };
-                    // While the card flies it into place, the card is the tile.
-                    let shown = if in_card { 0. } else { t.clamp(0., 1.) };
-                    tile.opacity(shown)
-                        .relative()
-                        .top(px(motion::mix(4., 0., t)))
-                },
-            );
+        let tile = self.interactive(tile, row, cx).with_animation(
+            ("favorite-in", id as usize),
+            motion::pop_in(),
+            move |tile, t| {
+                let t = if landing { 1. } else { motion::pop(t) };
+                // While the card flies it into place, the card is the tile.
+                let shown = if in_card { 0. } else { t.clamp(0., 1.) };
+                tile.opacity(shown)
+                    .relative()
+                    .top(px(motion::mix(4., 0., t)))
+            },
+        );
         self.slide(Mark::Row(row), tile.into_any_element())
     }
 

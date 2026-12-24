@@ -378,7 +378,7 @@ fn an_agent_working_in_a_pinned_tab_leaves_it_pinned(cx: &mut TestAppContext) {
                 shell.places.get(&today),
                 Some(Place::Thread { .. })
             ));
-            shell.archive_thread(THREAD, cx);
+            shell.shelve_thread(THREAD, cx);
             assert_eq!(shell.places.get(&pinned), Some(&pin));
             assert_eq!(shell.places.get(&today), Some(&Place::Today(space)));
         })

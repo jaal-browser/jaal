@@ -335,7 +335,9 @@ impl Shell {
         let owner = u128::from_str_radix(&thread.replace('-', ""), 16)
             .ok()
             .map(u128::to_be_bytes);
-        if let Some(owner) = owner {
+        // A pinned tab keeps its pin (docs/ai.md, "Same profile").
+        let pinned = matches!(self.places.get(&lease.tab), Some(Place::Pinned(_)));
+        if let Some(owner) = owner.filter(|_| !pinned) {
             self.places
                 .insert(lease.tab, Place::Thread { space, owner });
             self.save_layout();

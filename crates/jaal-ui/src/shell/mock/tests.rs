@@ -348,6 +348,44 @@ fn closing_a_pinned_tab_removes_the_pin_and_reopens_in_today(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn an_agent_working_in_a_pinned_tab_leaves_it_pinned(cx: &mut TestAppContext) {
+    const THREAD: &str = "6b1f0c9e-2a57-4a7f-9d0b-1f2e3d4c5b6a";
+    let (_mock, window) = browser(cx);
+    let pinned = pin(window, cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            let space = shell.layout.active_space;
+            shell.ai.threads.push(crate::ai::Thread {
+                id: THREAD.into(),
+                space,
+                ..Default::default()
+            });
+            let today = shell
+                .tabs()
+                .iter()
+                .find(|row| row.url == OTHER)
+                .unwrap()
+                .tab;
+            let pin = Place::Pinned(shell.layout.active().pinned[0].id());
+            assert_eq!(shell.places.get(&pinned), Some(&pin));
+            for tab in [pinned, today] {
+                let lease = jaal_engine::BrowserLease { tab, epoch: 1 };
+                shell.add_browser_tab("run", THREAD, space, lease, false);
+            }
+            assert_eq!(shell.places.get(&pinned), Some(&pin));
+            assert!(matches!(
+                shell.places.get(&today),
+                Some(Place::Thread { .. })
+            ));
+            shell.archive_thread(THREAD, cx);
+            assert_eq!(shell.places.get(&pinned), Some(&pin));
+            assert_eq!(shell.places.get(&today), Some(&Place::Today(space)));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
     let (_mock, window) = browser(cx);
     let tab = pin(window, cx);

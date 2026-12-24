@@ -319,7 +319,7 @@ impl Shell {
         Ok(lease.tab)
     }
 
-    fn add_browser_tab(
+    pub(super) fn add_browser_tab(
         &mut self,
         run: &str,
         thread: &str,

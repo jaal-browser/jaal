@@ -11,6 +11,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use super::frames::Frames;
 use futures::channel::{mpsc as async_mpsc, oneshot};
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, LocalFree};
@@ -150,7 +151,7 @@ fn recover_runs(profile: &Path) {
 struct Worker {
     pipe: File,
     process: Child,
-    pending: Vec<u8>,
+    frames: Frames,
     browser_events: HashMap<String, BrowserEvents>,
 }
 
@@ -220,7 +221,7 @@ impl Worker {
         let mut worker = Self {
             pipe,
             process,
-            pending: Vec::new(),
+            frames: Frames::default(),
             browser_events: HashMap::new(),
         };
         use std::os::windows::io::AsRawHandle;
@@ -344,16 +345,8 @@ impl Worker {
     fn receive_available(&mut self) -> io::Result<Option<Value>> {
         use std::os::windows::io::AsRawHandle;
         loop {
-            if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
-                let value: Value =
-                    serde_json::from_slice(&self.pending.drain(..=end).collect::<Vec<_>>())?;
-                if value["version"] != 1 {
-                    return Err(io::Error::other("jaal AI protocol version mismatch"));
-                }
-                return Ok(Some(value));
-            }
-            if self.pending.len() > 1024 * 1024 {
-                return Err(io::Error::other("jaal AI frame exceeds its size limit"));
+            if let Some(frame) = self.frames.next()? {
+                return Ok(Some(frame));
             }
             let mut available = 0;
             if unsafe {
@@ -375,7 +368,7 @@ impl Worker {
             let mut chunk = [0; 4096];
             let len = (available as usize).min(chunk.len());
             let read = self.pipe.read(&mut chunk[..len])?;
-            self.pending.extend_from_slice(&chunk[..read]);
+            self.frames.push(&chunk[..read]);
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Profile-local AI threads. Chromium owns the pages underneath this UI.
 #[cfg(feature = "mock")]
 pub(crate) mod demo;
+#[cfg(any(windows, test))]
+mod frames;
 pub(crate) mod model_menu;
 pub(crate) mod picker;
 pub(crate) mod providers;

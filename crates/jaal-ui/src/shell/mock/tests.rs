@@ -2,6 +2,7 @@ mod drag;
 mod list_row;
 mod peek;
 mod rewind;
+mod row_menu;
 
 use super::super::*;
 use crate::drag::{Dragged, Target};

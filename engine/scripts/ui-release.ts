@@ -16,7 +16,7 @@ import { type EngineManifest, type ManifestFile, listFiles } from "./package";
 // because its local stamp never ran the workflow's build.ts, but an engine
 // that ships again has to come from the same one. The archive's file lists
 // live in lib.ts, which compiled-in.ts already counts.
-export const SHIP_SCRIPTS = ["engine/scripts/build.ts"];
+export const SHIP_SCRIPTS = ["engine/scripts/build.ts", "engine/scripts/ublock.ts"];
 
 export type Artifact = { name: string; expired: boolean; expires_at: string };
 export type Release = { isDraft: boolean; tagName: string; assets: { name: string }[] };

@@ -110,8 +110,10 @@ export function filesAtCommit(src: string, commit: string, paths: string[]): Map
   return files;
 }
 
-export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {
-  const r = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean; input?: string } = {}) {
+  const r = Bun.spawnSync(cmd, {
+    cwd, stdout: "pipe", stderr: "pipe", ...(opts.input === undefined ? {} : { stdin: Buffer.from(opts.input) }),
+  });
   const out = r.stdout.toString();
   const err = r.stderr.toString();
   if (r.exitCode !== 0 && !opts.allowFail) {
@@ -121,7 +123,7 @@ export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = 
 }
 
 // Files jaal copies into the tree: engine/src/<rel> -> <src>/<rel>, and the
-// public header into //jaal/public.
+// public headers into //jaal/public.
 export function ownFiles(src: string): { from: string; to: string }[] {
   const files: { from: string; to: string }[] = [];
   const glob = new Bun.Glob("**/*");
@@ -157,8 +159,10 @@ export function modifiedTrackedFiles(src: string): string[] {
 // package.ts copy these; a file the build didn't make is skipped.
 export const WINDOWS_APP_FILES = [
   "chrome.exe",
+  "chrome.exe.sig",
   "chrome_proxy.exe",
   "chrome.dll",
+  "chrome.dll.sig",
   "chrome_elf.dll",
   "chrome_wer.dll",
   "chrome_pwa_launcher.exe",
@@ -181,4 +185,4 @@ export const WINDOWS_APP_FILES = [
   "vk_swiftshader_icd.json",
   "vulkan-1.dll",
 ];
-export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded"];
+export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload", "extensions"];

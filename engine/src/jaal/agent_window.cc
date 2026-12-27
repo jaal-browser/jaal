@@ -1,5 +1,6 @@
 #include "jaal/engine.h"
 
+#include <optional>
 #include <utility>
 
 #include "base/files/file_path.h"
@@ -82,6 +83,44 @@ void Engine::OnAgentProfileLoaded(
   window->ShowInactive();
   OnWindowStateChanged(window);
   std::move(reply).Run(JAAL_OK, *handle);
+}
+
+jaal_status Engine::WindowCreateWith(const jaal_window_options* options,
+                                     jaal_handle* out_window) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!out_window || !options ||
+      options->struct_size < sizeof(jaal_window_options)) {
+    return JAAL_ERR_INVALID;
+  }
+  if (quitting_) {
+    return JAAL_ERR_CANCELLED;
+  }
+  Profile* profile = ProfileManager::GetLastUsedProfileAllowedByPolicy();
+  if (!profile) {
+    return JAAL_ERR_INTERNAL;
+  }
+  if (GetBrowserWindowCreationStatusForProfile(*profile) !=
+      BrowserWindowInterface::CreationStatus::kOk) {
+    return JAAL_ERR_DENIED;
+  }
+  creating_window_options_ = *options;
+  BrowserWindowInterface* browser = CreateBrowserWindow(
+      BrowserWindowCreateParams(*profile, /*from_user_gesture=*/true));
+  creating_window_options_ = {};
+  JaalBrowserWindow* window = JaalBrowserWindow::FromBrowser(browser);
+  if (!window) {
+    // The window hook isn't installed, so Chrome made its own window.
+    return JAAL_ERR_INTERNAL;
+  }
+  window->Show();
+  *out_window = windows_.Find(window).value();
+  // The app lays its views out from this.
+  OnWindowStateChanged(window);
+  for (const auto& url : std::exchange(pending_shell_urls_, {})) {
+    jaal_handle tab;
+    TabOpen(*out_window, url.c_str(), true, &tab);
+  }
+  return JAAL_OK;
 }
 
 }  // namespace jaal

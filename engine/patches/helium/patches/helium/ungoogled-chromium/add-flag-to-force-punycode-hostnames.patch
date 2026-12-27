@@ -1,0 +1,38 @@
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index ab7346e2bd6c3a3c995efd18618707c0fa3947fe..fce4a9463bf13cec13da4b2aa1eb7348aaacb083 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -9,3 +9,7 @@
+      "Forces the result of the browser's IPv6 probing (i.e. IPv6 connectivity test) to be unsuccessful. This causes IPv4 addresses to be prioritized over IPv6 addresses. Without this flag, the probing result is set to be successful, which causes IPv6 to be used over IPv4 when possible. ungoogled-chromium flag.",
+      kOsAll, FEATURE_VALUE_TYPE(net::features::kSetIpv6ProbeFalse)},
+ #endif  // CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
++    {"force-punycode-hostnames",
++     "Force punycode hostnames",
++     "Force punycode in hostnames instead of Unicode when displaying Internationalized Domain Names (IDNs). ungoogled-chromium flag.",
++     kOsAll, SINGLE_VALUE_TYPE("force-punycode-hostnames")},
+diff --git a/components/url_formatter/url_formatter.cc b/components/url_formatter/url_formatter.cc
+index 2f6cb317900b93a5f2be9e687bff34f031381c63..adcb4ae01a347bd0f31744a582449cfe86f9b20c 100644
+--- a/components/url_formatter/url_formatter.cc
++++ b/components/url_formatter/url_formatter.cc
+@@ -10,6 +10,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/command_line.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/no_destructor.h"
+ #include "base/numerics/safe_conversions.h"
+@@ -317,6 +318,13 @@ IDNConversionResult IDNToUnicodeWithAdjustmentsImpl(
+   host16.reserve(host.length());
+   host16.insert(host16.end(), host.begin(), host.end());
+ 
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("force-punycode-hostnames")) {
++    // Leave as punycode.
++    IDNConversionResult result;
++    result.result = host16;
++    return result;
++  }
++
+   // Compute the top level domain to be used in spoof checks later.
+   std::string_view top_level_domain;
+   std::u16string top_level_domain_unicode;

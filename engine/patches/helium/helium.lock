@@ -1,0 +1,10 @@
+# The Helium releases engine/patches/helium/patches was refreshed from, with
+# `bun engine/scripts/helium.ts refresh`. docs/engine-helium.md › Refreshing at
+# a Chromium bump says how to move these.
+chromium = "156.0.8078.79"
+helium.tag = "0.20.3"
+helium.commit = "2f81b9cafa38a95071e20de3f9cd6b0aca6d3c65"
+helium-windows.tag = "0.20.3.1"
+helium-windows.commit = "eff1545e01881a2faa6767e8be8f98298ac2f27c"
+helium-macos.tag = "0.20.3.1"
+helium-macos.commit = "0c7da2ba0b61a2143adf1c6d56ccd0df6a53d0bf"

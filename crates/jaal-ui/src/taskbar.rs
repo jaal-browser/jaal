@@ -136,29 +136,42 @@ fn identity() -> Option<&'static Identity> {
         .as_ref()
 }
 
-pub(crate) fn set_identity(hwnd: HWND) {
+/// Called by Chromium's window property manager before it labels a window
+/// per profile. False leaves Chromium's own properties in place.
+///
+/// # Safety
+/// The caller must own this live top-level HWND on the current UI thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jaal_ui_set_taskbar_identity(hwnd: *mut std::ffi::c_void) -> bool {
+    set_identity(HWND(hwnd))
+}
+
+/// Whether the window now carries jaal's identity.
+pub(crate) fn set_identity(hwnd: HWND) -> bool {
     let Some(identity) = identity() else {
-        return;
+        return false;
     };
-    let apply = || -> windows::core::Result<()> {
+    let apply = || -> windows::core::Result<bool> {
         // SAFETY: a top-level HWND of this process, on its UI thread. A
         // window that closed meanwhile makes the call fail, not crash.
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
         // An installed web app's window keeps the ID and relaunch command
         // Chromium gives it, so it groups with its own pin.
         if is_web_app(&store) {
-            return Ok(());
+            return Ok(false);
         }
         set_string(&store, &RELAUNCH_COMMAND, &identity.command)?;
         set_string(&store, &RELAUNCH_ICON, &identity.icon)?;
         set_string(&store, &RELAUNCH_DISPLAY_NAME, OsStr::new(&identity.title))?;
         // Assign the ID last so the taskbar sees the relaunch details when
         // it first associates the window with the shortcut.
-        set_string(&store, &APP_ID, OsStr::new(&identity.id))
+        set_string(&store, &APP_ID, OsStr::new(&identity.id))?;
+        Ok(true)
     };
-    if let Err(error) = apply() {
+    apply().unwrap_or_else(|error| {
         crate::log(&format!("ui: could not set taskbar identity: {error}"));
-    }
+        false
+    })
 }
 
 /// Chromium gives an app window a relaunch command with `--app-id=` when

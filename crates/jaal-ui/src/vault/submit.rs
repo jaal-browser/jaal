@@ -212,6 +212,21 @@ mod tests {
     }
 
     #[test]
+    fn a_download_named_like_the_username_still_asks_and_shows_its_name() {
+        let at = Instant::now();
+        let mut vault = filled(at);
+        let mut download = post(
+            "https://github.com/report",
+            &[("File", "ada@example.com"), ("From", "github.com")],
+        );
+        download["kind"] = json!("download");
+        assert!(!vault.held_write(tab(1), &mut download, at));
+        assert_eq!(values(&download), ["ada@example.com", "github.com"]);
+        let mut own = sign_in("https://github.com/session");
+        assert!(vault.held_write(tab(1), &mut own, at));
+    }
+
+    #[test]
     fn another_tabs_write_leaves_the_submit_for_its_own_tab() {
         let at = Instant::now();
         let mut vault = filled(at);

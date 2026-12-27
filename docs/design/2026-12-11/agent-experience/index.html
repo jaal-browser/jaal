@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent experience, one frame</title>
+<!-- ?frame=<id from story.js>  ?theme=dark  ?w=1920 -->
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="agents.css">
+</head>
+<body>
+<div id="root"></div>
+<script src="kit.js"></script>
+<script src="sites.js"></script>
+<script src="frames-connect.js"></script>
+<script src="frames-drive.js"></script>
+<script src="frames-ask.js"></script>
+<script src="frames-auth.js"></script>
+<script src="frames-settings.js"></script>
+<script src="frames-thread.js"></script>
+<script>
+document.getElementById("root").innerHTML =
+  `<svg width="0" height="0" style="position:absolute"><defs>${SYMBOLS}</defs></svg>` + FRAMES[q.get("frame") || "connect"]();
+</script>
+</body>
+</html>

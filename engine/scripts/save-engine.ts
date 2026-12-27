@@ -32,7 +32,9 @@ const files = [
   "vk_swiftshader_icd.json",
   "vulkan-1.dll",
 ];
-const folders = ["angledata", "locales", "MEIPreload", "resources"];
+// extensions holds the built-in uBlock Origin, which the engine loads from
+// beside chrome.exe.
+const folders = ["angledata", "extensions", "locales", "MEIPreload", "resources"];
 const usage = "bun engine/scripts/save-engine.ts <out dir>";
 
 export async function saveEngine(source: string, destination: string, runCommand: typeof run = run) {

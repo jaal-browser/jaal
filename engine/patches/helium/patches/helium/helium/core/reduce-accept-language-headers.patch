@@ -1,0 +1,13 @@
+diff --git a/services/network/public/cpp/features.cc b/services/network/public/cpp/features.cc
+index 15d7146970df50b52f055457f9de9f614fb0cc95..3c33666a45440acccff6820ca80ba90e9df8e1ab 100644
+--- a/services/network/public/cpp/features.cc
++++ b/services/network/public/cpp/features.cc
+@@ -193,7 +193,7 @@ BASE_FEATURE(kOmitCorsClientCert, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Enables support for the `Variants` response header and reduce
+ // accept-language. https://github.com/Tanych/accept-language
+-BASE_FEATURE(kReduceAcceptLanguage, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kReduceAcceptLanguage, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE_PARAM(base::TimeDelta,
+                    kReduceAcceptLanguageCacheDuration,

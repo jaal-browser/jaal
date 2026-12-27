@@ -40,6 +40,33 @@ impl Engine {
     }
 }
 
+/// Sub-profiles: one agent task's own cookies and storage inside a window's
+/// profile, deleted with its last window.
+impl Engine {
+    pub fn open_sub_profile(&self, from: Window) -> Result<Window, Error> {
+        let open = self.sub_profile_api()?.sub_profile_open;
+        let mut out = sys::jaal_handle::default();
+        // SAFETY: out is a valid pointer for the call.
+        check(unsafe { open.ok_or(Error::Unsupported)?(from.0, &mut out) })?;
+        Ok(Window(out))
+    }
+
+    pub fn close_sub_profile(&self, window: Window) -> Result<(), Error> {
+        let close = self.sub_profile_api()?.sub_profile_close;
+        // SAFETY: the call takes the handle by value.
+        check(unsafe { close.ok_or(Error::Unsupported)?(window.0) })
+    }
+
+    fn sub_profile_api(&self) -> Result<&sys::jaal_engine_api, Error> {
+        // An older engine's table ends before these entries.
+        let api = self.api()?;
+        if api.abi_minor < 30 {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+}
+
 unsafe extern "C" fn on_reply(context: *mut c_void, status: sys::jaal_status, json: *const c_char) {
     // SAFETY: the accepted call transfers its context back exactly once.
     let reply = unsafe { Box::from_raw(context.cast::<Reply>()) };

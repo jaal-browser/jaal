@@ -8,6 +8,8 @@ is_component_build = false
 # Sites' audio and video in the formats Chrome plays.
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
+# Use Chromium's component updater to install Widevine into the profile.
+enable_widevine = true
 # No full symbols yet: the runner's disk is 250 GB and its size with them is
 # unmeasured. The linker still writes PDBs with public symbols, which
 # package.ts puts in the separate symbols archive.

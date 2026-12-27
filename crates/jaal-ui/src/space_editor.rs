@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::icons;
-use crate::look::{Dot, Look, MAX_COLORS, MIN_OPACITY, Mode as LookMode, PRESETS};
+use crate::look::{Dot, Look, MAX_COLORS, MIN_OPACITY, Mode as LookMode, PRESETS, percent};
 use crate::shell::Shell;
 use crate::sidebar::{SPACE_ICONS, Space};
 use crate::space_icon::{self, EMOJI, PLANETS};
@@ -272,14 +272,14 @@ fn pad_colors(dark: bool) -> PadColors {
         PadColors {
             lightness: 0.34,
             chroma: 0.08,
-            floor: oklch(0.24, 0., 0., 0.95),
+            floor: oklch(0.1, 0., 0., 0.97),
             grid: oklch(1., 0., 0., 0.13),
         }
     } else {
         PadColors {
             lightness: 0.92,
             chroma: 0.06,
-            floor: oklch(0.93, 0., 0., 0.95),
+            floor: oklch(0.99, 0., 0., 0.97),
             grid: oklch(0., 0., 0., 0.16),
         }
     }
@@ -757,12 +757,12 @@ impl SpaceEditor {
                     cx.notify();
                 }),
             );
-        let value = |name: &'static str, share: f32| {
+        let value = |name: &'static str, value: String| {
             div().flex().gap(px(4.)).child(name).child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.ink_2)
-                    .child(format!("{}%", (share * 100.).round())),
+                    .child(value),
             )
         };
         div()
@@ -785,8 +785,8 @@ impl SpaceEditor {
                     .justify_between()
                     .text_size(px(11.5))
                     .text_color(theme.ink_3)
-                    .child(value("Grain", grain))
-                    .child(value("Opacity", opacity)),
+                    .child(value("Grain", percent(grain)))
+                    .child(value("Opacity", crate::look::opacity_label(opacity))),
             )
     }
 

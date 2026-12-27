@@ -1,0 +1,55 @@
+diff --git a/chrome/browser/file_select_helper.cc b/chrome/browser/file_select_helper.cc
+--- a/chrome/browser/file_select_helper.cc
++++ b/chrome/browser/file_select_helper.cc
+@@ -40,6 +40,7 @@
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "net/base/filename_util.h"
+ #include "net/base/mime_util.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -578,11 +579,17 @@
+   return file_type;
+ }
+ 
++JaalRunFileChooserHook g_jaal_run_file_chooser = nullptr;
++
+ // static
+ void FileSelectHelper::RunFileChooser(
+     content::RenderFrameHost* render_frame_host,
+     scoped_refptr<content::FileSelectListener> listener,
+     const FileChooserParams& params) {
++  if (g_jaal_run_file_chooser &&
++      g_jaal_run_file_chooser(render_frame_host, listener, params)) {
++    return;
++  }
+   Profile* profile = Profile::FromBrowserContext(
+       render_frame_host->GetProcess()->GetBrowserContext());
+ 
+diff --git a/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc b/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
+--- a/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
++++ b/chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc
+@@ -58,6 +58,7 @@
+ #include "components/permissions/permission_decision_auto_blocker.h"
+ #include "components/permissions/permission_uma_util.h"
+ #include "components/permissions/permission_util.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "components/safe_browsing/buildflags.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -2606,9 +2607,14 @@
+ #endif
+ }
+ 
++JaalRefuseFilePickerHook g_jaal_refuse_file_picker = nullptr;
++
+ base::expected<void, std::string>
+ ChromeFileSystemAccessPermissionContext::CanShowFilePicker(
+     content::RenderFrameHost* rfh) {
++  if (g_jaal_refuse_file_picker && g_jaal_refuse_file_picker(rfh)) {
++    return base::unexpected(kDefaultNotAllowedMessage);
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE) && BUILDFLAG(ENABLE_GUEST_VIEW)
+   // Because permission is scoped to profile, <webview> and <controlledframe>,
+   // despite having isolated StoragePartition, will share File System Access

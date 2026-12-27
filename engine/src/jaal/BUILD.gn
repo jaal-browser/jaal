@@ -3,6 +3,7 @@
 
 hook_headers = [
   "autoplay_flags.h",
+  "download_hold.h",
   "hooks.h",
 ]
 
@@ -13,6 +14,12 @@ source_set("hooks") {
 }
 
 jaal_sources = [
+  "adblock.cc",
+  "adblock.h",
+  "agent_files.cc",
+  "agent_files.h",
+  "agent_overlay.cc",
+  "agent_overlay.h",
   "browser_approval_navigation.cc",
   "browser_approval_navigation.h",
   "browser_request_guard.cc",
@@ -21,9 +28,13 @@ jaal_sources = [
   "browser_service.cc",
   "browser_service.h",
   "browser_service_actions.cc",
+  "browser_service_approvals.cc",
+  "browser_service_edits.cc",
+  "browser_service_page.cc",
   "browser_service_protocol.h",
   "browser_window.cc",
   "browser_window.h",
+  "bundled_extension.h",
   "downloads.cc",
   "downloads.h",
   "agent_window.cc",
@@ -46,6 +57,11 @@ jaal_sources = [
   "modal_dialog_host.h",
   "public/jaal_engine.h",
   "site_data.cc",
+  "site_worker_guard.cc",
+  "site_worker_guard.h",
+  "sub_profile.cc",
+  "sub_profile.h",
+  "public/jaal_events.h",
   "rewind.cc",
   "rewind.h",
   "public/jaal_engine_rewind_reply.inc",
@@ -59,6 +75,13 @@ jaal_sources = [
 ]
 if (is_mac) {
   jaal_sources += [ "browser_window_mac.mm" ]
+}
+if (is_win) {
+  jaal_sources += [
+    "glass_accent_win.cc",
+    "glass_accent_win.h",
+    "installed_launcher_win.h",
+  ]
 }
 
 template("jaal_source_set") {
@@ -89,6 +112,7 @@ template("jaal_source_set") {
       "//components/password_manager/content/browser",
       "//components/device_reauth",
       "//components/autofill/core/common",
+      "//components/back_forward_cache",
       "//chrome/browser/device_reauth",
       "//chrome/browser/prefs:util",
       "//chrome/browser/profiles:profile",
@@ -121,6 +145,7 @@ template("jaal_source_set") {
       "//components/password_manager/core/browser/ui",
       "//components/password_manager/core/common",
       "//components/prefs",
+      "//components/safe_browsing/content/common:file_type_policies",
       "//components/search_engines",
       "//components/sessions",
       "//components/user_data_importer/common",
@@ -135,7 +160,9 @@ template("jaal_source_set") {
       "//crypto",
       "//net",
       "//services/network/public/cpp",
+      "//mojo/public/cpp/bindings",
       "//services/media_session/public/mojom",
+      "//third_party/blink/public/common",
       "//skia",
       "//sql",
       "//third_party/metrics_proto",

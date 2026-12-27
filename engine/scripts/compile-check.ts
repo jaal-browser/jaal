@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { REPO, ownFiles, patchedFiles, run, series } from "./lib";
 
@@ -44,7 +44,35 @@ export function jaalObjects(src: string, out: string, headerCount: number): stri
 }
 
 const nativeSource = /\.(c|cc|cpp|cxx|m|mm)$/;
-const windowsSource = /(?:\/win\/|_win\.[^.]+$)/;
+// Chromium's names for sources that only some platforms compile. A patch can
+// touch one that this platform's build never lists, such as Helium's
+// chrome_paths_linux.cc.
+const platformOnly: [RegExp, NodeJS.Platform[]][] = [
+  [/(?:\/win\/|_win\.[^.]+$)/, ["win32"]],
+  [/(?:\/mac\/|_mac\.[^.]+$)/, ["darwin"]],
+  [/(?:\/linux\/|_linux\.[^.]+$)/, ["linux"]],
+  [/_posix\.[^.]+$/, ["darwin", "linux"]],
+  [/(?:\/(?:android|chromeos|ios|fuchsia)\/|_(?:android|chromeos|ios|fuchsia)\.[^.]+$)/, []],
+];
+
+// A patch can drop a source from the build as well as edit it, as Helium's
+// disable-ai.patch does with permissions_ai_ui_selector.cc. True when build
+// files sit above `path` and none of them names it any more.
+function droppedFromBuild(src: string, path: string): boolean {
+  const parts = path.split("/");
+  let buildFiles = 0;
+  for (let depth = parts.length - 1; depth >= 0; depth--) {
+    const dir = join(src, ...parts.slice(0, depth));
+    if (!existsSync(dir)) continue;
+    const name = parts.slice(depth).join("/");
+    for (const file of readdirSync(dir).filter((entry) => entry === "BUILD.gn" || entry.endsWith(".gni"))) {
+      buildFiles++;
+      const text = readFileSync(join(dir, file), "utf8");
+      if (text.includes(`"${name}"`) || text.includes(`"//${path}"`)) return false;
+    }
+  }
+  return buildFiles > 0;
+}
 
 export function patchedChromiumObjects(
   src: string,
@@ -56,7 +84,7 @@ export function patchedChromiumObjects(
   for (const path of paths) {
     if (!nativeSource.test(path) || !existsSync(join(src, path))) continue;
     if (platform !== "darwin" && /\.mm?$/.test(path)) continue;
-    if (platform !== "win32" && windowsSource.test(path)) continue;
+    if (platformOnly.some(([name, platforms]) => name.test(path) && !platforms.includes(platform))) continue;
     sources.set(relative(out, join(src, path)).replaceAll("\\", "/"), path);
   }
   if (!sources.size) return [];
@@ -74,10 +102,33 @@ export function patchedChromiumObjects(
       objects.add(output);
     }
   }
-  const missing = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
+  const unbuilt = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
+  const dropped = unbuilt.filter((path) => droppedFromBuild(src, path));
+  if (dropped.length) console.log(`Skipping patched sources with no compile target that no build file above them names: ${dropped.join(", ")}`);
+  const missing = unbuilt.filter((path) => !dropped.includes(path));
   if (missing.length) {
     throw new Error(`No Chromium compile target for patched sources: ${missing.join(", ")}`);
   }
   console.log(`Compiling ${objects.size} object targets for ${sources.size} patched Chromium sources.`);
   return [...objects].sort();
+}
+
+// cmd.exe refuses a command line over 8,191 characters, and Helium's series
+// patches about 190 Chromium sources. The compile check asks Ninja for its
+// objects in batches whose arguments stay under `limit` characters.
+export function targetBatches(targets: string[], limit: number): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let length = 0;
+  for (const target of targets) {
+    if (batch.length && length + target.length + 1 > limit) {
+      batches.push(batch);
+      batch = [];
+      length = 0;
+    }
+    batch.push(target);
+    length += target.length + 1;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
 }

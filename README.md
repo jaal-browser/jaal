@@ -1,6 +1,14 @@
 # jaal
 
-An Arc-style Chromium browser with Chrome extension support. The Windows build runs GPUI inside Chromium. The Apple Silicon port is planned.
+An AI browser, written in Rust on Chromium. It draws at 300 fps and uses 20% less memory than Chrome.
+
+[![The jaal demo: an agent finds a cat-friendly hotel in Kyoto. Click to watch the 38-second video.](docs/brand/readme-demo.jpg)](https://kausthubh.dev/videos/jaal.mp4)
+
+**Being built.** Early Windows builds run today and a Mac port is planned. [Join the waitlist](https://jaal-site.vercel.app) to hear when there's one to try.
+
+- The sidebar, spaces and command bar are native, drawn with GPUI inside Chromium: [engine guide](docs/engine.md)
+- Chrome extensions work, from the Chrome Web Store
+- AI is optional, and the browser is complete without it
 
 ## Development
 

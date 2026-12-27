@@ -83,7 +83,7 @@ pub(crate) fn mask(approval: &mut Value) {
 }
 
 /// An approval event for the UI log: the request and its field names,
-/// never a value.
+/// never a value. One that's already over names its outcome.
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn log_line(lease: &impl std::fmt::Debug, json: &str) -> String {
     let approval: Value = serde_json::from_str(json).unwrap_or_default();
@@ -91,8 +91,12 @@ pub(crate) fn log_line(lease: &impl std::fmt::Debug, json: &str) -> String {
         .into_iter()
         .map(|(name, _)| name)
         .collect();
+    let outcome = approval["outcome"]
+        .as_str()
+        .map(|outcome| format!(", outcome: {outcome}"))
+        .unwrap_or_default();
     format!(
-        "BrowserApproval {{ lease: {lease:?}, method: {}, url: {}, fields: {names:?} }}",
+        "BrowserApproval {{ lease: {lease:?}, method: {}, url: {}, fields: {names:?}{outcome} }}",
         approval["method"],
         without_query(approval["url"].as_str().unwrap_or(""))
     )
@@ -209,6 +213,21 @@ mod tests {
             let mut vault = filled(at);
             assert!(!vault.held_write(tab(1), &mut approval, now));
         }
+    }
+
+    #[test]
+    fn a_download_named_like_the_username_still_asks_and_shows_its_name() {
+        let at = Instant::now();
+        let mut vault = filled(at);
+        let mut download = post(
+            "https://github.com/report",
+            &[("File", "ada@example.com"), ("From", "github.com")],
+        );
+        download["kind"] = json!("download");
+        assert!(!vault.held_write(tab(1), &mut download, at));
+        assert_eq!(values(&download), ["ada@example.com", "github.com"]);
+        let mut own = sign_in("https://github.com/session");
+        assert!(vault.held_write(tab(1), &mut own, at));
     }
 
     #[test]

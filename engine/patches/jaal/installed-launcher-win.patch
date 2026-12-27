@@ -1,0 +1,24 @@
+diff --git a/chrome/app/chrome_exe_main_win.cc b/chrome/app/chrome_exe_main_win.cc
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -49,6 +49,7 @@
+ #include "components/crash/core/app/run_as_crashpad_handler_win.h"
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/result_codes.h"
++#include "jaal/installed_launcher_win.h"  // nogncheck
+ #include "third_party/crashpad/crashpad/util/win/initial_client_data.h"
+
+ #if defined(WIN_CONSOLE_APP)
+@@ -370,6 +371,12 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int) {
+     WaitForParentProcess(command_line);
+   }
+
++  if (process_type.empty()) {
++    if (auto result = jaal::RelaunchThroughInstalledLauncher(*command_line)) {
++      return *result;
++    }
++  }
++
+   if (AttemptFastNotify(*command_line))
+     return 0;
+

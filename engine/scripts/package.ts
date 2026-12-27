@@ -32,6 +32,7 @@ import {
   readEngineAbi,
   run,
 } from "./lib";
+import { installedMatchesLock } from "./ublock";
 
 export type ManifestFile = { path: string; size: number; sha256: string } | { path: string; symlink: string };
 
@@ -70,7 +71,7 @@ export function copyWindowsEngine(out: string, folder: string): string[] {
   const missing: string[] = [];
   for (const file of WINDOWS_APP_FILES) {
     if (existsSync(join(out, file))) cpSync(join(out, file), join(folder, file));
-    else missing.push(file);
+    else if (!file.endsWith(".sig")) missing.push(file);
   }
   // The version's assembly manifest, such as 156.0.8078.88.manifest.
   for (const file of readdirSync(out).filter((f) => /^\d+\.\d+\.\d+\.\d+\.manifest$/.test(f))) {
@@ -116,6 +117,8 @@ function packEngine(os: string, arch: string, n: string, dest: string, out: stri
   let missing: string[] = [];
   let uiLibrary: { file: string; dir: string };
   if (os === "windows") {
+    // The engine loads its built-in uBlock Origin from extensions/ublock.
+    if (!installedMatchesLock(out)) throw new Error(`${out} has no uBlock Origin from ublock.lock; run ublock.ts --out`);
     missing = copyWindowsEngine(out, folder);
     uiLibrary = { file: "jaal_ui.dll", dir: "." };
   } else {

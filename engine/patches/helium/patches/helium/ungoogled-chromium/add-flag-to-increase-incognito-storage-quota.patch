@@ -1,0 +1,72 @@
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index 4d50b944eb95ec57a0b54b58170879e08cd791f0..bbfa5489c25e3059b0f23cf40365ad4dbfd625ea 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -45,3 +45,7 @@
+      "Spoof WebGL Info",
+      "Return generic values for WebGLDebugRendererInfo to remove a potential data leak while preventing potential website breakage. ungoogled-chromium flag.",
+      kOsAll, FEATURE_WITH_PARAMS_VALUE_TYPE(blink::features::kSpoofWebGLInfo, kSpoofWebGLChoices, "SpoofWebGLInfo")},
++    {"increase-incognito-storage-quota",
++     "Increases the storage quota for Incognito and Guest profiles",
++     "Makes Incognito and Guest profiles compute the storage quota with the same algorithm that regular profiles use. This makes it harder for websites to detect Incognito mode, but may allow sites to induce heavy memory pressure. ungoogled-chromium flag.",
++     kOsAll, FEATURE_VALUE_TYPE(storage::features::kIncreaseIncognitoStorageQuota)},
+diff --git a/storage/browser/quota/quota_features.cc b/storage/browser/quota/quota_features.cc
+index 58263e3fc8f83c07c15c9b7fbeba1bf9a777c027..9ddade7654f578527b3aa2751c66936aebde5571 100644
+--- a/storage/browser/quota/quota_features.cc
++++ b/storage/browser/quota/quota_features.cc
+@@ -41,5 +41,9 @@ BASE_FEATURE(kStaticStorageQuota, base::FEATURE_ENABLED_BY_DEFAULT);
+ // fingerprinting and incognito detection.
+ BASE_FEATURE(kIncognitoStaticStorageQuota, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++BASE_FEATURE(kIncreaseIncognitoStorageQuota,
++             "IncreaseIncognitoStorageQuota",
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
+ }  // namespace features
+ }  // namespace storage
+diff --git a/storage/browser/quota/quota_features.h b/storage/browser/quota/quota_features.h
+index 778249d37c695bad9a03e942ab8b004ca78b2cd2..7ec6473794167f75901f9bf045b119d26a591dcf 100644
+--- a/storage/browser/quota/quota_features.h
++++ b/storage/browser/quota/quota_features.h
+@@ -25,6 +25,8 @@ COMPONENT_EXPORT(STORAGE_BROWSER) BASE_DECLARE_FEATURE(kStaticStorageQuota);
+ COMPONENT_EXPORT(STORAGE_BROWSER)
+ BASE_DECLARE_FEATURE(kIncognitoStaticStorageQuota);
+ 
++COMPONENT_EXPORT(STORAGE_BROWSER) BASE_DECLARE_FEATURE(kIncreaseIncognitoStorageQuota);
++
+ }  // namespace features
+ 
+ }  // namespace storage
+diff --git a/storage/browser/quota/quota_settings.cc b/storage/browser/quota/quota_settings.cc
+index 2769a5bee5dbc6a09be0251e95f73e960ab5de78..50003a3c099066d8f3caecc1471a3eea752a80c9 100644
+--- a/storage/browser/quota/quota_settings.cc
++++ b/storage/browser/quota/quota_settings.cc
+@@ -9,6 +9,7 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/no_destructor.h"
+@@ -56,7 +57,8 @@ std::optional<QuotaSettings> CalculateNominalDynamicSettings(
+   base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
+                                                 base::BlockingType::MAY_BLOCK);
+ 
+-  if (is_incognito) {
++  if (is_incognito &&
++      !base::FeatureList::IsEnabled(features::kIncreaseIncognitoStorageQuota)) {
+     return CalculateIncognitoDynamicSettings(
+         device_info_helper->AmountOfPhysicalMemory());
+   }
+@@ -117,7 +119,9 @@ std::optional<QuotaSettings> CalculateNominalDynamicSettings(
+ 
+   QuotaSettings settings;
+ 
+-  int64_t total = device_info_helper->AmountOfTotalDiskSpace(partition_path);
++  int64_t total =
++      is_incognito ? device_info_helper->AmountOfPhysicalMemory()
++                   : device_info_helper->AmountOfTotalDiskSpace(partition_path);
+   if (total == -1) {
+     LOG(ERROR) << "Unable to compute QuotaSettings.";
+     return std::nullopt;

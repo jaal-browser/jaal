@@ -1,0 +1,28 @@
+The patches under patches/ come from Helium, a Chromium-based browser by
+imputnet, and from the ungoogled-chromium, Inox, Iridium, Bromite, Debian and
+upstream Chromium patches that Helium carries.
+
+  https://github.com/imputnet/helium          tag 0.20.3    commit 2f81b9cafa38a95071e20de3f9cd6b0aca6d3c65
+  https://github.com/imputnet/helium-windows  tag 0.20.3.1  commit eff1545e01881a2faa6767e8be8f98298ac2f27c
+  https://github.com/imputnet/helium-macos    tag 0.20.3.1  commit 0c7da2ba0b61a2143adf1c6d56ccd0df6a53d0bf
+
+Helium is licensed under the GNU General Public License version 3 (LICENSE).
+The ungoogled-chromium patches are licensed under the BSD 3-Clause License
+(LICENSE.ungoogled_chromium). Chromium's own code keeps Chromium's licenses.
+
+jaal changed them. Each file under patches/ is a taken patch rewritten by
+engine/scripts/helium.ts as the exact diff it makes to Chromium
+156.0.8078.88 (engine/chromium.lock), so its context lines differ from
+Helium's copy. Where decisions.tsv's drop column names files, those files'
+changes were left out. Line-level changes to Helium's code are in
+engine/patches/jaal/helium-fixups.patch. Helium's
+helium/core/ublock-reconfigure-defaults.patch is rewritten as
+engine/patches/jaal/ublock-component.patch.
+
+decisions.tsv lists every patch in the three series with what jaal did with
+it and why. docs/engine-helium.md explains the choices.
+
+jaal as distributed with these patches is licensed under the GNU General
+Public License version 3. Its complete corresponding source is the jaal
+repository at the release tag plus the Chromium commit in
+engine/chromium.lock.

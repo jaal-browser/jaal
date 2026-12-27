@@ -68,6 +68,12 @@ impl Shell {
                 continue;
             }
             pictures.borrow_mut().insert(id.clone(), None);
+            // A page waiting on its file chooser presents no frame, so the
+            // capture would run into the engine's 15 s limit, which ends the
+            // lease and the question with it.
+            if request["kind"] == "upload" {
+                continue;
+            }
             let (send, receive) = futures::channel::oneshot::channel();
             let taken = self.engine.browser_screenshot(lease, move |png| {
                 let _ = send.send(png);
@@ -76,9 +82,14 @@ impl Shell {
                 log(&format!("ui: no picture for an approval: {error}"));
                 continue;
             }
+            if let Some(owned) = self.thread_browser.tabs.get(&tab) {
+                owned.picturing.set(true);
+            }
             let scale = self.info.map_or(1., |info| info.scale);
             cx.spawn(async move |this, cx| {
-                let Ok(Ok(png)) = receive.await else {
+                let png = receive.await;
+                let _ = this.update(cx, |shell, cx| shell.picture_taken(tab, cx));
+                let Ok(Ok(png)) = png else {
                     return;
                 };
                 let picture = cx
@@ -95,6 +106,15 @@ impl Shell {
             })
             .detach();
         }
+    }
+
+    /// The user can answer before the picture is in. The agent's next call
+    /// then waits for it.
+    fn picture_taken(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if let Some(owned) = self.thread_browser.tabs.get(&tab) {
+            owned.picturing.set(false);
+        }
+        self.pump_browser_tab(tab, cx);
     }
 
     fn drop_answered_pictures(&self, cx: &mut Context<Self>) {

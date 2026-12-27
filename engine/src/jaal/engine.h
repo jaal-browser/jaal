@@ -44,6 +44,33 @@ class TabInterface;
 namespace jaal {
 
 jaal_status ApiOpenAgentWindow(jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch);
+jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, uint8_t approve);
+jaal_status ApiBrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                   const char* request_id,
+                                   const char* paths_json,
+                                   jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
+                                 jaal_handle* out_tab, uint64_t* out_epoch);
+jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+jaal_status ApiBrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                      const jaal_agent_overlay* style);
+jaal_status ApiBrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                   jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                  uint64_t* out_epoch);
+jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch);
+jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
+                               jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                 jaal_browser_reply reply, void* user_data);
+jaal_status ApiHistoryDeleteUrl(jaal_handle window, const char* url);
+jaal_status ApiAdblockGet(jaal_handle window, uint8_t* out_enabled);
+jaal_status ApiAdblockSet(jaal_handle window, uint8_t enabled);
+jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
+                          jaal_browser_reply reply, void* user_data);
 
 class Importer;
 class BrowserService;
@@ -191,6 +218,9 @@ class Engine : public TabStripModelObserver,
   jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
                               uint8_t allowed);
   jaal_status HistoryDeleteUrl(jaal_handle window, const char* url);
+  // The built-in uBlock Origin's switch, in adblock.cc.
+  jaal_status AdblockGet(jaal_handle window, uint8_t* out_enabled);
+  jaal_status AdblockSet(jaal_handle window, uint8_t enabled);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);
@@ -241,6 +271,8 @@ class Engine : public TabStripModelObserver,
                                jaal_handle* out_window);
   void OpenAgentWindow(
       base::OnceCallback<void(jaal_status, jaal_handle)> reply);
+  jaal_status SubProfileOpen(jaal_handle window, jaal_handle* out_window);
+  jaal_status SubProfileClose(jaal_handle window);
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
   jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
   jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);
@@ -264,6 +296,12 @@ class Engine : public TabStripModelObserver,
                                bool guarded = false,
                                const GURL* initial_url = nullptr);
   jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                    const jaal_agent_overlay* style);
+  jaal_status BrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                  jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                 uint64_t* out_epoch);
   jaal_status BrowserLeasePause(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
                               jaal_browser_reply reply, void* user_data);
@@ -275,6 +313,10 @@ class Engine : public TabStripModelObserver,
                                 jaal_browser_reply reply, void* user_data);
   jaal_status BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
                                       const char* request_id, bool approve);
+  jaal_status BrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                  const char* request_id,
+                                  const char* paths_json,
+                                  jaal_browser_reply reply, void* user_data);
   jaal_status BrowserOpenLeased(jaal_handle window, const char* url,
                                 jaal_handle* out_tab, uint64_t* out_epoch);
   jaal_status VaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,
@@ -284,6 +326,9 @@ class Engine : public TabStripModelObserver,
   jaal_status VaultFill(jaal_handle tab, uint64_t epoch, const char* account_id,
                         bool submit, jaal_browser_reply reply, void* user_data);
   jaal_status VaultClear(jaal_handle tab, uint64_t epoch);
+  jaal_status VaultFillValue(jaal_handle tab, uint64_t epoch, const char* ref,
+                             const char* value, jaal_browser_reply reply,
+                             void* user_data);
   jaal_status VaultSealState(jaal_handle tab, uint8_t* out_sealed);
   jaal_status VaultAuthenticate(jaal_handle window, const char* reason,
                                 jaal_browser_reply reply, void* user_data);
@@ -393,6 +438,11 @@ class Engine : public TabStripModelObserver,
     int client_height = 0;
     float scale = 1.0f;
     uint64_t lease_epoch = 0;
+    jaal_browser_action_kind action_kind{};
+    jaal_browser_action_phase action_phase{};
+    jaal_rect action_rect{};
+    uint32_t edit_count = 0;
+    bool action_ok = false;
     scoped_refptr<base::RefCountedMemory> favicon_png;
   };
 

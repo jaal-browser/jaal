@@ -89,6 +89,9 @@ base::ListValue ProfileDownloads::List() {
                  in_progress && (item->IsDangerous() || item->IsInsecure()))
             .Set("can_resume", item->CanResume())
             .Set("file_exists", !item->GetFileExternallyRemoved())
+            // Where the file is or will be, so the UI can drag it out of
+            // the browser as the file itself.
+            .Set("path", item->GetTargetFilePath().AsUTF8Unsafe())
             .Set("started", item->GetStartTime().InSecondsFSinceUnixEpoch()));
   }
   return list;

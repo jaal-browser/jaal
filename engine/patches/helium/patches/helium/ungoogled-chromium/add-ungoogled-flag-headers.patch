@@ -1,0 +1,96 @@
+diff --git a/chrome/browser/about_flags.cc b/chrome/browser/about_flags.cc
+index 3bd06fa95993f6060b6b1992c66bbed30cdc2f1b..168897afc7f96e4c1c511f01627dd1c2bf495ee9 100644
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -5203,7 +5203,13 @@ constexpr char kEnterpriseIsolatedModeInternalName[] =
+     "force-enterprise-isolated-mode";
+ 
+ // When adding a new choice, add it to the end of the list.
++#include "chrome/browser/ungoogled_flag_choices.h"
++#include "chrome/browser/bromite_flag_choices.h"
++#include "chrome/browser/ungoogled_platform_flag_choices.h"
+ const FeatureEntry kFeatureEntries[] = {
++#include "chrome/browser/ungoogled_flag_entries.h"
++#include "chrome/browser/bromite_flag_entries.h"
++#include "chrome/browser/ungoogled_platform_flag_entries.h"
+ // Include generated flags for flag unexpiry; see //docs/flag_expiry.md and
+ // //tools/flags/generate_unexpire_flags.py.
+ #include "build/chromeos_buildflags.h"
+diff --git a/chrome/browser/bromite_flag_choices.h b/chrome/browser/bromite_flag_choices.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6c8d3c29d10f17bdfc7ef672f801147247c3391
+--- /dev/null
++++ b/chrome/browser/bromite_flag_choices.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_BROMITE_FLAG_CHOICES_H_
++#define CHROME_BROWSER_BROMITE_FLAG_CHOICES_H_
++#endif  // CHROME_BROWSER_BROMITE_FLAG_CHOICES_H_
+diff --git a/chrome/browser/bromite_flag_entries.h b/chrome/browser/bromite_flag_entries.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b465b7ecbca2ad7d96fbb146121d42d6c042f9d8
+--- /dev/null
++++ b/chrome/browser/bromite_flag_entries.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_BROMITE_FLAG_ENTRIES_H_
++#define CHROME_BROWSER_BROMITE_FLAG_ENTRIES_H_
++#endif  // CHROME_BROWSER_BROMITE_FLAG_ENTRIES_H_
+diff --git a/chrome/browser/ungoogled_flag_choices.h b/chrome/browser/ungoogled_flag_choices.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..bcc4b530d11421bed5db1ad2fafd6bb2d56ce023
+--- /dev/null
++++ b/chrome/browser/ungoogled_flag_choices.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_UNGOOGLED_FLAG_CHOICES_H_
++#define CHROME_BROWSER_UNGOOGLED_FLAG_CHOICES_H_
++#endif  // CHROME_BROWSER_UNGOOGLED_FLAG_CHOICES_H_
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7840e10315a016aec884c09456a705ce5e53cb60
+--- /dev/null
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
++#define CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
++#endif  // CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
+diff --git a/chrome/browser/ungoogled_platform_flag_choices.h b/chrome/browser/ungoogled_platform_flag_choices.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c3770bd4ded87ea85998c170792c69a96746f8b
+--- /dev/null
++++ b/chrome/browser/ungoogled_platform_flag_choices.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_CHOICES_H_
++#define CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_CHOICES_H_
++#endif  // CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_CHOICES_H_
+diff --git a/chrome/browser/ungoogled_platform_flag_entries.h b/chrome/browser/ungoogled_platform_flag_entries.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3614007a45fbd7dab030d1bac47b53dcac12ac2
+--- /dev/null
++++ b/chrome/browser/ungoogled_platform_flag_entries.h
+@@ -0,0 +1,7 @@
++// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE.ungoogled_chromium file.
++
++#ifndef CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_ENTRIES_H_
++#define CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_ENTRIES_H_
++#endif  // CHROME_BROWSER_UNGOOGLED_PLATFORM_FLAG_ENTRIES_H_

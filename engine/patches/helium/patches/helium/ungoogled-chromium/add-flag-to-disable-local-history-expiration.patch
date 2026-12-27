@@ -1,0 +1,43 @@
+diff --git a/chrome/browser/ungoogled_flag_entries.h b/chrome/browser/ungoogled_flag_entries.h
+index fce4a9463bf13cec13da4b2aa1eb7348aaacb083..0949431008f6921d01c9cc2f0d399aa85a959e54 100644
+--- a/chrome/browser/ungoogled_flag_entries.h
++++ b/chrome/browser/ungoogled_flag_entries.h
+@@ -13,3 +13,7 @@
+      "Force punycode hostnames",
+      "Force punycode in hostnames instead of Unicode when displaying Internationalized Domain Names (IDNs). ungoogled-chromium flag.",
+      kOsAll, SINGLE_VALUE_TYPE("force-punycode-hostnames")},
++    {"keep-old-history",
++     "Keep old history",
++     "Keep history older than 3 months. ungoogled-chromium flag",
++     kOsAll, SINGLE_VALUE_TYPE("keep-old-history")},
+diff --git a/components/history/core/browser/history_backend.cc b/components/history/core/browser/history_backend.cc
+index 84e5a629466437d40a78bd1af23e19b798f984a8..194f5bd4b714d44e84c1268f57553779174584a9 100644
+--- a/components/history/core/browser/history_backend.cc
++++ b/components/history/core/browser/history_backend.cc
+@@ -17,6 +17,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/containers/flat_map.h"
+ #include "base/containers/flat_set.h"
+@@ -1391,7 +1392,8 @@ void HistoryBackend::InitImpl(
+   db_->GetStartDate(&first_recorded_time_);
+ 
+   // Start expiring old stuff.
+-  expirer_.StartExpiringOldStuff(base::Days(kExpireDaysThreshold));
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history"))
++    expirer_.StartExpiringOldStuff(base::Days(kExpireDaysThreshold));
+ }
+ 
+ void HistoryBackend::CloseAllDatabases() {
+@@ -1619,6 +1621,8 @@ void HistoryBackend::AddPagesWithDetails(const URLRows& urls,
+ }
+ 
+ bool HistoryBackend::IsExpiredVisitTime(const base::Time& time) const {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history"))
++    return false;
+   return time < expirer_.GetCurrentExpirationTime();
+ }
+ 

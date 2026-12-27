@@ -90,6 +90,8 @@
 #include <windows.h>
 
 #include <dwmapi.h>
+
+#include "jaal/glass_accent_win.h"
 #include "ui/aura/window.h"
 #include "ui/views/win/hwnd_util.h"
 #endif
@@ -98,7 +100,6 @@ namespace jaal {
 
 namespace {
 
-const char kJaalBrowserWindowKey[] = "__JAAL_BROWSER_WINDOW__";
 #if BUILDFLAG(IS_WIN)
 // Synchronous, geometry-only message handled by the shared GPUI child.
 constexpr UINT kOverlayWheelHit = WM_APP + 0x4a;
@@ -1036,23 +1037,12 @@ void JaalBrowserWindow::SetPaint(const jaal_window_paint& paint) {
   page_area_->SetPaint(paint);
 #if BUILDFLAG(IS_WIN)
   const HWND hwnd = views::HWNDForWidget(widget_.get());
-  const bool blur = paint.blur_behind && paint.opacity < 1.f;
-  if (blur != blurs_behind_) {
-    blurs_behind_ = blur;
-    // The system backdrop is drawn in the window's frame. Spread over the
-    // whole client area, it shows wherever the paint lets it: Chrome draws
-    // this window's contents with alpha (the native frame needs it).
-    // Spread up from the bottom edge, not as a "sheet of glass" (-1): a
-    // frame spread from the top brings Windows' own caption buttons with
-    // it, and they showed through the clear sidebar at the top right.
-    MARGINS margins = blur ? MARGINS{0, 0, 0, 32767} : MARGINS{0, 0, 0, 0};
-    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
-    // Acrylic, the blur of what is behind the window. Chrome's default is
-    // Mica, a tint taken from the wallpaper.
-    DWM_SYSTEMBACKDROP_TYPE backdrop =
-        blur ? DWMSBT_TRANSIENTWINDOW : DWMSBT_MAINWINDOW;
-    ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
-                            sizeof(backdrop));
+  const bool glass = paint.blur_behind && paint.opacity < 1.f;
+  if (!glass_dark_ || glass != blurs_behind_ ||
+      (glass && *glass_dark_ != !!paint.dark)) {
+    blurs_behind_ = glass;
+    glass_dark_ = !!paint.dark;
+    ApplyGlass(hwnd, glass, paint.dark);
   }
   // The blur takes a light or dark tint of its own.
   BOOL dark = paint.dark ? TRUE : FALSE;

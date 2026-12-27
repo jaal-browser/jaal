@@ -1,6 +1,7 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_live_view;
 mod browser_service;
 mod site_data;
 mod vault;
@@ -8,8 +9,7 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-// The fake engine's memory of the last calls. Tests run on many threads, so
-// each test serialises on LOCK and resets the record first.
+// The fake engine's last calls. Tests run in parallel: each locks LOCK, then resets the record.
 static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
@@ -909,8 +909,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
         kind: sys::jaal_event_kind(77),
         ..Default::default()
     };
-    // SAFETY: the events and their strings are valid for each call, as the
-    // engine guarantees.
+    // SAFETY: the engine keeps the events and their strings valid for each call.
     unsafe {
         sink(user_data, &state);
         sink(user_data, &removed);
@@ -942,6 +941,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 muted: false,
                 zoom_percent: 100,
                 crash: Crash::None,
+                opener_lease: None,
             }),
             Event::TabRemoved {
                 tab: Tab(sys::jaal_handle {

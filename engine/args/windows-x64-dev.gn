@@ -1,6 +1,11 @@
 # Development build on the Windows laptop: no symbols, fast relinks.
 is_debug = false
 is_component_build = false
+# Match the release builds so jaal Dev also plays encrypted AAC, as Spotify uses.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# Install Widevine into the profile through Chromium's component updater.
+enable_widevine = true
 # Symbols off keeps the output small enough for this laptop's disk.
 symbol_level = 0
 blink_symbol_level = 0

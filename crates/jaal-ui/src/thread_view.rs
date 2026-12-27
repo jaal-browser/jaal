@@ -16,6 +16,7 @@ use gpui::{
 mod ask;
 mod controls;
 mod conversation;
+mod header;
 mod mention;
 mod prompt_box;
 mod reply;
@@ -408,8 +409,6 @@ fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
 }
 
 impl ThreadView {
-    /// The page's only chrome: a quiet close at the top right. The
-    /// thread's name is in the sidebar and the address field.
     fn render_close(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if !self.started {
             "Close"
@@ -449,7 +448,12 @@ impl ThreadView {
             .flex_col()
             .items_center()
             .justify_center()
-            .child(div().heading().text_color(theme.ink).child("What should we work on?"))
+            .child(
+                div()
+                    .heading()
+                    .text_color(theme.ink)
+                    .child("What would you like to do?"),
+            )
             .child(
                 div()
                     .mt(px(space::S2))
@@ -457,12 +461,17 @@ impl ThreadView {
                     .text_center()
                     .body()
                     .text_color(theme.ink_2)
-                    .child("The agent works in its own tabs under this thread and asks before it sends or buys anything."),
+                    .child(
+                        "I’ll keep the tabs I use here and ask before sending or buying anything.",
+                    ),
             )
             .child(if self.can_reply {
                 self.render_prompt_box(true, cx)
             } else {
-                div().text_color(theme.ink_3).child("AI is off").into_any_element()
+                div()
+                    .text_color(theme.ink_3)
+                    .child("AI is off")
+                    .into_any_element()
             })
             .when(self.can_reply, |hero| {
                 hero.child(
@@ -479,9 +488,11 @@ impl ThreadView {
                         .child("new line"),
                 )
             })
-            .children(self.request_error.clone().map(|error| {
-                div().mt(px(space::S3)).text_color(theme.ink_2).child(error)
-            }))
+            .children(
+                self.request_error
+                    .clone()
+                    .map(|error| div().mt(px(space::S3)).text_color(theme.ink_2).child(error)),
+            )
             .into_any_element()
     }
 }

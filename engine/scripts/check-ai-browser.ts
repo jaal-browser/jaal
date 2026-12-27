@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -79,16 +79,44 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     const main = await waitFor("browser window", 15_000, () =>
       topLevel(browser.pid).find((item) => item.owner === "0"));
     const views = () => children(main.hwnd).filter((item) => item.visible && item.className === "Zed::Window");
-    const sidebar = await waitFor("sidebar", 10_000, () => shared
-      ? sharedRegion(main.hwnd, log, "sidebar") :
-      views().find((item) => item.rect.right - item.rect.left < 300 * scale));
+    // The sidebar lays itself out over its first frames, so a click as it
+    // appears can miss. Wait for its size to hold for a second.
+    let seen = "";
+    let since = performance.now();
+    const sidebar = await waitFor("sidebar", 10_000, () => {
+      const found = shared
+        ? sharedRegion(main.hwnd, log, "sidebar") :
+        views().find((item) => item.rect.right - item.rect.left < 300 * scale);
+      const rect = found ? JSON.stringify(found.rect) : "";
+      if (rect !== seen) {
+        seen = rect;
+        since = performance.now();
+      }
+      return found && performance.now() - since >= 1_000 ? found : undefined;
+    });
     const click = (hwnd: string, x: number, y: number) =>
       ps("postclick", hwnd, Math.round(x * scale), Math.round(y * scale));
+    const latest = (name: string) => [...readLog(log).matchAll(new RegExp(
+      `^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm",
+    ))].at(-1);
     const target = async (name: string) => {
-      const matches = () => [...readLog(log).matchAll(new RegExp(
-        `^ui: browser fixture ${name} ([\\d.]+) ([\\d.]+)`, "gm",
-      ))].at(-1);
-      const found = await waitFor(name, 15_000, matches);
+      const found = await waitFor(name, 15_000, () => latest(name));
+      return [Number(found[1]), Number(found[2])] as const;
+    };
+    // The approval card grows when its page preview arrives, which moves the
+    // button after it first paints.
+    const steadyTarget = async (name: string) => {
+      let last = "";
+      let since = performance.now();
+      const found = await waitFor(`${name} to hold still`, 15_000, () => {
+        const now = latest(name);
+        const at = now ? `${now[1]} ${now[2]}` : "";
+        if (at !== last) {
+          last = at;
+          since = performance.now();
+        }
+        return now && performance.now() - since >= 1_000 ? now : undefined;
+      });
       return [Number(found[1]), Number(found[2])] as const;
     };
     click(sidebar.hwnd, 68, 156);
@@ -110,11 +138,21 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     await waitFor("the fake provider fills the form", 20_000, () =>
       assistantText(store).includes("I filled the fixture note."));
     click(sidebar.hwnd, ...await target("agent-tab"));
+    const controls = await waitFor("controls above the agent tab", 8_000, () => {
+      const bar = shared ? sharedRegion(main.hwnd, log, "agent-bar") :
+        owned(main.hwnd).find(view => Math.abs(view.rect.bottom - view.rect.top - 44 * scale) < 3 &&
+          view.rect.right - view.rect.left > 300 * scale);
+      return bar && Math.abs(bar.rect.top - sidebar.rect.top) < 10 * scale ? bar : undefined;
+    });
+    const live = join(artifacts, `controlled-tab-${theme}.png`);
+    ps("print", main.hwnd, live);
+    if (!shared) ps("print", controls.hwnd, join(artifacts, `controls-${theme}.png`));
+    record(`Agent controls above the page (${theme})`, controls.rect.bottom > controls.rect.top, live);
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
     click(sidebar.hwnd, ...await target("give-back"));
     click(sidebar.hwnd, ...await target("thread"));
-    const approval = await target("approve");
+    const approval = await steadyTarget("approve");
     if (bodies.length !== before) throw new Error("The fixture received a POST before approval");
     ps("print", main.hwnd, screenshot);
     const thread = await waitFor("thread view", 8_000, () => shared

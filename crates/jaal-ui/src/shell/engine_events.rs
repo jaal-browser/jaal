@@ -35,7 +35,7 @@ impl Shell {
             }
             Event::TabInserted(state) | Event::TabState(state) => {
                 if matches!(event_kind, EventKind::Inserted) {
-                    self.on_tab_inserted(state.tab, state.index, cx);
+                    self.on_tab_inserted(state.tab, state.index, state.opener_lease, cx);
                 }
                 let loaded = !state.loading && !state.url.is_empty();
                 #[cfg(feature = "mock")]

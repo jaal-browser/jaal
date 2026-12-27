@@ -14,14 +14,15 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, children, devToolsFlag, finish, inBackground, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: () => new Response("<!doctype html><title>Fixture notes</title><main>Fixture notes</main>", {
+  fetch: () => new Response("<!doctype html><title>Fixture notes</title><style>html{background:lime}</style><main>Fixture notes</main>", {
     headers: { "content-type": "text/html" },
   }),
 });
@@ -65,7 +66,7 @@ if (!runner && ps("inputdesktop").trim() === "1") {
 
 seed();
 rmSync(log, { force: true });
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_CHECK_CLEANUP: "1", JAAL_UI_URL: startPage, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -155,6 +156,37 @@ try {
   const renamed = await waitFor("the new name saved", 5_000, () => spaceNames().includes("Reading")).catch(() => false);
   record("sidebar typing: the typed name renames the space", renamed === true, JSON.stringify(spaceNames()));
   ps("print", main.hwnd, join(root, "space-editor.png"));
+
+  if (!shared) {
+    ps("postkey", sidebar.hwnd, "esc");
+    const layers = () => children(main.hwnd).filter((view) => view.visible && view.className === "Zed::Window");
+    await waitFor("the editor to close", 5_000, () => layers().some((view) =>
+      view.hwnd === sidebar.hwnd && view.rect.right - view.rect.left < px(300)));
+    await send(pages(profile).find((page) => page.url === startPage), [FOCUS, ...keyPress(0xbc, CTRL)]);
+    await line("ui: settings opened");
+    await waitFor("Settings above the page", 5_000, () => layers().length === 2);
+    ps("postdoubleclick", sidebar.hwnd, px(SPACE_LABEL.x), px(SPACE_LABEL.y));
+    await waitFor("the editor over Settings", 5_000, () => layers().some((view) =>
+      view.hwnd === sidebar.hwnd && view.rect.right - view.rect.left > px(300)));
+    await sleep(300);
+    // Child windows are returned front to back. The editor crosses into
+    // Settings, so checking the keyboard alone misses a clipped editor.
+    const [front, back] = layers();
+    record("the space editor extends over Settings", front?.hwnd === sidebar.hwnd
+      && !!back && front.rect.right > back.rect.left,
+      `front ${front?.hwnd}, sidebar ${sidebar.hwnd}, Settings starts at ${back?.rect.left}`);
+    const shot = join(root, "space-editor-over-settings.png");
+    ps("print", main.hwnd, shot);
+    if (front?.hwnd === sidebar.hwnd && back) {
+      // Windows can cut out the whole sidebar rectangle, exposing the
+      // fixture through the empty margin between the editor and Settings.
+      const [left, top] = ps("rect", main.hwnd).trim().split(/\s+/).map(Number);
+      const x = front.rect.right - left - px(6);
+      const y = Math.round((back.rect.top + back.rect.bottom) / 2) - top;
+      const [r, g, b] = ps("pngpixel", shot, x, y).trim().split(/\s+/).map(Number);
+      record("Settings covers the web page beside the editor", g - Math.max(r, b) < 100, `margin ${r} ${g} ${b}`);
+    }
+  }
 } catch (error) {
   record("sidebar typing", false, String(error instanceof Error ? error.message : error));
 } finally {

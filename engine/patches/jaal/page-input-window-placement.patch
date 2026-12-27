@@ -1,0 +1,29 @@
+diff --git a/content/browser/renderer_host/legacy_render_widget_host_win.cc b/content/browser/renderer_host/legacy_render_widget_host_win.cc
+--- a/content/browser/renderer_host/legacy_render_widget_host_win.cc
++++ b/content/browser/renderer_host/legacy_render_widget_host_win.cc
+@@ -28,5 +28,6 @@
+ #include "content/browser/renderer_host/render_widget_host_view_aura.h"
+ #include "content/common/features.h"
+ #include "content/public/common/content_switches.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "ui/accessibility/accessibility_features.h"
+ #include "ui/accessibility/platform/ax_fragment_root_win.h"
+@@ -46,5 +47,7 @@
+ #include "ui/display/win/screen_win.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/win/hwnd_util.h"
+-
++
++JaalPageInputWindowPlacedHook g_jaal_page_input_window_placed = nullptr;
++
+ namespace content {
+@@ -222,4 +225,9 @@
+   if (direct_manipulation_helper_) {
+     direct_manipulation_helper_->SetSizeInPixels(bounds_in_pixel.size());
+   }
++  // SetWindowPos also raises this child. jaal uses the placement to restore
++  // its sibling views after a page returns or changes bounds.
++  if (ref && host_ && g_jaal_page_input_window_placed) {
++    g_jaal_page_input_window_placed(host_->GetNativeView());
++  }
+ }

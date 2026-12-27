@@ -19,8 +19,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects } from "./compile-check";
+import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects, targetBatches } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
+import { installUblock } from "./ublock";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
 
@@ -169,10 +170,28 @@ const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", 
 if (abi) rmSync(abiPath, { force: true });
 if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
 
-const targets = compileOnly
-  ? [...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)]
-  : ["chrome"];
-const code = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]);
+// The engine loads its built-in uBlock Origin from beside chrome.exe. Fetch
+// it before the compile so a failed download costs seconds, not the build.
+if (!compileOnly && windows) {
+  try {
+    console.log(`uBlock Origin in ${await installUblock(out)}`);
+  } catch (error) {
+    console.error(`uBlock Origin: ${error instanceof Error ? error.message : String(error)}`);
+    finish(1);
+  }
+}
+const batches = compileOnly
+  ? targetBatches([...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)], 6000)
+  : [["chrome"]];
+// A Depot run spends half an hour reaching the compile check, so there it
+// reports every error at once. The laptop stops at the first.
+const stopAtFirst = compileOnly && local;
+let code = 0;
+for (const targets of batches) {
+  const exit = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", stopAtFirst ? "1" : "0", ...targets]);
+  if (exit !== 0) code = exit;
+  if (exit !== 0 && stopAtFirst) break;
+}
 if (code === 0 && abi) {
   // Tie the compiled ABI to this DLL, even if the source tree changes later.
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));

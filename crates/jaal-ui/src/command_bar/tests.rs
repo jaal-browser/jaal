@@ -98,3 +98,27 @@ fn a_narrower_window_shrinks_the_bar_to_its_margins_then_goes_compact() {
     assert!(Fit::overflows(487));
     assert!(!Fit::overflows(488));
 }
+
+#[test]
+fn chrome_does_not_repeat_the_local_search_as_a_second_action() {
+    let mut local = bar_model::typed_row("reading");
+    local.pick = Pick::Search("reading".into());
+    let mut results = Results {
+        blocks: vec![Block::TopHit(local)],
+    };
+    let mut web = bar_model::typed_row("reading");
+    web.pick = Pick::Go("https://search.test/?q=reading".into());
+    results.append_suggestions(Results {
+        blocks: vec![
+            Block::TopHit(web),
+            Block::Row(bar_model::typed_row("reading list")),
+        ],
+    });
+    assert_eq!(
+        results.picks(),
+        [
+            &Pick::Search("reading".into()),
+            &Pick::Go("reading list".into())
+        ]
+    );
+}

@@ -17,16 +17,15 @@ export function requireSandboxAccess(directory: string) {
   const query = `
     $ErrorActionPreference = 'Stop'
     $rights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
-    (Get-Acl -LiteralPath $env:JAAL_SANDBOX_EXE).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
-      Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights } |
-      ForEach-Object { $_.IdentityReference.Value }
+    $acl = [IO.File]::GetAccessControl($env:JAAL_SANDBOX_EXE, [Security.AccessControl.AccessControlSections]::Access)
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+      if ($rule.AccessControlType -eq 'Allow' -and ($rule.FileSystemRights -band $rights) -eq $rights) {
+        $rule.IdentityReference.Value
+      }
+    }
   `;
-  // Started from PowerShell 7 (the CI shell), Windows PowerShell inherits a
-  // PSModulePath listing PowerShell 7's modules and fails to load Get-Acl.
-  // Without the variable it uses its own default module path.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
   const acl = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query], {
-    env: { ...env, JAAL_SANDBOX_EXE: join(directory, "chrome.exe") },
+    env: { ...process.env, JAAL_SANDBOX_EXE: join(directory, "chrome.exe") },
     stdout: "pipe", stderr: "pipe",
   });
   if (acl.exitCode !== 0) {

@@ -51,6 +51,7 @@ test("the helpers an Aside user knows drive the session's own tabs", async () =>
     ]);
     expect(await repl.run(`const tab1 = attachBrowserTab("t1"); snapshot(tab1)`)).toContain("e10");
     await expect(repl.run(`attachBrowserTab("t9")`)).rejects.toThrow("Only tabs this session opened");
+    expect(await repl.run("typeof tab1.close")).toBe("undefined");
     await repl.run(`handOff(tab1, {reason: "Solve the CAPTCHA"})`);
     expect(asked.at(-1)).toMatchObject({ method: "request_takeover", tab: "t1" });
   } finally {

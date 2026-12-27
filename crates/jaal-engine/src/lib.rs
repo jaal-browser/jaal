@@ -13,7 +13,7 @@ mod agent_window;
 mod api;
 mod browser_service;
 mod rewind;
-pub use browser_service::BrowserLease;
+pub use browser_service::*;
 pub use rewind::RewindPage;
 mod downloads;
 mod error;
@@ -308,11 +308,9 @@ pub struct TabState {
     /// Whether the tab has history to go back or forward to.
     pub can_go_back: bool,
     pub can_go_forward: bool,
-    /// The tab's favicon, for [`Engine::copy_image`], or `None` while the
-    /// page has none. A new icon comes with a new ID.
+    /// The favicon for [`Engine::copy_image`], `None` without one; a new icon gets a new ID.
     pub favicon: Option<ImageId>,
-    /// The tab's place in its window's list of tabs, from 0, on
-    /// [`Event::TabInserted`] from an engine of ABI 1.5 or later.
+    /// The tab's place in its window's tabs, from 0, on [`Event::TabInserted`] (ABI 1.5).
     pub index: Option<usize>,
     /// Whether the tab plays sound, and whether it is muted (ABI 1.9).
     pub audible: bool,
@@ -322,6 +320,8 @@ pub struct TabState {
     /// Whether the tab's page is gone, and why (ABI 1.10). A reload brings
     /// it back, and the next state says [`Crash::None`].
     pub crash: Crash,
+    /// On [`Event::TabInserted`] (ABI 1.30): the lease whose page opened this tab.
+    pub opener_lease: Option<u64>,
 }
 
 /// Why a tab's page is gone.

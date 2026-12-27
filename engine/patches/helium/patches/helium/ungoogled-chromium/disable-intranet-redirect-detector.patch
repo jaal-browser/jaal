@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/intranet_redirect_detector.cc b/chrome/browser/intranet_redirect_detector.cc
+index 935d24eb60c1322337d18a8ddb547bdc84148d1a..0381c32366483b416635b61c4e6008651e816181 100644
+--- a/chrome/browser/intranet_redirect_detector.cc
++++ b/chrome/browser/intranet_redirect_detector.cc
+@@ -117,9 +117,7 @@ void IntranetRedirectDetector::FinishSleep() {
+   simple_loaders_.clear();
+   resulting_origins_.clear();
+ 
+-  const base::CommandLine* cmd_line = base::CommandLine::ForCurrentProcess();
+-  if (cmd_line->HasSwitch(switches::kDisableBackgroundNetworking))
+-    return;
++  return;
+ 
+   DCHECK(simple_loaders_.empty() && resulting_origins_.empty());
+ 

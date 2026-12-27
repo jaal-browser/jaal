@@ -166,20 +166,28 @@ async function separate() {
 
 const SECRET = `key-${crypto.randomUUID().slice(0, 8)}/&"x"`;
 const typed: string[] = [];
+const passwords: string[] = [];
+const scriptedPasswords: string[] = [];
 // The page tells its server what was typed, and shows it back in plain text
 // and in two encodings. It asks with a GET, because jaal holds an agent's POST
 // for the user.
 function fixturePage(request: Request): Response {
   const value = request.headers.get("x-typed");
   if (value !== null) {
-    typed.push(atob(value));
+    const path = new URL(request.url).pathname;
+    const inputs = path === "/password" ? passwords : path === "/scripted" ? scriptedPasswords : typed;
+    inputs.push(atob(value));
     return new Response(null, { status: 204 });
   }
   return new Response(`<!doctype html><title>Secret fixture</title>
     <label>Key <input id="key"></label>
-    <label>Password <input type="password"></label>
+    <label>Password <input id="pass" type="password"></label>
+    <label>Confirm password <input id="repeat" type="password"></label>
     <button id="echo">Nothing typed</button>
-    <script>key.oninput = () => {
+    <script>
+    pass.oninput = () => fetch("/password", { headers: { "x-typed": btoa(pass.value) } });
+    repeat.oninput = () => fetch("/scripted", { headers: { "x-typed": btoa(repeat.value) } });
+    key.oninput = () => {
       fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
       echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
     };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -228,10 +236,24 @@ async function secrets() {
   const read = await say(1, "read", opened.tab);
   if (!read.stderr.includes("sealed")) throw new Error(`read on a filled tab said ${read.stderr}`);
   await say(1, "screenshot", opened.tab);
-  const password = await say(1, "act", opened.tab, fill("Password"));
-  if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
-  const scripted = await say(1, "repl", `tab("${opened.tab}").fill({ ${ref("Password")}: secret("FIXTURE_KEY") })`);
-  if (!scripted.stderr.includes("Use sign_in")) throw new Error(`A password field in repl said ${scripted.stderr}`);
+  const plain = JSON.stringify([{ type: "fill", ref: ref("Password"), text: "plain text" }]);
+  const password = await say(1, "act", opened.tab, plain);
+  if (!password.stderr.includes("Use sign_in") || passwords.length) {
+    throw new Error(`A plain password fill said ${password.stderr}`);
+  }
+  await say(0, "act", opened.tab, fill("Password"));
+  await waitFor("a host-bound secret in the password field", 5_000, () => passwords.includes(SECRET));
+  await say(1, "read", opened.tab);
+  await say(1, "screenshot", opened.tab);
+  const scriptFill = (text: string) => `tab("${opened.tab}").fill({ ${ref("Confirm password")}: ${text} })`;
+  const scripted = await say(1, "repl", scriptFill('"plain text"'));
+  if (!scripted.stderr.includes("Use sign_in") || scriptedPasswords.length) {
+    throw new Error(`A plain password fill in repl said ${scripted.stderr}`);
+  }
+  await say(0, "repl", scriptFill('secret("FIXTURE_KEY")'));
+  await waitFor("a host-bound secret from repl in the password field", 5_000, () => scriptedPasswords.includes(SECRET));
+  await say(1, "read", opened.tab);
+  await say(1, "screenshot", opened.tab);
   const echoed = await say(0, "repl", `tab("${opened.tab}").snapshot()`);
   if (!echoed.stdout.includes("[secret FIXTURE_KEY]")) throw new Error(`repl hid nothing: ${echoed.stdout.slice(0, 400)}`);
   await say(1, "repl", 'String(secret("FIXTURE_KEY"))');

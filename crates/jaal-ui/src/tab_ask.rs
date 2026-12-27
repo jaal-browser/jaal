@@ -1,6 +1,6 @@
 //! An agent's question over the tab it is about. A sign-in opens at the
 //! page's login field; everything else sits low over the page, clear of the
-//! bar under it (agent_bar.rs).
+//! controls at the top (agent_bar.rs).
 //!
 //! The card is jaal's own window over the page, so a page can't draw or
 //! move it.
@@ -30,9 +30,8 @@ pub fn card_height(waiting: &Waiting) -> i32 {
     (FROM + waiting.tab_height()).ceil() as i32
 }
 
-/// Over the bar at the foot of the page, in the middle of it. `sides` are
-/// the page's distances from the window's left and right, and `foot` the
-/// bar's top from the window's bottom.
+/// Near the foot of the page, centered. `sides` are
+/// the page's distances from the window's left and right, and `foot` its bottom inset.
 pub fn low_placement(tall: i32, sides: (i32, i32), foot: i32) -> Placement {
     Placement {
         left: Some(sides.0),
@@ -55,17 +54,18 @@ pub fn field_placement(
 ) -> Placement {
     let width = WIDTH + 2 * MARGIN;
     let x = page_left + field.x.round() as i32;
-    let below = PAGE_FRAME + (field.y + field.height).round() as i32 + GAP;
-    let above = PAGE_FRAME + field.y.round() as i32 - GAP - tall;
-    let lowest = client.1 - PAGE_FRAME - agent_bar::HEIGHT - tall;
+    let page_top = PAGE_FRAME + agent_bar::HEIGHT;
+    let below = page_top + (field.y + field.height).round() as i32 + GAP;
+    let above = page_top + field.y.round() as i32 - GAP - tall;
+    let lowest = client.1 - PAGE_FRAME - tall;
     // Under the field, else over it, else as low as the page lets it sit
     // whole, covering the field rather than losing the buttons.
     let top = if below <= lowest {
         below
-    } else if above >= PAGE_FRAME {
+    } else if above >= page_top {
         above
     } else {
-        lowest.max(PAGE_FRAME)
+        lowest.max(page_top)
     };
     Placement {
         left: Some((x - MARGIN).clamp(0, (client.0 - width).max(0))),
@@ -219,24 +219,27 @@ mod tests {
     #[test]
     fn the_card_opens_under_the_field_when_it_fits() {
         let placed = field_placement(field(100.), TALL, 300, (1400, 800));
-        assert_eq!(card_top(&placed), PAGE_FRAME + 136 + GAP);
+        assert_eq!(
+            card_top(&placed),
+            PAGE_FRAME + agent_bar::HEIGHT + 136 + GAP
+        );
         assert_eq!(placed.left, Some(300 + 400 - MARGIN));
     }
 
     #[test]
     fn the_card_opens_over_a_field_near_the_bottom() {
         let placed = field_placement(field(600.), TALL, 300, (1280, 800));
-        assert_eq!(card_top(&placed) + TALL, PAGE_FRAME + 600 - GAP);
+        assert_eq!(
+            card_top(&placed) + TALL,
+            PAGE_FRAME + agent_bar::HEIGHT + 600 - GAP
+        );
     }
 
     #[test]
     fn a_short_window_keeps_the_whole_card_in_view() {
         let client = (900, 546);
         let placed = field_placement(field(236.), TALL, 244, client);
-        assert_eq!(
-            card_top(&placed) + TALL,
-            client.1 - PAGE_FRAME - agent_bar::HEIGHT
-        );
+        assert_eq!(card_top(&placed) + TALL, client.1 - PAGE_FRAME);
         assert!(placed.left.unwrap() + WIDTH + 2 * MARGIN <= client.0);
     }
 }

@@ -74,6 +74,7 @@ export class OutsideSteps {
       case "list_accounts": return "Checked saved logins";
       case "sign_in": return clip(`Asked to sign in on ${on}`);
       case "request_takeover": return clip(`Handed ${on} to you`);
+      case "navigate": return clip(`Went ${call.direction} on ${on}`);
       case "act": {
         const [first, ...rest] = call.actions;
         const more = rest.length ? ` and ${rest.length} more` : "";
@@ -87,6 +88,7 @@ export class OutsideSteps {
     const text = (key: string) => typeof action[key] === "string" ? plain(action[key]) : "";
     switch (action.type) {
       case "click": return `Clicked ${name}`;
+      case "hover": return `Pointed at ${name}`;
       case "fill": return `Typed in ${name}`;
       case "press": return `Pressed ${text("key") || "a key"}`;
       case "select": return `Picked ${text("label") || "an option"}`;

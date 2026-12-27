@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal · Threads in flight</title>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .24 -.08'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#27241f);font:15px/1.55 var(--font-sans,var(--sys))}
+article{max-width:850px;margin:auto;padding-block:12px 36px}
+header,nav,.row,.trail,.controls,.composer,footer{display:flex;align-items:center;gap:10px}
+header,footer{color:var(--muted-foreground,#867e77);font-size:12px}
+header b{font:600 18px var(--sys);color:var(--foreground,#27241f);letter-spacing:-1px}
+header time,footer span{margin-left:auto}
+h1,h2,p{margin:0}h1{font:600 clamp(29px,5.9vw,52px)/1.07 var(--sys-display);letter-spacing:-.046em;margin:24px 0 12px}
+p{max-width:68ch}p,summary{color:var(--muted-foreground,#69625d)}
+h2{font:600 22px/1.25 var(--sys-display);letter-spacing:-.025em;margin:28px 0 8px}
+button{border:0;color:inherit;font:inherit;background:none;cursor:pointer;border-radius:7px;padding:5px 10px}
+button:focus-visible{outline:2px solid var(--ring,#cf7046)}button:hover{background:var(--fill)}
+nav{justify-content:space-between;margin:22px 0 9px;gap:4px;font-size:13px;flex-wrap:wrap}
+nav div{display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--secondary,#eeeae6)}
+nav [aria-pressed=true]{background:var(--card,#fff);box-shadow:var(--raised-shadow);font-weight:600}
+.demo{container-type:inline-size;position:relative;isolation:isolate;display:flex;gap:8px;padding:8px;background:var(--grain),linear-gradient(156deg,var(--chrome-top),var(--chrome-bottom) 65%,#f4c8ae);color:var(--ink);border-radius:14px;font:13.5px/20px var(--sys)}
+.demo.dark{--raised:#32312f;--ink:#faf7f2;--ink-2:#c6bfb8;--ink-3:#b0a9a1;--fill:#ffffff12;--line:#ffffff18;--accent:#ff9164;--accent-ink:#ffab86;--chrome-top:#292724;--chrome-bottom:#25211f;--pg-sunk:#262421;background:var(--grain),linear-gradient(146deg,#2d2a27,#241f1e 74%,#603825)}
+aside{width:28%;max-width:228px;padding:6px 0}.row{height:36px;white-space:nowrap;padding:0 8px;gap:8px;border-radius:9px;width:100%;text-align:left}
+.row span,.trail strong,.trail span,.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.row span{flex:1}.current,.controls,.composer{background:var(--raised);box-shadow:var(--raised-shadow)}
+small,.sub{color:var(--ink-2);font-size:12px}.row.sub{margin:5px 0 2px}
+.spool{display:inline-flex;background:var(--accent);color:var(--raised);border-radius:6px;padding:3px;flex:none;vertical-align:middle}
+.spool svg{width:14px;height:14px}.trail strong{flex:none}
+main{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;min-height:320px}
+.paper{background:var(--raised);border-radius:10px;box-shadow:var(--card-shadow);flex:1;display:flex;flex-direction:column;padding:20px clamp(15px,5cqw,48px);gap:16px;min-width:0}
+.trail{height:39px;gap:8px;padding-inline:4px;white-space:nowrap}.trail strong,#back{max-width:36%;font-weight:600}
+.trail span{flex:1;color:var(--ink-2)}.controls{margin-left:auto;gap:0;padding:0 2px;border-radius:11px;font-size:12px;flex:none}
+.controls button{padding:5px 7px}.stop:before{content:"";width:7px;height:7px;display:inline-block;background:#df5144;box-shadow:0 0 0 3px #e86c5530;border-radius:2px;margin-right:6px}
+.working{box-shadow:0 0 0 1.5px var(--accent),0 0 8px #e9774566,inset 0 0 24px #ed7c4228}
+.bubble{background:var(--fill);padding:10px 14px;align-self:flex-end;border-radius:13px 13px 4px 13px;max-width:85%}
+.big{font:600 clamp(18px,3cqw,26px)/1.2 var(--sys-display);letter-spacing:-.03em}
+.composer{padding:12px 14px;margin-top:auto;border:1px solid var(--line);border-radius:14px;color:var(--ink-2);gap:6px}
+.composer b{margin-left:auto}.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{background:var(--fill);font-size:12px;padding:4px 9px;max-width:100%}
+.dot{height:7px;width:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-fill);display:inline-block;flex:none}
+.kids{margin-left:14px;border-left:1px solid var(--line);padding-left:5px}.kids button{font-size:12px;height:32px}
+.agenda{display:flex;gap:7px;font-size:12px;flex-wrap:wrap}.agenda div{padding:6px 10px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}.agenda .pick{background:#23765e;color:#fff}.note{font-size:12px;color:var(--ink-2);margin-top:auto}
+#caption{font-size:13px;line-height:1.45;padding-top:10px;min-height:36px}
+summary{cursor:pointer;padding-block:10px}details{margin-top:18px;border-top:1px solid var(--border,#dedbd6);font-size:14px}
+li{margin:6px 0}ul{padding-left:18px}footer{margin-top:22px;border-top:1px solid var(--border,#dedbd6);padding-top:12px}
+@container (max-width:610px){aside{display:flex;width:100%;max-width:none;flex-wrap:wrap;padding:0}aside>.sub,aside>.extra{display:none}.kids{display:flex;border:0;margin:0;width:100%;padding:0}.kids button{min-width:0}.paper{padding:18px 13px}.trail{gap:5px;flex-wrap:wrap;height:auto}.trail strong,#back{max-width:44%}.trail span{max-width:44%}.controls{margin:2px 0 3px auto}.demo main{min-height:290px}}
+@media(max-width:662px){.demo{flex-direction:column}article{padding-block:4px 20px}nav button{padding:5px 8px}}
+figure{margin:0}.frame{display:grid;place-items:center;height:clamp(260px,54vw,380px);border-radius:12px;background:var(--secondary,#eeeae6);padding:12px;overflow:hidden}
+.frame img{max-width:100%;max-height:100%;object-fit:contain;min-height:0;min-width:0;border-radius:8px}
+.frame img[hidden]{display:none}figcaption{font-size:13px;color:var(--muted-foreground,#69625d);margin-top:9px}
+.photos div{flex-wrap:wrap}.photos button{padding:6px 9px}
+</style></head>
+<body><article>
+<header><b>jaal</b> / Dev notes <time>14 Dec 2026</time></header>
+<h1>One thread, several tabs.</h1>
+<p>See which page your agent is using, jump into the work, and take over when you need to. Here’s a preview of what’s changing for alpha.6.</p>
+<nav aria-label="Compare layouts"><div><button id="before">Before</button><button id="after">After</button></div><div><button id="chat">Thread</button><button id="tab">Tab</button></div><button id="theme">Dark</button></nav>
+<section class="demo" id="demo" aria-label="Interactive design example"></section>
+<p id="caption" aria-live="polite"></p>
+<h2>Find your way back</h2>
+<p>The old bar sat below the page and named the model. The new one puts the thread and page titles above the site. Select the thread name to go back. The preview shows the planned glow around the page under agent control. Take over pauses that tab.</p>
+<h2>Close a thread from the sidebar</h2>
+<p>Use the chevron to fold the tabs. Hover over the thread or select it to see ×. Closing stops the work and keeps the conversation in History. Any remaining tabs move to Today. Closing a different thread leaves the conversation you’re reading on screen.</p>
+<p style="margin-top:12px">The agent can close a background tab it opened for this task once it’s done with it. Your tabs, the page you’re viewing, tabs you took over and pages waiting for approval stay open.</p>
+<h2>Menus stay above the page</h2>
+<p>Settings used to cover part of Edit Space. The sidebar now stays in front while a menu crosses the page edge. The Snooze submenu uses the same bounds for drawing and clicking.</p>
+<nav aria-label="Windows screenshots" class="photos"><div><button data-shot="editor">Edit Space</button><button data-shot="snooze">Snooze</button><button data-shot="conversation">Thread</button><button data-shot="tabs">Tabs</button></div></nav>
+<figure><div class="frame"><img src="editor.webp" alt="The space editor in front of Settings"><img hidden src="snooze.webp" alt="The Later submenu above a website"><img hidden src="conversation.webp" alt="A test thread open in dark mode"><img hidden src="tabs.webp" alt="Three live tabs under a thread heading in the mock browser"></div>
+<figcaption id="shot-caption" aria-live="polite">Windows test · The full space editor is visible over Settings.</figcaption></figure>
+<h2>What we tested</h2>
+<p id="status">Dev still has the earlier layout. In a separate test profile, jaal paired with the CLI, listed tabs through MCP and filled a test login. The four checks for browser control, threads, saved passwords and the CLI all passed. For 1Password, take over and use the extension yourself. Direct agent autofill is unavailable.</p>
+<details><summary>Earlier fixes and remaining checks</summary><ul id="checks"><li>Windows tests covered reopening a conversation, takeover and approval, Snooze and Undo. The darker new tab composer is in review.</li><li>The edge glow and Windows transparency changes still need a new engine for a full test.</li><li>With uBlock enabled, the browser check still stops at the beacon request. The Library check missed the History delete button. A Windows permissions test passed only with extra time.</li></ul></details>
+<footer>jaal for Windows <span>Design preview · Unreleased</span></footer>
+</article>
+<script>
+const $=id=>document.getElementById(id);
+const icon='<i class="spool"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3h7a2 2 0 0 1 0 4H5a2 2 0 0 0 0 4h6a1 1 0 0 1 0 2H3M5 5h4M7 9h6"/></svg></i>';
+const tabs=['Olin Library','Calendar','Campus map'];
+let after=true,page=0,dark=false,fold=false,closed=false,stopped=false;
+const manual=new Set();
+function draw(){
+ for(const [k,v] of Object.entries({before:!after,after,chat:page<0,tab:page>=0}))$(k).setAttribute('aria-pressed',v);
+ $('theme').textContent=dark?'Light':'Dark';
+ $('demo').classList.toggle('dark',dark);
+ const paused=manual.has(page);
+ const name='Book a room',live=!paused&&!stopped;
+ const side='<aside><div class="row sub">Personal</div><div class="row extra">＋　New tab</div>'+
+ (closed?'<button class="row" id="undo">↶ Reopen thread</button>':'<div class="row '+(page<0?'current':'')+'">'+icon+'<button class="clip" style="text-align:left;flex:1;padding:0;font-weight:600" id="title">'+name+'</button><button style="padding:1px" aria-label="Fold tabs" id="fold">'+(fold?'3':'⌄')+'</button>'+(after?'<button style="padding:1px" aria-label="Close thread" id="close">×</button>':'')+'</div>'+
+ (fold?'':'<div class="kids">'+tabs.map((t,i)=>'<button data-page="'+i+'" class="row '+(i===page?'current':'')+'">'+['▤','▦','⌖'][i]+'<span>'+t+'</span>'+(i===page&&live?'<i class="dot"></i>':'')+'</button>').join('')+'</div>'))+
+ '<div class="row extra">◫　Class notes</div></aside>';
+ const bar='<div class="trail">'+icon+(after?'<button class="clip" id="back" style="font-weight:600;padding:0">'+name+'</button> / <span>'+tabs[page]+'</span>':'<strong>Sol</strong><span>Checking availability</span>')+'<div class="controls"><button id="hand">'+(paused?'Give back':'Take over')+'</button><button class="stop" id="stop">Stop</button></div></div>';
+ const chips=tabs.map((t,i)=>'<button data-page="'+i+'">'+['▤','▦','⌖'][i]+' '+t+'</button>').join('');
+ const chat='<div class="paper">'+(after?'<div class="big">'+name+'</div><div class="chips">'+chips+'</div>':'')+'<div class="bubble">Find a quiet room for two on Thursday.</div><div>'+icon+'　<b>Sol</b><br><br>Room 204 is free from 4 to 6 pm. I’ll check your calendar for conflicts.</div><div class="composer">Ask a follow-up <b>Sol　↑</b></div></div>';
+ const site='<div class="paper '+(after&&live&&!closed?'working':'')+'"><small>'+tabs[page]+'　 /　 Thursday</small><div class="big">'+['Reserve a study room','Your afternoon','North campus'][page]+'</div><div class="bubble" style="align-self:stretch;max-width:none">'+['Room 204　·　6 seats','2:30 pm　·　Algebra','Library　·　East entrance'][page]+'</div><div class="agenda">'+['<div>2:00 pm</div><div class="pick">4:00 pm</div><div>6:00 pm</div>','<div>3 pm</div><div class="pick">4 – 6 pm free</div>','<div class="pick">6 min walk from class</div>'][page]+'</div><div class="note">'+['Thursday · 4 to 6 pm','No conflicts in this time slot','Via the campus green'][page]+'</div></div>';
+ const show=!closed&&!stopped;
+ $('demo').innerHTML=side+'<main>'+(page<0?chat:(after&&show?bar:'')+site+(!after&&show?bar:''))+'</main>';
+ $('caption').textContent=closed?'Preview · Closed. Reopen the thread to try again.':stopped?'Preview · Stopped. Select After to reset.':paused?'Preview · You’re driving. Give back returns control.':after?'Interactive preview · Switch tabs, select the thread name, or try Take over.':'Previous layout · The controls sat under the page. Closing a thread required opening it first.';
+ for(const [id,fn] of Object.entries({title:()=>page=-1,back:()=>page=-1,fold:()=>fold=!fold,close:()=>{closed=true;page=0},undo:()=>{closed=false;page=-1},hand:()=>paused?manual.delete(page):manual.add(page),stop:()=>stopped=true}))if($(id))$(id).onclick=()=>{fn();draw()};
+ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=+b.dataset.page;draw()});
+}
+for(const [id,fn] of Object.entries({before:()=>after=false,after:()=>after=true,chat:()=>page=-1,tab:()=>page=0,theme:()=>dark=!dark}))$(id).onclick=()=>{fn();if(id==='before'||id==='after'){manual.clear();stopped=false}if(id!=='theme')closed=false;draw()};
+const captions=[
+  "Windows test · The full space editor is visible over Settings.",
+  "Windows test · Later opens over the site. Snooze and Undo both worked.",
+  "Windows test · The reply stayed in the thread after reopening the browser.",
+  "UI test with sample tabs · The colored dot marks a tab the agent is using."
+];
+const shots=[...document.querySelectorAll("[data-shot]")];
+function showShot(index){
+  shots.forEach((button,i)=>button.setAttribute("aria-pressed",i===index));
+  document.querySelectorAll("figure img").forEach((img,i)=>img.hidden=i!==index);
+  $("shot-caption").textContent=captions[index];
+}
+shots.forEach((button,i)=>button.onclick=()=>showShot(i));
+showShot(0);
+draw()
+</script></body></html>

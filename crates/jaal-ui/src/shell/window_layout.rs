@@ -83,7 +83,7 @@ impl Shell {
             self.menu_reach
         };
         let bar = self.agent_bar_room();
-        let foot = PAGE_FRAME + bar;
+        let top = PAGE_FRAME + bar;
         let right = self.layout.sidebar_right;
         if self.layout_mode == Some(mode)
             && self.applied_width == width
@@ -116,9 +116,9 @@ impl Shell {
             LayoutMode::SidebarAndPage => (
                 ViewOptions::opaque(sidebar(width.max(reach))),
                 if right {
-                    Placement::inset(PAGE_FRAME, PAGE_FRAME, width, foot)
+                    Placement::inset(PAGE_FRAME, top, width, PAGE_FRAME)
                 } else {
-                    Placement::inset(width, PAGE_FRAME, PAGE_FRAME, foot)
+                    Placement::inset(width, top, PAGE_FRAME, PAGE_FRAME)
                 },
             ),
             LayoutMode::PageAlone => (
@@ -126,17 +126,17 @@ impl Shell {
                     visible: false,
                     ..ViewOptions::opaque(sidebar(width))
                 },
-                Placement::inset(0, 0, 0, if bar > 0 { foot } else { 0 }),
+                Placement::inset(0, if bar > 0 { top } else { 0 }, 0, 0),
             ),
             LayoutMode::SidebarHidden => (
                 ViewOptions::opaque(sidebar(EDGE)),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, foot),
+                Placement::inset(PAGE_FRAME, top, PAGE_FRAME, PAGE_FRAME),
             ),
             // Over the page, with room for its shadow: the view's clear
             // pixels show the page through.
             LayoutMode::SidebarOut => (
                 ViewOptions::opaque(sidebar((width + SLIDE_SHADOW).max(reach))),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, foot),
+                Placement::inset(PAGE_FRAME, top, PAGE_FRAME, PAGE_FRAME),
             ),
         };
         if !self.shared_overlay {
@@ -161,7 +161,7 @@ impl Shell {
             let _ = self.engine.update_view(
                 self.engine_window,
                 view,
-                find_bar::view_options(self.page_right()),
+                find_bar::view_options(self.page_right(), self.agent_bar_room()),
             );
         }
     }

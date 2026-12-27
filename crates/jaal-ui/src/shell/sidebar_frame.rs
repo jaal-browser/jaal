@@ -403,6 +403,10 @@ impl Shell {
 impl Render for Shell {
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(windows)]
+        if !self.engine.is_mock() {
+            self.restack_sidebar_popover();
+        }
         if !self.shared_overlay && !self.engine.is_mock() {
             return self.render_sidebar(window, cx);
         }
@@ -443,7 +447,8 @@ impl Render for Shell {
             .as_ref()
             .filter(|(bar, _)| bar.child.is_none())
             .map(|(bar, _)| {
-                let placement = find_bar::view_options(self.page_right()).placement;
+                let placement =
+                    find_bar::view_options(self.page_right(), self.agent_bar_room()).placement;
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(3)
             });

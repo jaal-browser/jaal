@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+/* Open the highlighted destination with Enter. */
+* {box-sizing:border-box}
+body {margin:0;font:13.5px/20px var(--sys);background:var(--grain),var(--chrome-top);color:var(--ink)}
+main {position:absolute;inset:8px 8px 8px 236px;border-radius:10px;background:linear-gradient(115deg,#7974e7,#20243b 42%,#dc754a);box-shadow:var(--card-shadow)}
+h1 {margin:12%;font:48px var(--sys-display);color:white}
+aside {width:236px;padding:20px 12px}
+aside p {padding:8px;border-radius:8px;background:var(--fill)}
+aside p:last-child {background:var(--raised);box-shadow:var(--raised-shadow)}
+section {position:absolute;top:96px;left:50%;transform:translateX(-50%);width:min(620px,100vw - 48px);padding:0 4px;background:#faf9f5bb;backdrop-filter:blur(28px);box-shadow:0 18px 44px #231d1538;border:1px solid #32231422;border-radius:12px}
+header,footer,article {display:flex;align-items:center;gap:12px;padding:0 8px}
+header {font-size:16px;height:52px}
+article {height:40px;border-radius:8px;cursor:pointer}
+article:first-child {height:56px}
+article em {display:block;font:12px/16px var(--sys);color:var(--ink-2)}
+article:last-child {padding-left:36px;gap:8px;overflow:hidden;height:36px}
+article span {white-space:nowrap;padding:2px 10px;border-radius:12px;background:var(--fill)}
+article:hover {background:var(--fill-soft)}
+article:active {background:var(--fill)}
+article[aria-selected=true] {background:var(--fill)}
+b {font-weight:600}
+i {width:16px;font:16px var(--sys);text-align:center;color:var(--ink-2)}
+header i,article:first-child i {transform:rotate(-45deg)}
+small,footer {font-size:12px;color:var(--ink-2)}
+small {margin-left:auto}
+kbd {font:12px var(--sys);background:var(--fill);padding:2px 5px;border-radius:5px}
+footer {height:33px;gap:6px}
+footer kbd:not(:first-child){margin-left:10px}
+nav {padding:5px 0 4px}
+.dark {background:#191817;color:#f2f1ef;--ink-2:#c5c4c2;--fill:#ffffff18;--fill-soft:#ffffff0d;--raised:#ffffff20}
+.dark section {background:rgb(8 9 12 / 80%);box-shadow:0 18px 44px #0007;border-color:#ffffff18}
+@media(max-width:910px){main{left:8px}aside{display:none}}
+</style>
+<body>
+<aside>‹　 ›　 ↻<p>Reading list</p>🪐　Personal<p>＋　New tab</p><p>◎　Reading list</p></aside>
+<main><h1>Reading list</h1>
+<section>
+<header><i>⚲</i><span>reading</span></header>
+<nav>
+<article aria-selected="true"><i>⚲</i><div><b>reading</b><em>Search the web</em></div><small>Search　<kbd>↵</kbd></small></article>
+<article><i>✧</i>reading <small style="margin:0">Ask in a new thread</small><small>Ask</small></article>
+<article><span>reading the mind in the eyes test</span><span>reading eggs</span><span>reading Rainbow</span><span>reading Plus</span></article>
+</nav>
+<footer><kbd>↑↓</kbd> Move <kbd>Esc</kbd> Clear</footer>
+</section>
+</main>
+<script>
+const q = new URLSearchParams(location.search)
+document.body.classList.toggle('dark',!q.has('light'))
+if(q.has('empty')){
+ document.querySelector('header span').textContent='Search, or go to a tab or thread'
+ document.querySelector('nav').remove()
+ document.querySelector('footer').innerHTML='<kbd>&gt;</kbd> Commands <kbd>Ctrl H</kbd> Library'
+}
+</script>
+</body></html>

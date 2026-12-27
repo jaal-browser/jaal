@@ -25,6 +25,7 @@ pub(crate) struct TabWork {
     pub tab: Tab,
     pub title: String,
     pub icon: Option<std::sync::Arc<gpui::RenderImage>>,
+    pub acting: bool,
     pub paused: bool,
     pub approvals: Vec<Value>,
     /// The tab when it asked for the first of them.

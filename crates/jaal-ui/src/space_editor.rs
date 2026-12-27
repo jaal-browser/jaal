@@ -10,11 +10,12 @@
 //! why); while it is open that window reaches over the page for it.
 
 mod cleanup;
+mod feel;
 use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::icons;
-use crate::look::{Dot, Look, MAX_COLORS, MIN_OPACITY, Mode as LookMode, PRESETS};
+use crate::look::{Dot, Look, MAX_COLORS, MIN_OPACITY, Mode as LookMode, PRESETS, percent};
 use crate::shell::Shell;
 use crate::sidebar::{SPACE_ICONS, Space};
 use crate::space_icon::{self, EMOJI, PLANETS};
@@ -272,14 +273,14 @@ fn pad_colors(dark: bool) -> PadColors {
         PadColors {
             lightness: 0.34,
             chroma: 0.08,
-            floor: oklch(0.24, 0., 0., 0.95),
+            floor: oklch(0.1, 0., 0., 0.97),
             grid: oklch(1., 0., 0., 0.13),
         }
     } else {
         PadColors {
             lightness: 0.92,
             chroma: 0.06,
-            floor: oklch(0.93, 0., 0., 0.95),
+            floor: oklch(0.99, 0., 0., 0.97),
             grid: oklch(0., 0., 0., 0.16),
         }
     }
@@ -399,8 +400,12 @@ impl SpaceEditor {
             div()
                 .id(("pad-dot", index))
                 .absolute()
-                .left(px(dot.0 * PAD_WIDTH - half))
-                .top(px(dot.1 * PAD_HEIGHT - half))
+                .left(px(
+                    (dot.0 * PAD_WIDTH - half).clamp(0., PAD_WIDTH - 2. * half)
+                ))
+                .top(px(
+                    (dot.1 * PAD_HEIGHT - half).clamp(0., PAD_HEIGHT - 2. * half)
+                ))
                 .cursor_grab()
                 .child(ringed(dot.swatch(), diameter, ring))
                 .on_mouse_down(
@@ -620,174 +625,6 @@ impl SpaceEditor {
             .child(step("presets-back", icons::BACK, -1, page > 0))
             .child(div().flex_1().flex().justify_between().children(swatches))
             .child(step("presets-next", icons::FORWARD, 1, page + 1 < pages))
-    }
-
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    fn render_feel(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let grain = self.space.look.grain;
-        let opacity = self.space.look.opacity.clamp(MIN_OPACITY, 1.);
-        let (dim, lit) = (theme.line_strong, theme.ink_3);
-        let bounds = self.wave_bounds.clone();
-        let wave = div()
-            .id("grain")
-            .relative()
-            .flex_1()
-            .h(px(WAVE_HEIGHT))
-            .cursor_ew_resize()
-            .child(
-                canvas(
-                    move |area, _, _| bounds.set(Some(area)),
-                    move |area, _, window, _| {
-                        let width = f32::from(area.size.width);
-                        let (left, top) = (f32::from(area.origin.x), f32::from(area.origin.y));
-                        let at = 4. + grain * (width - 8.);
-                        let point_at = |x: f32| {
-                            let y = WAVE_HEIGHT / 2. + 8. * (x / 22. * std::f32::consts::TAU).sin();
-                            point(px(left + x), px(top + y))
-                        };
-                        let path = |from: f32, to: f32| {
-                            let mut builder = PathBuilder::stroke(px(3.));
-                            builder.move_to(point_at(from));
-                            let mut x = from;
-                            while x < to {
-                                x = (x + 2.).min(to);
-                                builder.line_to(point_at(x));
-                            }
-                            builder.build().ok()
-                        };
-                        if let Some(path) = path(4., width - 4.) {
-                            window.paint_path(path, dim);
-                        }
-                        if at > 4.5
-                            && let Some(path) = path(4., at)
-                        {
-                            window.paint_path(path, lit);
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
-            .child(
-                // The thumb, placed by its share of the wave's width.
-                div()
-                    .absolute()
-                    .top(px(6.))
-                    .left(gpui::relative(grain.clamp(0., 1.)))
-                    .ml(px(-7. + 4. - 8. * grain.clamp(0., 1.)))
-                    .w(px(14.))
-                    .h(px(32.))
-                    .rounded(px(7.))
-                    .bg(if theme.dark {
-                        gpui::white().into()
-                    } else {
-                        theme.raised
-                    })
-                    .shadow(vec![soft_shadow(0.2, 2., 6.)]),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.drag = Some(Drag::Grain);
-                    this.drag_to(event.position, cx);
-                }),
-            );
-        let ink = theme.ink;
-        let ink_2 = theme.ink_2;
-        let raised = theme.raised;
-        let line = theme.line;
-        let dial = div()
-            .id("opacity")
-            .size(px(DIAL))
-            .flex_none()
-            .cursor_ns_resize()
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |area, _, window, _| {
-                        let (cx0, cy0) = (
-                            f32::from(area.origin.x) + DIAL / 2.,
-                            f32::from(area.origin.y) + DIAL / 2.,
-                        );
-                        let t = (opacity - MIN_OPACITY) / (1. - MIN_OPACITY);
-                        let at = |angle: f32, radius: f32| {
-                            let a = angle.to_radians();
-                            point(px(cx0 + radius * a.sin()), px(cy0 - radius * a.cos()))
-                        };
-                        // 17 ticks over 270 degrees; the lit ones show the value.
-                        for index in 0..17 {
-                            let angle = -135. + index as f32 * (270. / 16.);
-                            let on = index as f32 / 16. <= t + 1e-6;
-                            let mut builder = PathBuilder::stroke(px(if on { 1.8 } else { 1.4 }));
-                            builder.move_to(at(angle, 21.));
-                            builder.line_to(at(angle, 24.5));
-                            if let Ok(path) = builder.build() {
-                                window.paint_path(path, if on { ink_2 } else { dim });
-                            }
-                        }
-                        let knob = Bounds::new(
-                            point(px(cx0 - 15.5), px(cy0 - 15.5)),
-                            size(px(31.), px(31.)),
-                        );
-                        window.paint_quad(
-                            fill(knob, raised)
-                                .corner_radii(px(15.5))
-                                .border_widths(px(0.8))
-                                .border_color(line),
-                        );
-                        let angle = -135. + t * 270.;
-                        let mut builder = PathBuilder::stroke(px(2.));
-                        builder.move_to(at(angle, 7.));
-                        builder.line_to(at(angle, 12.5));
-                        if let Ok(path) = builder.build() {
-                            window.paint_path(path, ink);
-                        }
-                    },
-                )
-                .size_full(),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.drag = Some(Drag::Dial {
-                        from_y: f32::from(event.position.y),
-                        from: opacity,
-                    });
-                    cx.notify();
-                }),
-            );
-        let value = |name: &'static str, share: f32| {
-            div().flex().gap(px(4.)).child(name).child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.ink_2)
-                    .child(format!("{}%", (share * 100.).round())),
-            )
-        };
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .px(px(2.))
-                    .pt(px(2.))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(wave)
-                    .child(dial),
-            )
-            .child(
-                div()
-                    .px(px(2.))
-                    .flex()
-                    .justify_between()
-                    .text_size(px(11.5))
-                    .text_color(theme.ink_3)
-                    .child(value("Grain", grain))
-                    .child(value("Opacity", opacity)),
-            )
     }
 
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]

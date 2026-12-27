@@ -42,6 +42,7 @@ impl ThreadView {
                     .flex_col()
                     .gap(px(space::S2))
                     .rounded(px(radius::LARGE))
+                    .rounded_br(px(space::S1))
                     .bg(theme.fill)
                     .body()
                     .child(div().whitespace_normal().child(text.to_owned()))
@@ -68,8 +69,7 @@ impl ThreadView {
             .into_any_element()
     }
 
-    /// Under a prompt, quietly: the model it went to, its level and when,
-    /// since the page has no heading to say it.
+    /// Each turn can use a different model and effort.
     fn prompt_caption(&self, turn: &Turn) -> Option<AnyElement> {
         let theme = &self.theme;
         let sent = turn.sent.as_ref()?;

@@ -494,6 +494,8 @@ Almost free. uBO sets its toolbar badge to the number of requests it blocked on 
 
 ## Build steps
 
+Status, Dec 8: steps 1, 2 and 6 are done, built on Depot rather than locally (the laptop's `out/Release` was too stale for steps 3 to 5). Step 6 differs from the plan in three places. uBO's id is a constant in `engine/src/jaal/bundled_extension.h`, which Chrome's files include with `// nogncheck`, instead of a hook every process sets. Chrome's component allowlist accepts that id, and `adblock.cc` reads and localizes the manifest on the extension file thread before `ComponentLoader::Add`, instead of a blocking `AddOrReplace` on the UI thread. Incognito keeps Chrome's component default: uBO runs in private windows. Still to do: `check-adblock` (step 7), step 8 with uBO loaded, credits (step 9), and the Settings › Privacy row, which also adds the Rust wrapper for `adblock_get` and `adblock_set`.
+
 For Sol workers. Do the steps in order on one branch from `main`, one commit per step, and stop at the first step that fails its check. Run every command from the repo root. Run builds and the browser suite with `run_in_background` and wait for them to finish. Each check is the behavior a user or the next step depends on, so don't change a check or a test to make it pass. Report each step's command and the last lines of its output in the PR description.
 
 Inputs: Chromium at `C:\src\chromium\src` at the lock's commit, with `depot_tools` on PATH. Helium's three repos at the tags in [Sources](#sources), as data, under `C:\src\helium-ref\`. Never run their scripts.

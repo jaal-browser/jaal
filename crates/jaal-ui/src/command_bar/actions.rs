@@ -133,10 +133,14 @@ impl CommandBar {
 }
 
 impl CommandBar {
+    pub(super) fn escape_closes(&self) -> bool {
+        self.typed.is_empty() || self.context.mode == BarMode::ThisTab
+    }
+
     /// Esc clears the words first, then closes the bar.
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
         // Ctrl+L edits this tab's address; Esc leaves it as it was.
-        if self.typed.is_empty() || self.context.mode == BarMode::ThisTab {
+        if self.escape_closes() {
             return self.close(true, cx);
         }
         log("ui: bar cleared");
